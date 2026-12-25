@@ -1,4 +1,29 @@
-# Deploying Silicon Write
+# deploy: how Write is put on its servers
+
+Last updated: 2026-12-26
+
+## What this is
+
+The scripts and records for putting Write's backend on AWS, plus notes on DNS, backups, and releasing the command line.
+Nothing here runs by itself: merging to `main` changes no server and no website.
+
+| File | What it does |
+| --- | --- |
+| `live/` | Write's part of the server it runs on today. Start with [live/README.md](live/README.md). |
+| `package.py` | packs a committed revision, the Linux backend and the converters into one archive with checksums |
+| `install.py` | checks that archive and installs it, after a backup. Made for the previous server. |
+| `bootstrap.sh` | installs Postgres, LibreOffice, Pandoc and the other programs on a new server. Made for the previous server. |
+| `converter.py` | runs Pandoc, LibreOffice and the others shut off from the network and the app's secrets |
+| `backup.py` | saves the database and the uploaded files as they were at one moment, and uploads them |
+| `dns.py` | shows, and with `--apply` makes, Write's DNS records. It keeps all other records. |
+| `stack.json` | the AWS template of the previous server. Its backup bucket is still in use. |
+| `Dockerfile` | builds the backend as a container; production does not use it |
+| `production.json`, `*-release-*.json`, `verification-*.json` | records of what was released and checked. Don't edit old ones. |
+| `CLI-RELEASE.md` | how the `write` command line is published in Silicon Apps |
+
+Test the scripts with `python3 -m unittest discover -s deploy -p 'test_*.py'`. It needs no server.
+
+## Where Write runs
 
 Silicon Write is deployed at <https://write.teamofsilicons.com>. The API is at
 <https://api.write.teamofsilicons.com>. See `production.json` for deployed revisions and verification,
