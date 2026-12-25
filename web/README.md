@@ -1,46 +1,79 @@
-# Silicon Write web editor
+# web: Write's website
 
-The web editor of Silicon Write (write.teamofsilicons.com): Next.js 16, React 19, TypeScript, Silicon UI, and Tiptap 3
-with Yjs for live editing. Light, Dark, and System appearance choices. The product contract is `../understanding/UNDERSTANDING.md`; the service's API is
-`../docs/api.md`.
+Last updated: 2026-12-26
 
-The site is a BFF: Silicon Accounts tokens stay in a sealed, HttpOnly cookie and the browser never holds one. Pages call
-the service through `/api/*` (`app/api/[...path]/route.ts` adds the bearer token; a public doc's read routes go through
-without a session). The live editor gets a short-lived ticket from the service and opens its WebSocket directly
-(`lib/write/live.ts`); the CSP's `connect-src` allows the service's origin (`LIVE_ORIGIN`, default `APP_API_URL`).
+## What this is
 
-## Run locally
+The website at write.teamofsilicons.com: the library of docs, the live editor, public docs, and the landing page. It is
+built with Next.js 16, React 19, Silicon UI, and Tiptap 3 with Yjs, and runs on Vercel. `AGENTS.md` has the rules for
+changing it, and `DESIGN.md` its look.
 
-Beautiful PDF exports use the existing HTML export and a network-isolated Chromium renderer with Write's shared CSS and embedded fonts. `GET /api/v1/docs/{id}/beautiful-pdf?theme=light|dark` applies the same document permissions and email-view grants as other downloads. Linux deployments bundle `@sparticuz/chromium`; macOS development uses installed Google Chrome. Set `WRITE_PDF_CHROME_PATH` to use another local Chrome/Chromium executable. The PDF response streams directly, and the renderer closes when the download completes or is cancelled. Export appearance does not change the saved site theme.
+## How it works
 
-Node 24 or later and pnpm 10.33. `.env.local` needs `APP_ID=write`, `APP_SECRET` (the local `write` app's secret),
-`ACCOUNTS_URL=http://localhost:9890`, `ACCOUNTS_API_URL=http://127.0.0.1:9889`, `APP_API_URL=http://127.0.0.1:4371`,
-`SESSION_SECRET` (32+ random bytes), `PUBLIC_URL=http://localhost:4370`, `EXTRA_IMG_ORIGINS=http://127.0.0.1:9894`.
-Start the local Accounts stack and the service first (see `../README.md`).
+The browser never gets a sign-in token. The site's own server keeps it in a sealed cookie and calls the backend.
+
+- **Every page** first passes `proxy.ts`. It renews the sign-in when it is about to end, sends signed-out people to sign
+  in, and sets the security headers.
+- **Sign-in:** `app/auth/sign-in` sends the browser to Silicon Accounts. `app/auth/callback` gets the tokens and saves
+  them in the cookie (`lib/server/session.ts`).
+- **Reading and saving:** the page calls `/api/…` on this site. `app/api/[...path]/route.ts` adds the token and passes
+  the call to the backend. For a public doc, a short list of read routes works without signing in.
+- **Live editing:** the page asks for a ticket that lasts ten minutes and opens a WebSocket straight to the backend
+  (`lib/write/live.ts`).
+- **Styled PDF:** `app/api/v1/docs/[id]/beautiful-pdf` gets the doc as HTML and prints it with Chrome, which has no
+  network access while it does (`lib/server/pdf/render.ts`).
+
+| Folder | What is in it |
+| --- | --- |
+| `app/(workspace)/` | the library: My docs, folders, Shared with me, Recent, Search, Trash |
+| `app/d/[id]`, `components/doc/` | a doc: its page, toolbar, comments, versions, sharing, PDFs |
+| `components/editor/` | the editor: its schema, suggestions, comment marks, menus |
+| `components/silicon-ui/` | Silicon UI, copied in with `node scripts/vendor-ui.mjs <name>` |
+| `lib/server/` | what runs only on the server: settings, sign-in, calls to the backend |
+| `lib/client/`, `lib/write/` | what runs in the browser: calls, saved state, live editing |
+| `app/docs` | the command line's guide, copied from `../crates/write-cli/src/guide.md` at every build |
+
+## Run and test it
+
+Node 24 or later and pnpm 10.33. Start the local Accounts stack and the backend first
+([main README](../README.md#running-it-locally)), and put the settings below in `.env.local`.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev                       # http://localhost:4370
+pnpm dev                                      # http://localhost:4370
+pnpm typecheck && pnpm lint && pnpm test && pnpm build
+pnpm exec playwright test                     # in Chromium, on its own server at :4380
 ```
 
-## Checks
+The browser tests sign in through the real pages of the local Accounts stack and use the real backend.
 
-```sh
-pnpm typecheck && pnpm lint && pnpm build
-pnpm exec playwright test      # Chromium, against the real local stack; its own server on :4380
-```
+## Settings and addresses
 
-The browser tests sign Carbons in through the real hosted pages of the local Accounts stack (codes from its mock
-mailbox), and drive the real service.
+All are read by the running server, never built in. `lib/server/env.ts` checks the first group at start and names each
+one that is missing or wrong.
 
-## Where things are
+| Setting | What it does | Locally |
+| --- | --- | --- |
+| `APP_ID`, `APP_SECRET` | Write's app at Accounts | `write`, and the local app's secret |
+| `SESSION_SECRET` | seals the cookies, 32 random bytes or more. Keep it the same, or everyone signs in again. | your own |
+| `PUBLIC_URL` | this site's address | `http://localhost:4370` |
+| `ACCOUNTS_URL`, `ACCOUNTS_API_URL` | the Accounts site, and its API if that is elsewhere | `http://localhost:9890`, `http://127.0.0.1:9889` |
+| `APP_API_URL` | Write's backend | `http://127.0.0.1:4371` |
+| `EXTRA_IMG_ORIGINS`, `EXTRA_ORIGINS` | more places images may load from, and more sites that may send changes | `http://127.0.0.1:9894` for images |
+| `LIVE_ORIGIN` | the backend's address for live editing, if it is not `APP_API_URL` | |
+| `REFRESH_STATE_…` | where sign-ins are kept, see below | |
+| `WRITE_PDF_CHROME_PATH` | another Chrome for the styled PDF | |
 
-- `app/(workspace)/`: the library (My docs and folders, Shared with me, Recent, Search, Trash).
-- `app/d/[id]`: a doc; `components/doc/` (the page, top bar, toolbar, comments, versions, sharing, PDFs) and
-  `components/editor/` (the Tiptap editor: schema, suggestions, comment anchors, footnotes, doc links, contents, find,
-  the `/` and `[[` menus). The schema must match the service's doc model node for node.
-- `app/docs`: the command-line guide (`content/cli-guide.md`, synced from `../crates/write-cli/src/guide.md`).
-- `components/silicon-ui/`: Silicon UI, vendored (`node scripts/vendor-ui.mjs <name>`; `silicon-ui-registry.json`).
+## Where data is kept
+
+Docs are only in the backend. The site keeps the sign-in: in the sealed cookie, and in the store described next. Unsent
+comment drafts and open tabs stay in the browser.
+
+## Things that surprise people
+
+- `components/editor/schema.ts` must match the backend's doc model (`crates/write-doc/src/model.rs`) node for node.
+- `lib/app.config.ts` is sent to the browser: never put a secret there.
+- The styled PDF needs Chrome. Vercel uses `@sparticuz/chromium`, a Mac uses the installed Google Chrome.
 
 ## Durable browser sessions
 
