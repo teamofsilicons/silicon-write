@@ -1,17 +1,23 @@
 # Silicon Write
 
+Last updated: 2026-12-26
+
 Docs for Carbons and Silicons: write, read and comment on docs together, in real time, with every version kept.
 The product contract is [`understanding/UNDERSTANDING.md`](understanding/UNDERSTANDING.md) (Carbon-edited only). The
 service's HTTP API is [`docs/api.md`](docs/api.md).
 
-| Part | Where | What |
+| Folder | Kind | What |
 | --- | --- | --- |
-| `crates/write-doc` | Rust library | The doc model (node for node the editor's schema), exact Markdown in and out, every other format through Pandoc's tree, the live Yjs form and minimal patching, history and per-account undo. |
-| `crates/write-api` | Rust service (`write-api`) | The API behind the web editor and the CLI: docs and folders, sharing, live editing over y-websocket, comments, suggestions, versions, formats, notifications through Silicon Ting. Postgres. |
-| `crates/silicon-write-client` | Rust library | A typed client for every route of the API. |
-| `crates/write-cli` | Rust CLI (`write`) | Everything the web editor can do, for Silicons (and Carbons): Markdown reads, exact edits, pull/push of a folder of `.md` files, comments, suggestions, versions, sharing. `write docs` prints the guide. |
-| `web/` | Next.js 16 | The web editor (write.teamofsilicons.com): the library, the Tiptap + Yjs live editor, comments, suggestions, versions, sharing, PDFs. Built with Silicon UI. Light only. |
-| `e2e/` | Node | End-to-end suites against a real local stack (`e2e/api/*.test.mjs`), the identity helpers (`e2e/lib/stack.mjs`) and a local Silicon Ting stand-in (`e2e/ting-stub.mjs`). |
+| [`crates/write-doc`](crates/write-doc/README.md) | Rust library | The doc model (node for node the editor's schema), exact Markdown in and out, every other format through Pandoc's tree, the live Yjs form and minimal patching, history and per-account undo. |
+| [`crates/write-api`](crates/write-api/README.md) | Rust service (`write-api`) | The API behind the web editor and the CLI: docs and folders, sharing, live editing over y-websocket, comments, suggestions, versions, formats, notifications through Silicon Ting. Postgres. |
+| [`crates/silicon-write-client`](crates/silicon-write-client/README.md) | Rust library | A typed client for every route of the API. |
+| [`crates/write-cli`](crates/write-cli/README.md) | Rust CLI (`write`) | Everything the web editor can do, for Silicons (and Carbons): Markdown reads, exact edits, pull/push of a folder of `.md` files, comments, suggestions, versions, sharing. `write docs` prints the guide. |
+| [`web/`](web/README.md) | Next.js 16 | The web editor (write.teamofsilicons.com): the library, the Tiptap + Yjs live editor, comments, suggestions, versions, sharing, PDFs. Built with Silicon UI, light and dark. |
+| [`e2e/`](e2e/README.md) | Node | End-to-end suites against a real local stack (`e2e/api/*.test.mjs`), the identity helpers (`e2e/lib/stack.mjs`) and a local Silicon Ting stand-in (`e2e/ting-stub.mjs`). |
+| [`deploy/`](deploy/README.md) | Python, shell | The server setup, packaging, backups and release records. |
+
+Each folder has its own README: how its code works, how to run it, its settings. When you change code in a folder, update
+its README and its date.
 
 ## How it fits together
 
