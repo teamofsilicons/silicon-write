@@ -4,16 +4,21 @@ Silicon Write is deployed at <https://write.teamofsilicons.com>. The API is at
 <https://api.write.teamofsilicons.com>. See `production.json` for deployed revisions and verification,
 and `identity-release-20261017.json` for Accounts, Ting and the published CLI receipts.
 
+**The API moved on 2026-12-25** to a server it shares with other apps. [live/README.md](live/README.md) describes its
+setup there. `stack.json`, `install.py` and the release steps below were written for the previous server, which only
+ran Write and no longer exists. Do not run `install.py` on the shared server.
+
 ## Pieces
 
-- **The service**: one dedicated Ubuntu 22.04 ARM64 EC2 instance in `us-east-2` (live rooms are in memory),
-  PostgreSQL 16, and persistent uploaded files on encrypted storage. Caddy terminates TLS and proxies HTTP and
-  WebSockets to the loopback API. `stack.json` defines the infrastructure; `install.py` installs immutable,
-  checksum-verified releases and systemd services. Administration uses SSM; only ports 80 and 443 are public.
+- **The service**: one process on one ARM64 EC2 instance (live rooms are in memory), PostgreSQL 16, and persistent
+  uploaded files. Caddy terminates TLS and proxies HTTP and WebSockets to the loopback API. `stack.json` defined the
+  previous server; `install.py` installed immutable, checksum-verified releases and systemd services on it.
+  Administration uses SSM.
 - **The web editor** (`web/`): Vercel project `silicon-write-web`, at `https://write.teamofsilicons.com`, with
   `APP_ID=write`, `APP_SECRET`, `SESSION_SECRET`, `ACCOUNTS_URL=https://accounts.teamofsilicons.com`,
   `APP_API_URL=https://api.write.teamofsilicons.com`, `PUBLIC_URL=https://write.teamofsilicons.com`.
-- **The CLI** (`write`): version 0.1.0 published in Silicon Apps for Linux x86_64, aarch64, i686 and armv7hf.
+- **The CLI** (`write`): version 0.2.0 published in Silicon Apps for Linux x86_64, aarch64, i686 and armv7hf, macOS
+  aarch64 and Windows x86_64.
 
 ## Service settings
 
@@ -54,13 +59,16 @@ The application service itself retains network access for Accounts, Ting and Pos
    `0009_ting_sessions.sql` and reconcile any uncertain legacy outbox requests before resending. See
    [the integration/rollout guide](../docs/ting.md). The local integration checks are not production delivery evidence.
 
-3. Namecheap DNS: `write` CNAME points to `7365698a83a53afa.vercel-dns-017.com`; `api.write` A points to `3.146.142.123`.
+3. Namecheap DNS: `write` CNAME points to `7365698a83a53afa.vercel-dns-017.com`; `api.write` A points to the
+   shared server.
    `dns.py` defaults to a dry run, snapshots the zone privately, preserves unrelated records and mail mode,
    and checks for changes immediately before applying. DNS changes must use the current verified provider targets.
 4. The shared Postmark server token is valid. The configured sender is `Silicon Write <write@teamofsilicons.com>`;
    sender-domain authorization and invitation delivery remain unverified. No test email was sent.
 
 ## Releasing the API
+
+These steps are for the previous server. They need changes before the next release to the shared one.
 
 1. Verify `aws sts get-caller-identity --profile silicon-production`; the deployment account is `234951665042`.
    Specify `--region us-east-2` for all infrastructure commands.
@@ -76,15 +84,15 @@ The application service itself retains network access for Accounts, Ting and Pos
 5. Verify public HTTPS readiness, signed-in document operations, live WebSocket persistence, and Word/PDF conversion.
    Local unit tests and a sign-in page alone do not establish production completion.
 
-The production instance is `i-0797508582b5e8d9e`. Runtime configuration is fetched from Secrets Manager
+On the previous server, runtime configuration was fetched from Secrets Manager
 `silicon-write/production/runtime` into a root-readable environment file. Never commit secrets or put them into SSM
 command text. The installed revision and previous release are recorded in `/etc/silicon-write/deployed.json`.
-Source history is also backed up as a private Git bundle in the production bucket; this checkout has no Git remote.
+Source history is also backed up as a private Git bundle in the production bucket.
 
 ## Backups and recovery
 
-The production host has 2 GiB of persistent swap on its existing encrypted disk (added on 2026-11-10 after
-a predeployment backup exhausted RAM). The database recovered and subsequent backups completed; the Ting
+The previous server got 2 GiB of persistent swap on 2026-11-10, after a predeployment backup exhausted RAM. The
+database recovered and subsequent backups completed; the Ting
 [release receipt](verification-ting-sessions-20261110.json) records the incident and verification.
 
 `silicon-write-backup.timer` runs hourly. `backup.py` takes a PostgreSQL snapshot while briefly holding locks that

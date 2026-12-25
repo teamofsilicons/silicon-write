@@ -108,6 +108,11 @@
     },
     "predeploy_backup": "predeploy-20261118T022301Z"
   },
+  "moved": {
+    "date": "2026-12-25",
+    "api_revision_unchanged": true,
+    "note": "The API now runs on a server shared with other apps. The infrastructure and dns sections below describe the previous server, which was terminated. See live/README.md."
+  },
   "infrastructure": {
     "aws_account": "234951665042",
     "region": "us-east-2",

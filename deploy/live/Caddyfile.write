@@ -1,0 +1,11 @@
+api.write.teamofsilicons.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:4371 {
+        header_up X-Forwarded-For {client_ip}
+        flush_interval -1
+    }
+    header {
+        X-Content-Type-Options nosniff
+        -Server
+    }
+}
