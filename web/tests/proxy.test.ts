@@ -7,6 +7,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../app/api/[...path]/route";
 import { appConfig } from "../lib/app.config";
+import nextConfig from "../next.config";
 import { forwardRequestHeaders, relayResponseHeaders, upstreamPath } from "../lib/server/forward";
 import { sealSession, type StoredSession } from "../lib/server/session";
 import { forgetRefreshes } from "../lib/server/tokens";
@@ -95,6 +96,26 @@ test("a POST streams its body through and needs this site's Origin", async () =>
   assert.equal(crossSite.status, 403);
   assert.equal((await crossSite.json()).error.code, "cross_site_request");
   assert.equal(mock.calls.length, 1, "a refused request never reaches the service");
+});
+
+test("a signed-in GET from another website's page gets no CORS headers, so that website cannot read the answer", async () => {
+  // The service itself is open to every website, because it takes no cookies. This site answers with the browser's
+  // cookie, so it must pass none of that on, and must not make its own.
+  const mock = mockFetch(() => json(200, { docs: ["private"] }, {
+    "access-control-allow-origin": "*", "access-control-allow-credentials": "true", "access-control-expose-headers": "content-disposition, retry-after",
+  }));
+  restore = mock.restore;
+  for (const origin of ["https://evil.example", "null"]) {
+    const response = await GET(new NextRequest("http://127.0.0.1:4260/api/v1/docs", { headers: { cookie: cookieFor(session()), origin } }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { docs: ["private"] }, "a signed-in answer, with something in it worth protecting");
+    assert.equal(response.headers.get("access-control-allow-origin"), null, `no Access-Control-Allow-Origin for ${origin}`);
+    assert.equal(response.headers.get("access-control-allow-credentials"), null, `no Access-Control-Allow-Credentials for ${origin}`);
+  }
+  assert.equal(new Headers(mock.calls[0]!.init.headers).get("authorization"), "Bearer eyJ.live.sig", "it was the signed-in route");
+  // Next can add headers to every answer too.
+  const added = (await nextConfig.headers!()).flatMap(rule => rule.headers.map(header => header.key.toLowerCase()));
+  assert.deepEqual(added.filter(name => name.startsWith("access-control-")), []);
 });
 
 test("an access token in its last 30 seconds is refreshed first, and the new session is written back", async () => {
