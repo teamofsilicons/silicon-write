@@ -89,3 +89,34 @@ where
         Ok(MaybeAuth(caller))
     }
 }
+
+#[cfg(test)]
+mod access_token_tests {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ed25519_dalek::{Signer as _, SigningKey};
+    use serde_json::json;
+    use silicon_accounts_client::{Jwks, VerifyOptions, verify_access_token};
+
+    #[test]
+    fn pinned_verifier_rejects_id_token_for_write() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let jwks: Jwks = serde_json::from_value(json!({"keys":[{"kty":"OKP","crv":"Ed25519",
+            "kid":"test-key","x":URL_SAFE_NO_PAD.encode(key.verifying_key().as_bytes())}]})).unwrap();
+        let issuer = "https://accounts.example.test";
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let header = json!({"alg":"EdDSA", "kid":"test-key", "typ":"JWT"});
+        let mut claims = json!({"iss":issuer,"sub":"11111111-1111-4111-8111-111111111111",
+            "aud":"write","iat":now,"exp":now+600});
+        let sign = |claims: &serde_json::Value| {
+            let input = format!("{}.{}",URL_SAFE_NO_PAD.encode(header.to_string()),URL_SAFE_NO_PAD.encode(claims.to_string()));
+            format!("{input}.{}",URL_SAFE_NO_PAD.encode(key.sign(input.as_bytes()).to_bytes()))
+        };
+        let id = sign(&claims);
+        claims["nbf"] = json!(now); claims["jti"] = json!("test");
+        claims["mid"] = json!("write:test"); claims["fid"] = json!("test-family");
+        let access = sign(&claims);
+        let options = VerifyOptions::for_app("write").with_issuer(issuer);
+        assert!(verify_access_token(&jwks,&access,&options).is_ok());
+        assert!(verify_access_token(&jwks,&id,&options).is_err());
+    }
+}
