@@ -15,16 +15,17 @@
       "Description": "Secrets Manager ARN for the Silicon Write production runtime settings."
     },
     "AmiId": {
-      "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
-      "Default": "/aws/service/canonical/ubuntu/server/22.04/stable/current/arm64/hvm/ebs-gp2/ami-id",
+      "Type": "AWS::EC2::Image::Id",
+      "Default": "ami-031b51870593a0b51",
       "Description": "Canonical Ubuntu 22.04 ARM64; converter sandbox uses unprivileged user namespaces."
     },
     "InstanceType": {
       "Type": "String",
-      "Default": "t4g.medium",
+      "Default": "t4g.micro",
       "AllowedValues": [
         "t4g.medium",
-        "t4g.large"
+        "t4g.large",
+        "t4g.micro"
       ],
       "Description": "Dedicated Write host; document conversions share its CPU and memory budget."
     }
