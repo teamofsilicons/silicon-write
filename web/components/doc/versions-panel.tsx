@@ -1,4 +1,5 @@
 "use client";
+import { useSavedPeople } from "@/lib/write/people";
 
 /**
  * Version history (UNDERSTANDING.md, "Versions"): every version with who made it and what changed; open one to see its
@@ -77,7 +78,18 @@ function ChangeList({ blocks, onRestorePart }: { blocks: CompareBlock[]; onResto
 
 function Preview({ docId, seq }: { docId: string; seq: number }) {
   const { data } = useQuery({ queryKey: ["prosemirror", docId, seq], queryFn: () => api.get<{ doc: unknown }>(`/v1/docs/${seg(docId)}/prosemirror`, { query: { seq } }) });
-  const editor = useEditor({ extensions: contentExtensions({ collaborative: false }), editable: false, immediatelyRender: false, editorProps: { attributes: { class: editorStyles.prose } } }, []);
+  const editor = useEditor({ extensions: contentExtensions({ collaborative: false }), editable: false, immediatelyRender: false, editorProps: {
+    attributes: { class: editorStyles.prose },
+    handleDOMEvents: { click: (view, event) => {
+      const anchor = (event.target as Element).closest("a[href]");
+      if (!anchor || !view.dom.contains(anchor) || anchor.closest("[data-doc-link]")) return false;
+      const href = anchor.getAttribute("href");
+      if (!href) return false;
+      event.preventDefault();
+      window.open(href, "_blank", "noopener,noreferrer");
+      return true;
+    } },
+  } }, []);
   useEffect(() => {
     if (editor && data?.doc) editor.commands.setContent(data.doc as never);
   }, [editor, data]);
@@ -92,6 +104,7 @@ export function VersionsPanel({ doc, editor, live, onClose }: { doc: Doc; editor
   const [view, setView] = useState<"changes" | "doc">("changes");
   /** What the version is compared with: the version before it, the doc now, or any other version. */
   const [against, setAgainst] = useState<string>("previous");
+  const saved = useSavedPeople();
   const [authorship, setAuthorship] = useState(false);
   const [naming, setNaming] = useState("");
   const latestSeq = versions[0]?.seq ?? doc.seq;
@@ -200,7 +213,7 @@ export function VersionsPanel({ doc, editor, live, onClose }: { doc: Doc; editor
                 className={styles.chipButton}
                 onClick={() => void run("The changes weren't undone", () => api.post(`/v1/docs/${seg(doc.id)}/undo`, { account: a.id, since: selected.seq }), `Undid ${a.id}'s changes since this version`)}
               >
-                {a.id}
+                {saved.get(a.uuid)?.display_name ?? a.id}
               </button>
             ))}
           </div>

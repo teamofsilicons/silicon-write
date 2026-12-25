@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Doc } from "../lib/write/types";
 import { accountsSession, runAccounts, sameOrigin, signIn } from "./support";
-import { docSyncState } from "./doc-support";
+import { docSyncState, openFormatting, chooseDocMode } from "./doc-support";
 
 async function expectMobileTabControls(page: Page, doc: Doc, width: number) {
   const active = page.getByRole("tab", { selected: true });
@@ -27,7 +27,7 @@ test("previous and next tabs work with shortcuts while writing, without changing
     for (const name of ["First", "Second", "Third"]) {
       const response = await page.request.post("/api/v1/docs", {
         headers: sameOrigin(),
-        data: { title: `${name} tab ${Date.now()}`, markdown: `Keep the ${name.toLowerCase()} document unchanged.\n` },
+        data: { title: `${name} tab ${Date.now()}`, markdown: Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} of the ${name.toLowerCase()} document.`).join("\n\n") },
       });
       expect(response.status(), await response.text()).toBe(201);
       docs.push(await response.json() as Doc);
@@ -67,6 +67,48 @@ test("previous and next tabs work with shortcuts while writing, without changing
     await expect(page).toHaveURL(new RegExp(`/d/${docs[0].id}$`));
     await page.keyboard.press("Escape");
     await expect(selected()).toContainText(docs[0].title);
+
+    // Overscrolling the content must not carry the tab strip off the window.
+    // Leave native bounce enabled; headless wheel input checks the end positions.
+    await openFormatting(page);
+    const chrome = [selected(), page.getByRole("banner"), page.getByRole("toolbar", { name: "Formatting" })];
+    const tops = await Promise.all(chrome.map(async part => (await part.boundingBox())!.y));
+    const expectFixedChrome = async () => {
+      for (const [i, part] of chrome.entries()) {
+        await expect.poll(async () => (await part.boundingBox())!.y).toBe(tops[i]);
+        await expect(part).toBeInViewport({ ratio: 1 });
+      }
+    };
+    await page.mouse.move(700, 700);
+    await page.mouse.wheel(0, 100_000);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    await expectFixedChrome();
+    await page.mouse.wheel(0, 100_000);
+    await expectFixedChrome();
+    await page.mouse.wheel(0, -100_000);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expectFixedChrome();
+    const toolbarBounds = (await chrome[2].boundingBox())!;
+    expect((await page.locator("#main").boundingBox())!.y).toBeGreaterThanOrEqual(toolbarBounds.y + toolbarBounds.height);
+    await page.screenshot({ path: "test-results/stable-document-chrome.png" });
+    await chooseDocMode(page, "Reading");
+    await expect(chrome[2]).toBeHidden();
+    await chooseDocMode(page, "Editing");
+    await expectFixedChrome();
+
+    await page.getByRole("tab", { name: "My docs", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Shared with me", exact: true })).toBeVisible();
+    const navigation = page.getByRole("banner");
+    const navTop = (await navigation.boundingBox())!.y;
+    await page.mouse.move(700, 700);
+    await page.mouse.wheel(0, 100_000);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expect.poll(async () => (await navigation.boundingBox())!.y).toBe(navTop);
+    await expect(navigation).toBeInViewport({ ratio: 1 });
+    await page.mouse.wheel(0, -100_000);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect.poll(async () => (await navigation.boundingBox())!.y).toBe(navTop);
+    await page.screenshot({ path: "test-results/stable-library-chrome.png" });
   } finally {
     await context.close();
   }

@@ -19,6 +19,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
+import * as encoding from "lib0/encoding";
 import { accountsSession, runAccounts, sameOrigin, sessionOf, signIn, type Who } from "./support";
 import { chooseDocMode, docSyncState, openComments, openFormatting } from "./doc-support";
 
@@ -774,6 +775,66 @@ test.describe("writing", () => {
     await context.close();
   });
 
+  test("right click opens beside the target and deletes that block", async ({ browser }) => {
+    const { page, context } = await signedIn(browser, "carbon");
+    page.setDefaultTimeout(8000);
+    const doc = await newDoc(page, `Block menu ${tag()}`, "First paragraph.\n\nSecond paragraph.\n\nArea $x^2$ here.\n");
+    await openDoc(page, doc.id);
+    const editor = editorOf(page);
+    const menu = page.getByRole("menu", { name: "Text actions" });
+    const paragraph = editor.locator("p").filter({ hasText: "Second paragraph." });
+    const point = await paragraph.boundingBox();
+    if (!point) throw new Error("Paragraph has no layout");
+    const x = point.x + 50, y = point.y + point.height / 2;
+    await page.mouse.click(x, y, { button: "right" });
+    await expect(menu).toBeVisible();
+    const box = await menu.boundingBox();
+    if (!box) throw new Error("Menu has no layout");
+    expect(Math.abs(box.x - x)).toBeLessThan(25);
+    expect(Math.abs(box.y - y)).toBeLessThan(25);
+    await menu.getByRole("menuitem", { name: "Delete block" }).click();
+    await expectMarkdown(page, doc.id, "First paragraph.\n\nArea $x^2$ here.\n");
+    await editor.locator('[data-type="inline-math"]').click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Delete block" }).click();
+    await expectMarkdown(page, doc.id, "First paragraph.\n\nArea  here.\n");
+    await context.close();
+  });
+
+  test("maths edits can be cancelled and proposed for review", async ({ browser }) => {
+    const { page, context } = await signedIn(browser, "carbon");
+    const doc = await newDoc(page, `Maths suggestions ${tag()}`, "Area $x^2$ here.\n\n$$\na+b\n$$\n");
+    await openDoc(page, doc.id);
+    const editor = editorOf(page);
+    await editor.locator('[data-type="inline-math"]').click();
+    const inline = page.getByRole("textbox", { name: "Inline maths LaTeX" });
+    await inline.fill("discarded");
+    await inline.press("Escape");
+    await expectMarkdown(page, doc.id, "Area $x^2$ here.\n\n$$\na+b\n$$\n");
+    await chooseDocMode(page, "Suggesting");
+    await editor.locator('[data-type="inline-math"]').click();
+    await inline.fill("y^3");
+    await inline.press("Enter");
+    await expectMarkdown(page, doc.id, "Area $x^2$ here.\n\n$$\na+b\n$$\n");
+    await expect.poll(async () => (await ok<{ suggestions: Suggestion[] }>(page, "GET", `/v1/docs/${doc.id}/suggestions`)).suggestions.length).toBeGreaterThan(0);
+    await context.close();
+  });
+
+  test("inline maths can be edited and saved", async ({ browser }) => {
+    const { page, context } = await signedIn(browser, "carbon");
+    const doc = await newDoc(page, `Inline maths ${tag()}`, "Area $x^2$ here.\n");
+    await openDoc(page, doc.id);
+    const equation = editorOf(page).locator('[data-type="inline-math"]');
+    await equation.click();
+    const latex = page.getByRole("textbox", { name: "Inline maths LaTeX" });
+    await expect(latex).toHaveValue("x^2");
+    await latex.fill("y^3");
+    await latex.press("Enter");
+    await expectMarkdown(page, doc.id, "Area $y^3$ here.\n");
+    await page.reload();
+    await expect(editorOf(page).locator('[data-type="inline-math"]')).toHaveAttribute("data-latex", "y^3");
+    await context.close();
+  });
+
   test("the / menu inserts a table, a divider, maths, a table of contents and a footnote", async ({ browser }) => {
     const { page, context } = await signedIn(browser, "carbon");
     const doc = await newDoc(page, `Blocks ${tag()}`, "# Intro\n\nEnd");
@@ -817,8 +878,14 @@ test.describe("writing", () => {
 
     await lineAfterIntro();
     await slash(page, "maths", "Maths");
-    await expect(editor.locator(".katex").first()).toBeVisible();
     blocks.splice(1, 0, "$$\nE = mc^2\n$$");
+    await expectBlocks();
+    await editor.locator('[data-type="block-math"]').click();
+    const latex = page.getByRole("textbox", { name: "Maths block LaTeX" });
+    await expect(latex).toHaveValue("E = mc^2");
+    await latex.fill("\\frac{a}{b}");
+    await latex.press("ControlOrMeta+Enter");
+    blocks[1] = "$$\n\\frac{a}{b}\n$$";
     await expectBlocks();
 
     await lineAfterIntro();
@@ -847,7 +914,8 @@ test.describe("writing", () => {
   });
 
   test("[[ links to another doc by its title, the link opens it, and that doc lists the link", async ({ browser }) => {
-    const { page, context } = await signedIn(browser, "carbon");
+    const { page: sourcePage, context } = await signedIn(browser, "carbon");
+    let page = sourcePage;
     const t = tag();
     const target = await newDoc(page, `Target ${t}`, "The target body.");
     const source = await newDoc(page, `Source ${t}`, "Start.");
@@ -871,8 +939,13 @@ test.describe("writing", () => {
     await expect(editor.locator("[data-doc-link]")).toHaveCount(2);
     await expectMarkdown(page, source.id, `Start. See [[${target.title}]] for details. Also [[${target.title}]]\n`);
 
-    // Following it opens the doc.
-    await editor.locator("[data-doc-link] a").first().click();
+    // Following it opens the doc in a new tab, leaving the source open.
+    const [targetPage] = await Promise.all([
+      context.waitForEvent("page"),
+      editor.locator("[data-doc-link] a").first().click(),
+    ]);
+    await expect(sourcePage).toHaveURL(new RegExp(`/d/${source.id}$`));
+    page = targetPage;
     await page.waitForURL(`**/d/${target.id}`);
     await expect(editorOf(page)).toContainText("The target body.");
     // Every doc shows which docs link to it. Opened right away, before the service has indexed the typing…
@@ -1083,6 +1156,123 @@ test.describe("together", () => {
     await shot(owner.page, "shared-undo");
     await friend.context.close();
     await owner.context.close();
+  });
+
+  test("a missing edit resyncs without forcing Reading or losing the text typed after it", async ({ browser }) => {
+    const { page, context } = await signedIn(browser, "carbon");
+    const doc = await newDoc(page, `Missing edit ${tag()}`, "Draft.");
+    let dropNextUpdate = false;
+    let dropped = false;
+    let refusals = 0;
+    await page.routeWebSocket(/\/v1\/live\//, ws => {
+      const server = ws.connectToServer();
+      ws.onMessage(message => {
+        const bytes = Buffer.from(message);
+        if (dropNextUpdate && bytes[0] === 0 && bytes[1] === 2) {
+          dropNextUpdate = false;
+          dropped = true;
+          return;
+        }
+        server.send(message);
+      });
+      server.onMessage(message => {
+        if (Buffer.from(message).includes(Buffer.from("An earlier change is missing"))) refusals++;
+        ws.send(message);
+      });
+    });
+    try {
+      await openDoc(page, doc.id);
+      await chooseDocMode(page, "Reading");
+      await chooseDocMode(page, "Editing");
+      await caretAfter(page, "Draft.");
+      dropNextUpdate = true;
+      await page.keyboard.type(" AB");
+      expect(dropped).toBe(true);
+      await expect.poll(() => refusals).toBeGreaterThan(0);
+      await expectMarkdown(page, doc.id, "Draft. AB\n");
+      await expect(docSyncState(page)).toHaveAccessibleName("Connected and synced");
+      await expect(page.getByRole("button", { name: "Mode: Editing", exact: true })).toBeVisible();
+      await page.keyboard.type(" C");
+      await expectMarkdown(page, doc.id, "Draft. AB C\n");
+      await page.reload();
+      await expect(editorOf(page)).toHaveText("Draft. AB C");
+    } finally {
+      await context.close();
+    }
+  });
+
+  for (const delay of ["whole handshake", "sync reply"] as const) test(`typing during a delayed reconnect (${delay}) waits for the missing offline edits`, async ({ browser }) => {
+    const { page, context } = await signedIn(browser, "carbon");
+    const doc = await newDoc(page, `Reconnect handshake ${tag()}`, "Draft.");
+    let socket: WebSocketRoute | undefined;
+    let hold = false;
+    let refusals = 0;
+    const held: (() => void)[] = [];
+    await page.routeWebSocket(/\/v1\/live\//, ws => {
+      socket = ws;
+      const server = ws.connectToServer();
+      server.onMessage(message => {
+        if (Buffer.from(message).includes(Buffer.from("An earlier change is missing"))) refusals++;
+        const bytes = Buffer.from(message);
+        if (hold && (delay === "whole handshake" || (bytes[0] === 0 && bytes[1] === 1))) held.push(() => ws.send(message));
+        else ws.send(message);
+      });
+    });
+    try {
+      await openDoc(page, doc.id);
+      await caretAfter(page, "Draft.");
+      hold = true;
+      await socket!.close({ code: 4000, reason: "reconnect test" });
+      await page.keyboard.type(" Offline.");
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      await page.keyboard.type(" During handshake.");
+      await ok(page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "Draft.", new: "Updated draft." }] });
+      hold = false;
+      for (const send of held.splice(0)) send();
+      await expectMarkdown(page, doc.id, "Updated draft. Offline. During handshake.\n");
+      await expect(docSyncState(page)).toHaveAccessibleName("Connected and synced");
+      expect(refusals).toBe(0);
+      await expect(page.getByRole("button", { name: "Mode: Editing", exact: true })).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+
+  for (const refusal of [
+    { reason: "An earlier change is missing. Reconnect to sync your changes first.", connections: 2 },
+    { reason: "You do not have permission to edit this document.", connections: 1 },
+  ]) test(`a lasting refusal preserves local text without retrying forever (${refusal.connections} connections)`, async ({ browser }) => {
+    const { page, context } = await signedIn(browser, "carbon");
+    const doc = await newDoc(page, `Refused edit ${tag()}`, "Draft.");
+    let armed = false;
+    let connections = 0;
+    await page.routeWebSocket(/\/v1\/live\//, ws => {
+      connections++;
+      const server = ws.connectToServer();
+      ws.onMessage(message => {
+        const bytes = Buffer.from(message);
+        if (armed && bytes[0] === 0 && (bytes[1] === 1 || bytes[1] === 2)) {
+          const encoder = encoding.createEncoder();
+          encoding.writeVarUint(encoder, 100);
+          encoding.writeVarUint8Array(encoder, new TextEncoder().encode(JSON.stringify({ type: "rejected", reason: refusal.reason })));
+          ws.send(Buffer.from(encoding.toUint8Array(encoder)));
+        } else server.send(message);
+      });
+    });
+    try {
+      await openDoc(page, doc.id);
+      await caretAfter(page, "Draft.");
+      armed = true;
+      await page.keyboard.insertText(" Keep this draft.");
+      await expect(docSyncState(page)).toHaveAccessibleName(refusal.reason);
+      await expect(page.getByRole("button", { name: "Mode: Reading", exact: true })).toBeVisible();
+      await expect(editorOf(page)).toHaveText("Draft. Keep this draft.");
+      await expect(page.getByRole("button", { name: "Copy local text", exact: true })).toBeVisible();
+      await expectMarkdown(page, doc.id, "Draft.\n");
+      expect(connections).toBe(refusal.connections);
+    } finally {
+      await context.close();
+    }
   });
 
   test("a dropped connection loses nothing: what's typed meanwhile merges back in when it returns", async ({ browser }) => {
@@ -1319,6 +1509,61 @@ test.describe("comments", () => {
       ["text", "second sentence", "Shorter, please."],
     ]);
     await expectMarkdown(page, doc.id, "The quick brown fox jumps over the lazy dog.\n\nA second sentence to comment on.\n");
+    await context.close();
+  });
+
+  test("the Comment button follows the visible end of a multi-block selection", async ({ browser }) => {
+    const { page, context } = await signedIn(browser, "carbon");
+    const paragraphs = Array.from({ length: 18 }, (_, i) => `Selected passage ${i + 1}. This passage has enough text to wrap across the page while keeping its selected text visible.`);
+    const doc = await newDoc(page, `Multi-block selection ${tag()}`, `# Services\n\n${paragraphs.join("\n\n")}\n\n## Next section\n\nNot selected.`);
+    await openDoc(page, doc.id);
+    const editor = editorOf(page);
+    const pill = page.locator('[class*="commentPill"]').getByRole("button", { name: "Comment", exact: true });
+    await editor.focus();
+    // End after the paragraph node, exactly where an editor coordinate can point
+    // to the following heading rather than the last selected line.
+    await page.evaluate(() => {
+      const root = document.querySelector(".ProseMirror")!;
+      const heading = root.querySelector("h1")!;
+      const last = root.querySelectorAll("p")[17]!;
+      const range = document.createRange();
+      range.setStart(heading.firstChild!, 0);
+      range.setEndAfter(last);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    const expectNearVisibleText = async () => {
+      await expect(pill).toBeVisible();
+      await expect.poll(async () => page.evaluate(() => {
+        const selection = window.getSelection()!;
+        const range = selection.getRangeAt(0);
+        const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+        let last: DOMRect | null = null;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!range.intersectsNode(node)) continue;
+          const part = document.createRange();
+          part.selectNodeContents(node);
+          if (node === range.startContainer) part.setStart(node, range.startOffset);
+          if (node === range.endContainer) part.setEnd(node, range.endOffset);
+          for (const rect of part.getClientRects()) {
+            if (rect.width && rect.bottom > 0 && rect.top < innerHeight) last = rect;
+          }
+        }
+        const button = document.querySelector<HTMLElement>('[class*="commentPill"] button')?.getBoundingClientRect();
+        if (!last || !button) return false;
+        const expectedTop = Math.max(16, Math.min(last.bottom + 6, innerHeight - 48));
+        const expectedLeft = Math.max(16, Math.min(last.right - 24, innerWidth - 136));
+        return Math.abs(button.top - expectedTop) < 3 && Math.abs(button.left - expectedLeft) < 3;
+      })).toBe(true);
+    };
+    await expectNearVisibleText();
+    await page.evaluate(() => window.scrollBy(0, 500));
+    await expectNearVisibleText();
+    await editor.locator("p").nth(17).evaluate(node => node.scrollIntoView({ block: "center" }));
+    await expectNearVisibleText();
+    await pill.click();
+    await expect(newCommentBox(page)).toContainText("Services");
     await context.close();
   });
 

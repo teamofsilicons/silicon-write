@@ -1,4 +1,5 @@
 "use client";
+import { useSavedPeople, photo } from "@/lib/write/people";
 
 /**
  * A quiet document bar: back, connection state, writing tools and the actions that belong to the whole doc.
@@ -8,7 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEditorState, type Editor } from "@tiptap/react";
-import { ArrowLeft, ChevronDown, Copy, Download, Eye, FileInput, FolderInput, History, Link2, MessageSquare, MoreHorizontal, PencilLine, Search, Trash2, RotateCcw, Type as TypeIcon, Users } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, Copy, Download, Eye, FileInput, FolderInput, History, Link2, MessageSquare, MoreHorizontal, PencilLine, Search, Trash2, RotateCcw, Type as TypeIcon, Users } from "lucide-react";
 import { ThemeSubmenu } from "@/components/foundation/theme/theme-menu";
 import { AppGlyph } from "@/components/foundation/brand/app-mark";
 import { Button } from "@/components/silicon-ui/button/button";
@@ -30,6 +31,7 @@ import { ShareDialog } from "@/components/share/share-dialog";
 import { MoveDialog } from "@/components/library/move-dialog";
 import type { Panel } from "./doc-page";
 import { SyncState } from "./status-bar";
+import { MarkdownSource } from "../editor/markdown-source";
 import { BeautifulPdfDialog } from "./beautiful-pdf-dialog";
 import styles from "./doc.module.css";
 
@@ -52,6 +54,7 @@ interface Presence {
 }
 
 function usePresence(live: LiveDoc | null): Presence[] {
+  const saved = useSavedPeople(Boolean(live));
   const [people, setPeople] = useState<Presence[]>([]);
   useEffect(() => {
     if (!live) return;
@@ -63,14 +66,15 @@ function usePresence(live: LiveDoc | null): Presence[] {
         const user = (state as { user?: { id?: string; name?: string; pfp_url?: string } }).user;
         if (!user) return;
         const key = user.id || `anon-${clientId}`;
-        if (!seen.has(key)) seen.set(key, { clientId, id: user.id ?? "", name: user.name || user.id || "Someone", src: user.pfp_url || undefined });
+        const contact = saved.get(key);
+        if (!seen.has(key)) seen.set(key, { clientId, id: user.id ?? "", name: contact?.display_name || user.name || user.id || "Someone", src: (contact && photo(contact)) || user.pfp_url || undefined });
       });
       setPeople([...seen.values()]);
     };
     awareness.on("change", update);
     update();
     return () => awareness.off("change", update);
-  }, [live]);
+  }, [live, saved]);
   return people;
 }
 
@@ -98,6 +102,15 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
   const refreshLibrary = useRefreshLibrary();
   const people = usePresence(live);
   const pendingSuggestions = useEditorState({ editor, selector: ({ editor: current }) => current ? suggestionsIn(current.state.doc).length : 0 }) ?? 0;
+  const [sourceOpen,setSourceOpen] = useState(false);
+  const canUseSource = !!live && !!editor && !doc.deleted_at && (canEdit || canComment) && mode !== "viewing";
+  useEffect(()=>{
+    const shortcut = (e: KeyboardEvent) => {
+      if (canUseSource && (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "m") { e.preventDefault(); setSourceOpen(true); }
+    };
+    window.addEventListener("keydown",shortcut);
+    return ()=>window.removeEventListener("keydown",shortcut);
+  },[canUseSource]);
   const [shareOpen, setShareOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [pdfTheme, setPdfTheme] = useState<Theme | null>(null);
@@ -169,7 +182,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
   const reviewDescription = `${openThreads} open comment ${openThreads === 1 ? "thread" : "threads"}, ${pendingSuggestions} pending ${pendingSuggestions === 1 ? "suggestion" : "suggestions"}`;
 
   return (
-    <header className={styles.topBar}>
+    <header data-write-bar className={styles.topBar}>
       <div className={styles.topLeft}>
         {account ? (
           <Link href="/library" className={styles.back} data-sq="control" aria-label="Back to My docs" title="Back to My docs">
@@ -282,11 +295,25 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
                 Make a copy
               </DropdownMenuItem>
             ) : null}
+            {account ? (
+              <DropdownMenuItem icon={doc.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />} onSelect={() => void (async () => {
+                try {
+                  await api.put(`/v1/docs/${seg(doc.id)}/archive`, { archived: !doc.archived });
+                  client.setQueryData<Doc>(keys.doc(doc.id), current => current ? { ...current, archived: !doc.archived } : current);
+                  refreshLibrary();
+                  notify.success(doc.archived ? "Moved out of Archive" : "Archived in your library");
+                } catch (error) { notifyError(error, "The archive couldn't be updated"); }
+              })()}>
+                {doc.archived ? "Unarchive" : "Archive"}
+              </DropdownMenuItem>
+            ) : null}
             {canEdit ? (
               <DropdownMenuItem icon={<FolderInput size={16} />} onSelect={() => setMoveOpen(true)}>
                 Move to a folder
               </DropdownMenuItem>
             ) : null}
+            {account && <DropdownMenuItem onSelect={()=>window.open("https://ting.teamofsilicons.com/#inbox","_blank","noopener,noreferrer")}>Ting inbox</DropdownMenuItem>}
+            {canUseSource && <DropdownMenuItem shortcut="⌘⇧M" onSelect={()=>setSourceOpen(true)}>Edit Markdown…</DropdownMenuItem>}
             {doc.kind === "doc" ? (
               <DropdownMenuItem icon={<Search size={16} />} shortcut="⌘F" onSelect={onFind}>
                 Find{canEdit ? " and replace" : ""}
@@ -319,6 +346,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
           </DropdownMenuContent>
         </DropdownMenuRoot>
       </div>
+      {sourceOpen && live && canUseSource && <MarkdownSource docId={doc.id} live={live} suggest={!canEdit || mode === "suggesting"} onClose={()=>setSourceOpen(false)}/>}
       {shareOpen ? <ShareDialog kind="docs" id={doc.id} title={doc.title} open={shareOpen} onOpenChange={setShareOpen} /> : null}
       {pdfTheme ? <BeautifulPdfDialog id={doc.id} title={doc.title} initialTheme={pdfTheme} live={live} onClose={() => setPdfTheme(null)} /> : null}
       {moveOpen ? (

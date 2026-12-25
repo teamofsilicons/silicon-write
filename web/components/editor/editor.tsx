@@ -13,6 +13,7 @@
  */
 import { useEffect, useMemo, useRef } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import { NodeSelection } from "@tiptap/pm/state";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
@@ -24,6 +25,8 @@ import { DocLinkMenu, SlashMenu } from "./menus";
 import { FindReplace } from "./nodes";
 import { contentExtensions } from "./schema";
 import { SuggestMode } from "./suggestions";
+import { LinkChip } from "./link-chip";
+import { pasteMarkdown } from "./markdown-paste";
 import styles from "./editor.module.css";
 
 export type EditMode = "editing" | "suggesting" | "viewing";
@@ -113,10 +116,51 @@ export function DocEditor(props: DocEditorProps) {
       editable: writable,
       immediatelyRender: false,
       editorProps: {
+        handleScrollToSelection: view => {
+          if (!view.hasFocus() || !view.state.selection.empty) return false;
+          const {top,bottom} = view.coordsAtPos(view.state.selection.head);
+          const viewport = window.visualViewport;
+          const start = viewport?.offsetTop ?? 0;
+          const height = viewport?.height ?? window.innerHeight;
+          const toolbar = document.querySelector<HTMLElement>("#doc-formatting:not([hidden])") ?? document.querySelector<HTMLElement>("header[data-write-bar]");
+          const edge = Math.max(start, toolbar?.getBoundingClientRect().bottom ?? start) + 16;
+          if (top < edge) window.scrollBy(0,top - edge);
+          else if (bottom > start + height - Math.min(80,height * .12)) window.scrollBy(0,bottom - start - height * .73);
+          return true;
+        },
         attributes: { class: styles.prose, "aria-label": "Doc", spellcheck: "true" },
+        handleDOMEvents: {
+          click: (view, event) => {
+            const anchor = (event.target as Element).closest("a[href]");
+            if (!anchor || !view.dom.contains(anchor) || anchor.closest("[data-doc-link]") || anchor.querySelector("img")) return false;
+            const href = anchor.getAttribute("href");
+            if (!href) return false;
+            event.preventDefault();
+            if (event.metaKey || event.ctrlKey) {
+              window.open(href, "_blank", "noopener,noreferrer");
+              return true;
+            }
+            if (!view.editable) {
+              // A read-only editor has no native caret. Place the selection inside the
+              // clicked link so its contextual controls can still identify the mark.
+              const start = view.posAtDOM(anchor, 0);
+              editor?.commands.setTextSelection(Math.min(start + 1, view.state.doc.content.size));
+            }
+            return false;
+          },
+        },
+        handleKeyDown: (view, event) => {
+          const selection = view.state.selection;
+          if (view.editable && event.key === "Enter" && selection instanceof NodeSelection && ["inlineMath", "blockMath"].includes(selection.node.type.name)) {
+            const element = view.nodeDOM(selection.from);
+            if (element instanceof HTMLElement) { event.preventDefault(); element.click(); return true; }
+          }
+          return false;
+        },
         handlePaste: (view, event) => {
           const files = [...(event.clipboardData?.files ?? [])].filter(f => f.type.startsWith("image/"));
-          if (!files.length || !view.editable) return false;
+          if (!files.length) return pasteMarkdown(view,event);
+          if (!view.editable) return false;
           event.preventDefault();
           for (const file of files) void insertUploaded(view.state.selection.from, file);
           return true;
@@ -207,5 +251,5 @@ export function DocEditor(props: DocEditorProps) {
     };
   }, [editor, live, threads, activeThread]);
 
-  return <EditorContent editor={editor} className={styles.editor} data-mode={mode} />;
+  return <><EditorContent editor={editor} className={styles.editor} data-mode={mode} />{editor ? <LinkChip editor={editor} writable={writable} /> : null}</>;
 }

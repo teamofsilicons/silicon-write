@@ -1,4 +1,5 @@
 "use client";
+import { useSavedPeople } from "@/lib/write/people";
 
 /**
  * The library: your docs and folders (UNDERSTANDING.md, "Docs and folders"), what's shared with you, recent docs and
@@ -6,7 +7,7 @@
  */
 import { useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, CheckSquare2, FilePlus2, FileText, Folder as FolderIcon, FolderInput, FolderPlus, MoreHorizontal, Pencil, RotateCcw, Share2, Trash2, Users } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeftRight, CheckSquare2, FilePlus2, FileText, Folder as FolderIcon, FolderInput, FolderPlus, MoreHorizontal, Pencil, RotateCcw, Share2, Trash2, Users } from "lucide-react";
 import { Page } from "@/components/foundation/layout/layout";
 import { Button } from "@/components/silicon-ui/button/button";
 import { Breadcrumb } from "@/components/silicon-ui/breadcrumb/breadcrumb";
@@ -18,6 +19,8 @@ import { api, seg } from "@/lib/client/api";
 import { useSessionView } from "@/lib/client/session";
 import { notify, notifyError } from "@/lib/notify";
 import { formatRelative } from "@/lib/format";
+import { ContactsButton } from "@/components/share/contacts";
+import { OrganizationSettings } from "@/components/share/organization-settings";
 import { useLibrary, useRefreshLibrary, useTransfers } from "@/lib/write/queries";
 import { atLeast, type Doc, type Folder, type Transfer } from "@/lib/write/types";
 import { homeLibrary } from "@/lib/write/library-home";
@@ -27,12 +30,13 @@ import { ImportFiles } from "./import-files";
 import { useWorkspaceTabs } from "@/components/workspace/workspace-tabs";
 import styles from "./library.module.css";
 
-export type LibraryView = "mine" | "shared" | "recent" | "trash";
+export type LibraryView = "mine" | "shared" | "recent" | "archive" | "trash";
 
 const TITLES: Record<LibraryView, { title: string; description: string }> = {
   mine: { title: "My docs", description: "Your docs and the ones shared with you, together in one place." },
   shared: { title: "Shared with me", description: "Docs and folders other Carbons and Silicons shared with you." },
   recent: { title: "Recent", description: "Your latest docs, most recently changed first." },
+  archive: { title: "Archive", description: "Docs and folders you’ve put aside. Only your library changes; everyone keeps their access." },
   trash: { title: "Trash", description: "Deleted docs and folders stay here, with their full history, until you delete them for good." },
 };
 
@@ -77,6 +81,7 @@ type Dialogs =
   | null;
 
 function Transfers({ transfers, onDone }: { transfers: Transfer[]; onDone: () => void }) {
+  const saved = useSavedPeople(transfers.length > 0);
   const pending = transfers.filter(t => t.status === "pending");
   if (!pending.length) return null;
   const decide = async (t: Transfer, action: "accept" | "decline") => {
@@ -94,7 +99,7 @@ function Transfers({ transfers, onDone }: { transfers: Transfer[]; onDone: () =>
         <div key={t.id} className={styles.transfer}>
           <ArrowLeftRight size={16} aria-hidden="true" />
           <span className={styles.transferText}>
-            <strong>{t.from.id}</strong> wants to give you the {t.item.kind} “{t.item.title}”.
+            <strong>{saved.get(t.from.uuid)?.display_name ?? t.from.id}</strong> wants to give you the {t.item.kind} “{t.item.title}”.
           </span>
           <Button variant="secondary" size="sm" onClick={() => void decide(t, "accept")}>Accept</Button>
           <Button variant="ghost" size="sm" onClick={() => void decide(t, "decline")}>Decline</Button>
@@ -107,6 +112,7 @@ function Transfers({ transfers, onDone }: { transfers: Transfer[]; onDone: () =>
 export function Library({ view, folderId }: { view: LibraryView; folderId?: string }) {
   const { openDocs } = useWorkspaceTabs();
   const me = useSessionView().account?.uuid;
+  const saved = useSavedPeople();
   const includeShared = view === "mine" && !folderId;
   const library = useLibrary(view, folderId ?? null);
   const shared = useLibrary("shared", null, includeShared);
@@ -122,7 +128,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
   const folder = data?.folder ?? null;
   const inTrash = Boolean(folder?.deleted_at);
   const canAdd = view === "mine" && !error && !inTrash && (!folderId || Boolean(folder && atLeast(folder.role, "editor")));
-  const heading = folder ? { title: folder.name, description: inTrash ? "This folder is in the trash. Restore it from Trash to add or change its contents." : folder.owner.uuid !== me ? `${folder.owner.id}'s folder, shared with you as ${folder.role}.` : "A folder." } : folderId ? { title: error ? "Folder unavailable" : "Folder", description: "" } : TITLES[view];
+  const heading = folder ? { title: folder.name, description: folder.archived ? "This folder is archived in your library. Its contents and sharing are unchanged." : inTrash ? "This folder is in the trash. Restore it from Trash to add or change its contents." : folder.owner.uuid !== me ? `${saved.get(folder.owner.uuid)?.display_name ?? folder.owner.id}'s folder, shared with you as ${folder.role}.` : "A folder." } : folderId ? { title: error ? "Folder unavailable" : "Folder", description: "" } : TITLES[view];
 
   const newDoc = async () => {
     try {
@@ -180,10 +186,10 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
     // Menus and checkboxes have their own actions; an ordinary title click still opens the doc.
     if (target.closest("button, input, label, [role='menu']")) return;
     const modified = event.metaKey || event.ctrlKey || event.shiftKey;
-    if (target.closest("a") && !modified) return;
+    if (target.closest("a") && !modified && !selected.length) return;
     event.preventDefault();
     if (event.shiftKey && selectRange(id, event.metaKey || event.ctrlKey)) return;
-    if (event.metaKey || event.ctrlKey) {
+    if (event.metaKey || event.ctrlKey || selected.length > 0) {
       toggleSelected(id, !selected.some(doc => doc.id === id));
     } else {
       selectionAnchor.current = { scope: selectionScope, id };
@@ -210,6 +216,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
               <FolderPlus size={16} aria-hidden="true" /> New folder
             </Button>
             <ImportFiles folderId={folderId} onImported={openDocs} />
+            {!folderId && <><ContactsButton/><OrganizationSettings/></>}
             {folder && atLeast(folder.role, "editor") ? (
               <Button variant="ghost" size="sm" onClick={() => setDialog({ kind: "share", type: "folders", id: folder.id, title: folder.name })}>
                 <Users size={16} aria-hidden="true" /> Share folder
@@ -228,25 +235,34 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
       {isLoading ? <p className={styles.loading}>Loading…</p> : null}
       {empty ? (
         <EmptyState
-          title={view === "trash" ? "The trash is empty" : view === "shared" ? "Nothing shared with you yet" : folder ? "This folder is empty" : "No docs yet"}
-          description={inTrash ? "Restore this folder from Trash before adding anything to it." : view === "trash" ? "Deleted docs and folders come here first." : view === "shared" ? "When someone shares a doc or folder with you, it shows here." : "Make a doc, or open a Word, Markdown, text or PDF file."}
+          title={view === "archive" ? "Nothing archived yet" : view === "trash" ? "The trash is empty" : view === "shared" ? "Nothing shared with you yet" : folder ? "This folder is empty" : "No docs yet"}
+          description={view === "archive" ? "Use Archive in a doc or folder’s menu to put it here. Bring it back whenever you need it." : inTrash ? "Restore this folder from Trash before adding anything to it." : view === "trash" ? "Deleted docs and folders come here first." : view === "shared" ? "When someone shares a doc or folder with you, it shows here." : "Make a doc, or open a Word, Markdown, text or PDF file."}
           action={canAdd ? <Button className={styles.newDoc} variant="primary" size="sm" onClick={newDoc}>New doc</Button> : undefined}
           icon={<FileText size={22} aria-hidden="true" />}
         />
       ) : null}
-      {selectable && docs.length && (selected.length > 0 || folder) ? (
+      {selectable && docs.length > 0 ? (
         <div className={styles.selectionBar} aria-label="Select documents">
-          {selected.length ? <>
+          <div className={styles.selectionControls} style={{ visibility: selected.length ? "visible" : "hidden" }} aria-hidden={!selected.length} inert={!selected.length}>
             <label className={styles.selectAll}>
               <input type="checkbox" aria-label="Select all documents" checked={selected.length === docs.length} ref={input => { if (input) input.indeterminate = selected.length > 0 && selected.length < docs.length; }} onChange={event => setSelection({ scope: selectionScope, ids: new Set(event.target.checked ? docs.map(doc => doc.id) : []) })} />
               <span>{selected.length} selected</span>
             </label>
             <Button variant="ghost" size="sm" onClick={() => setSelection({ scope: selectionScope, ids: new Set() })}>Clear</Button>
-            <Button className={styles.openSelected} variant="secondary" size="sm" onClick={() => openDocs(selected)}>Open selected <span aria-hidden="true">({selected.length})</span></Button>
-          </> : folder ? <Button className={styles.openSelected} variant="ghost" size="sm" onClick={() => openDocs(docs)}>Open all docs</Button> : null}
+            <Button variant="ghost" size="sm" onClick={() => void act("Some docs couldn't be updated. Try again for those still listed.", async () => {
+              const results = await Promise.allSettled(selected.map(doc => api.put(`/v1/docs/${seg(doc.id)}/archive`, { archived: view !== "archive" })));
+              refresh();
+              setSelection({ scope: selectionScope, ids: new Set() });
+              if (results.some(result => result.status === "rejected")) throw new Error("Some docs couldn't be updated. Try again for those still listed.");
+            }, view === "archive" ? "Moved out of Archive" : "Archived")}>
+              <Archive size={14} aria-hidden="true" /> {view === "archive" ? "Unarchive selected" : "Archive selected"}
+            </Button>
+            <Button className={styles.openSelected} variant="secondary" size="sm" onClick={() => openDocs(selected)}>Open selected</Button>
+          </div>
+          {!selected.length && folder ? <Button className={styles.selectionIdle} variant="ghost" size="sm" onClick={() => openDocs(docs)}>Open all docs</Button> : null}
         </div>
       ) : null}
-      <ul className={`${styles.list} ${selected.length || (folder && selectable && docs.length) ? styles.selectableList : ""}`} data-selecting={selected.length > 0 || undefined} aria-label={heading.title} onKeyDown={event => {
+      <ul className={`${styles.list} ${selectable && docs.length > 0 ? styles.selectableList : ""}`} data-selecting={selected.length > 0 || undefined} aria-label={heading.title} onKeyDown={event => {
         if (event.key === "Escape" && selected.length && !(event.target as HTMLElement).closest("[role='menu']")) {
           event.preventDefault();
           setSelection({ scope: selectionScope, ids: new Set() });
@@ -259,7 +275,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
                 <FolderIcon size={18} className={styles.rowIcon} aria-hidden="true" />
                 {view === "trash" ? <span className={styles.rowTitle}>{f.name}</span> : <Link href={`/library/${f.id}`} className={styles.rowTitle}>{f.name}</Link>}
               </div>
-              <span className={styles.rowMeta}>Folder{f.owner.uuid !== me ? ` · Shared by ${f.owner.id}` : ""}</span>
+              <span className={styles.rowMeta}>Folder{f.owner.uuid !== me ? ` · Shared by ${saved.get(f.owner.uuid)?.display_name ?? f.owner.id}` : ""}</span>
             </div>
             {view === "trash" ? (
               <span className={styles.trashActions}>
@@ -275,6 +291,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
                   <DropdownMenuItem icon={<Share2 size={16} />} onSelect={() => setDialog({ kind: "share", type: "folders", id: f.id, title: f.name })}>Share</DropdownMenuItem>
+                  <DropdownMenuItem icon={f.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />} onSelect={() => void act("The archive couldn't be updated", () => api.put(`/v1/folders/${seg(f.id)}/archive`, { archived: !f.archived }), f.archived ? "Moved out of Archive" : "Archived")}>{f.archived ? "Unarchive" : "Archive"}</DropdownMenuItem>
                   {atLeast(f.role, "editor") ? <DropdownMenuItem icon={<Pencil size={16} />} onSelect={() => setDialog({ kind: "rename", item: { type: "folder", folder: f } })}>Rename</DropdownMenuItem> : null}
                   {atLeast(f.role, "editor") ? <DropdownMenuItem icon={<FolderInput size={16} />} onSelect={() => setDialog({ kind: "move", item: { type: "folder", folder: f } })}>Move</DropdownMenuItem> : null}
                   {f.role === "owner" ? (
@@ -299,7 +316,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
               {view === "trash" ? <span className={styles.rowTitle}>{d.title}</span> : <Link href={`/d/${d.id}`} className={styles.rowTitle}>{d.title}</Link>}
               <span className={styles.rowMeta}>
                 {d.kind === "pdf" ? "PDF · " : ""}
-                {d.owner.uuid !== me ? `Shared by ${d.owner.id} · ` : ""}
+                {d.owner.uuid !== me ? `Shared by ${saved.get(d.owner.uuid)?.display_name ?? d.owner.id} · ` : ""}
                 {d.created_by.uuid !== d.owner.uuid ? `created by ${d.created_by.id} · ` : ""}
                 {view === "trash" && d.deleted_at ? `deleted ${formatRelative(d.deleted_at)}` : `edited ${formatRelative(d.updated_at)}`}
               </span>
@@ -319,6 +336,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
                 <DropdownMenuContent>
                   {selectable ? <DropdownMenuItem icon={<CheckSquare2 size={16} />} onSelect={() => toggleSelected(d.id, !selected.some(doc => doc.id === d.id))}>{selected.some(doc => doc.id === d.id) ? "Deselect" : "Select"}</DropdownMenuItem> : null}
                   <DropdownMenuItem icon={<Share2 size={16} />} onSelect={() => setDialog({ kind: "share", type: "docs", id: d.id, title: d.title })}>Share</DropdownMenuItem>
+                  <DropdownMenuItem icon={d.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />} onSelect={() => void act("The archive couldn't be updated", () => api.put(`/v1/docs/${seg(d.id)}/archive`, { archived: !d.archived }), d.archived ? "Moved out of Archive" : "Archived")}>{d.archived ? "Unarchive" : "Archive"}</DropdownMenuItem>
                   {atLeast(d.role, "editor") ? <DropdownMenuItem icon={<Pencil size={16} />} onSelect={() => setDialog({ kind: "rename", item: { type: "doc", doc: d } })}>Rename</DropdownMenuItem> : null}
                   {atLeast(d.role, "editor") ? <DropdownMenuItem icon={<FolderInput size={16} />} onSelect={() => setDialog({ kind: "move", item: { type: "doc", doc: d } })}>Move</DropdownMenuItem> : null}
                   <DropdownMenuItem icon={<FilePlus2 size={16} />} onSelect={() => void act("The copy wasn't made", () => api.post(`/v1/docs/${seg(d.id)}/copy`, { folder_id: copyFolder(d) }), "Copied")}>Make a copy</DropdownMenuItem>

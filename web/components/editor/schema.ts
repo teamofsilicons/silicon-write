@@ -9,7 +9,7 @@ import { TaskItem, TaskList } from "@tiptap/extension-list";
 import Image from "@tiptap/extension-image";
 import { Color, TextStyle } from "@tiptap/extension-text-style";
 import Highlight from "@tiptap/extension-highlight";
-import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
+import { EditableBlockMath, EditableInlineMath } from "./math";
 import { DocLink, Footnote, TableOfContents } from "./nodes";
 import { SuggestionDelete, SuggestionInsert, SuggestionNodes } from "./suggestions";
 import { FileFormatting, InlineImage, Subscript, Superscript } from "./formatting";
@@ -33,8 +33,8 @@ export function contentExtensions(options: { collaborative: boolean }): AnyExten
     TextStyle,
     Color,
     Highlight.configure({ multicolor: true }),
-    InlineMath,
-    BlockMath,
+    EditableInlineMath,
+    EditableBlockMath,
     SuggestionNodes,
     SuggestionInsert,
     SuggestionDelete,

@@ -30,8 +30,8 @@ pub fn mentions(body: &str) -> Vec<String> {
             let rest: String = chars[i + 1..].iter().collect();
             for prefix in ["c:", "si:"] {
                 if let Some(after) = rest.strip_prefix(prefix) {
-                    let handle: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
-                    let handle = handle.to_lowercase();
+                    let handle: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_'|'-'|'.')).collect();
+                    let handle = handle.trim_end_matches('.').to_lowercase();
                     if handle.len() >= 3 {
                         let id = format!("{prefix}{handle}");
                         if !found.contains(&id) {
@@ -73,9 +73,9 @@ pub async fn comment(
         if let Ok(account) = accounts::by_public_id(state, &id).await
             && notified.insert(account.uuid.clone()) {
                 // Only people who can open the doc hear about it.
-                let caller = crate::auth::Caller { uuid: account.uuid.clone(), id: account.id.clone(), kind: account.kind.clone(), token: String::new() };
+                let caller = crate::auth::Caller { uuid: account.uuid.clone(), id: account.id.clone(), kind: account.kind.clone(), ..Default::default() };
                 if crate::access::doc_role(state, Some(&caller), doc).await?.is_some() {
-                    ting::queue(state, "write.mention.received", &account.uuid, &format!("mention:{comment_id}:{}", account.uuid), base.clone()).await?;
+                    ting::queue(state, "write.mentionReceived", &account.uuid, &format!("mention:{comment_id}:{}", account.uuid), base.clone()).await?;
                 }
             }
     }
@@ -92,18 +92,18 @@ pub async fn comment(
         .await?;
         for uuid in participants {
             if notified.insert(uuid.clone()) && can_read(state, doc, &uuid).await? {
-                ting::queue(state, "write.comment.replied", &uuid, &format!("reply:{comment_id}:{uuid}"), base.clone()).await?;
+                ting::queue(state, "write.commentReplied", &uuid, &format!("reply:{comment_id}:{uuid}"), base.clone()).await?;
             }
         }
     }
     if notified.insert(doc.owner_uuid.clone()) {
-        ting::queue(state, "write.comment.created", &doc.owner_uuid, &format!("comment:{comment_id}:{}", doc.owner_uuid), base).await?;
+        ting::queue(state, "write.commentCreated", &doc.owner_uuid, &format!("comment:{comment_id}:{}", doc.owner_uuid), base).await?;
     }
     Ok(())
 }
 
 pub async fn can_read(state: &AppState, doc: &DocRow, uuid: &str) -> ApiResult<bool> {
-    let caller = crate::auth::Caller { uuid: uuid.to_owned(), id: String::new(), kind: String::new(), token: String::new() };
+    let caller = crate::auth::Caller { uuid: uuid.to_owned(), id: String::new(), kind: String::new(), ..Default::default() };
     Ok(crate::access::doc_role(state, Some(&caller), doc).await?.is_some())
 }
 
@@ -116,7 +116,7 @@ pub async fn thread_resolved(state: &AppState, doc: &DocRow, thread_id: &str, st
         .bind(thread_id).fetch_optional(&state.db).await?;
     ting::queue(
         state,
-        "write.thread.resolved",
+        "write.threadResolved",
         starter,
         &key,
         json!({ "doc": doc_data(state, doc), "thread_id": thread_id, "quote": quote, "comment": comment.unwrap_or_default(), "by": person(resolver), "url": format!("{}?thread={thread_id}", state.config.doc_url(&doc.id)) }),
@@ -133,7 +133,7 @@ pub async fn suggestion_created(state: &AppState, doc_id: &str, suggestion: &wri
     let author = accounts::one(state, &suggestion.author).await?;
     ting::queue(
         state,
-        "write.suggestion.created",
+        "write.suggestionCreated",
         &doc.owner_uuid,
         &format!("suggestion:{doc_id}:{}", suggestion.id),
         json!({
@@ -156,7 +156,7 @@ pub async fn shared(state: &AppState, kind: &str, item_id: &str, title: &str, ur
     }
     ting::queue(
         state,
-        "write.doc.shared",
+        "write.docShared",
         to,
         &format!("shared:{item_id}:{to}:{role}"),
         json!({ "kind": kind, "id": item_id, "title": title, "url": url, "role": role, "by": person(by) }),

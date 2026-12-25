@@ -1,19 +1,21 @@
 {
-  "recorded_at": "2026-10-24T16:13:49.410086+00:00",
+  "recorded_at": "2026-11-18T02:34:30.712845+00:00",
   "web": {
     "url": "https://write.teamofsilicons.com",
     "provider": "vercel",
     "project": "silicon-write-web",
-    "deployment_id": "dpl_EyKk5Y4VRoxKdvQRmjtiqEQ4jZBj",
+    "deployment_id": "dpl_HN9uiJYPWT6kEeYP98FPxSDxcwkC",
     "public_https": true,
     "public_routes_verified": [
       "/",
       "/docs",
       "/robots.txt",
-      "/llms.txt"
+      "/llms.txt",
+      "/docs/interfaces",
+      "/reference/api.yaml"
     ],
     "interactive_production_browser_verified": true,
-    "revision": "277403142bf9c2207207c15aa896d8eeae8a7023",
+    "revision": "4b3f10978e14479014f7b4d46d9190d063a2e221",
     "browser_checks": [
       "Neutral Silicon UI surfaces and text-colored caret verified live",
       "Formatting toolbar visible by default and workspace plus retained without arrow buttons",
@@ -27,13 +29,14 @@
       "Cached document preview is visible before live sync; authenticated live document then replaces it with unchanged text",
       "Optional public-file email gate verified signed out and signed in; owner-only viewer history records entered and account emails with visit timestamps"
     ],
-    "custom_domain_verified": true
+    "custom_domain_verified": true,
+    "deployment_url": "https://silicon-write-1hq5bno1m-saketdev12-5675s-projects.vercel.app"
   },
   "api": {
     "url": "https://api.write.teamofsilicons.com",
-    "revision": "277403142bf9c2207207c15aa896d8eeae8a7023",
-    "archive_sha256": "c82193b9f793e891a3f188c6ec9b02ff3e8279e271a3a6e6ff590d2316a23326",
-    "install_ssm_command": "cc1b6311-9082-4925-a25d-fa386a20b7e8",
+    "revision": "d578cc41dc63a5adbeb85b5c06d2073220faac14",
+    "archive_sha256": "d1d7b3be1f31c7086fcb8fa5fb8d6e61a71b25198b69a0aa1b86f95ee63ddae9",
+    "install_ssm_command": "98bb5ac5-5613-4961-9489-aebc0182a046",
     "readiness": true,
     "private_document_journey": [
       "ordinary device sign-in authorizes production API",
@@ -103,7 +106,7 @@
       "existing_docx_export_bytes": 10470,
       "fixture_moved_to_trash": true
     },
-    "predeploy_backup": "predeploy-20261024T160628Z"
+    "predeploy_backup": "predeploy-20261118T022301Z"
   },
   "infrastructure": {
     "aws_account": "234951665042",
@@ -119,7 +122,8 @@
       80,
       443
     ],
-    "runtime_secret_name": "silicon-write/production/runtime"
+    "runtime_secret_name": "silicon-write/production/runtime",
+    "swap_bytes": 2147483648
   },
   "dns": {
     "provider": "namecheap",
@@ -151,7 +155,8 @@
   },
   "limitations": [
     "Invitation sender authorization and mail delivery unverified; no test email sent.",
-    "Notification types and proof issuance verified; no notifications sent."
+    "Durable notification delivery to another account was not exercised in the Ting sessions release; ephemeral receiver delivery was verified.",
+    "The Apps listing requires a Write author to register the new interface documentation URL. Production org-admin and team membership mutations were covered on the local integration stack."
   ],
   "secrets_included": false,
   "backup_verification": {
@@ -221,5 +226,8 @@
   "voice_recorder_verification": "deploy/verification-voice-recorder-20261022.json",
   "voice_label_verification": "deploy/verification-voice-labels-20261022.json",
   "content_cache_verification": "deploy/verification-content-cache-20261023.json",
-  "public_email_verification": "deploy/verification-public-email-20261024.json"
+  "public_email_verification": "deploy/verification-public-email-20261024.json",
+  "archive_selection_verification": "deploy/verification-archive-selection-20261029.json",
+  "ting_sessions_verification": "verification-ting-sessions-20261110.json",
+  "interfaces_contacts_organizations_release_receipt": "deploy/verification-interfaces-contacts-organizations-20261118.json"
 }

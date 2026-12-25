@@ -20,6 +20,10 @@
 }
 
 .prose > * + * { margin-top: .75em; }
+.editor:not([data-mode="viewing"]) .prose { padding-bottom: 50dvh; }
+.sourceDialog { width: min(760px, calc(100vw - 24px)); }
+.sourceText { box-sizing: border-box; width: 100%; height: min(58dvh, 620px); padding: 12px 14px 24dvh; resize: vertical; background: var(--surface); color: var(--foreground); border: 1px solid var(--border); border-radius: 8px; font: 14px/1.6 var(--font-mono); tab-size: 4; }
+.sourceActions { display: flex; justify-content: flex-end; gap: 8px; }
 .prose p { margin: 0; }
 .prose p + p { margin-top: 1em; }
 
@@ -293,3 +297,10 @@
 .prose :global(.suggestion-deletion-block)::after { left: 0; right: 0; top: 4px; bottom: auto; height: 2px; width: auto; }
 .editor[data-mode="viewing"] .prose :global(.suggestion-deletion-marker),
 .editor[data-mode="viewing"] .prose :global(ins.suggest-insert) { display: none; }
+
+.prose[contenteditable="true"] :global(.write-math) { cursor: pointer; }
+.prose[contenteditable="true"] :global(.write-math:hover) { background: var(--surface-muted); }
+.prose :global(.write-math-input) { box-sizing: border-box; color: var(--foreground); background: var(--surface-muted); border: 1px solid var(--border); font: 14px/1.5 monospace; padding: 4px 6px; resize: vertical; }
+.prose :global(.write-math-input:focus-visible) { outline: 2px solid var(--foreground); outline-offset: 1px; }
+.prose :global(.write-math-input-block) { display: block; width: 100%; min-height: 2.3em; }
+.prose :global(.write-math-input-inline) { display: inline-block; vertical-align: middle; width: min(28ch, 100%); min-height: 2.3em; resize: horizontal; }
