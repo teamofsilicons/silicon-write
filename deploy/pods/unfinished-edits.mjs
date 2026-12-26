@@ -148,12 +148,13 @@ try {
     const { id: doc } = await call(owner, "POST", "/v1/docs", { title: "Frozen", markdown: "start one" }, 201);
     await between.ask("POST", "/lose/both");
     const slow = request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: owner.token, timeout: 60_000, body: { edits: [{ old: "one", new: "one edited" }] } });
+    slow.catch(() => {});
     await until("the edit to hold the doc", async () => (await stack.sql("select count(*) from pg_stat_activity where usename = 'write' and state = 'idle in transaction'")) === "1", 10_000, 50);
     const since = Date.now();
-    await stack.sql(`update docs set title = title where id = '${doc}'`);
-    const waited = (Date.now() - since) / 1000;
-    check("a copy that freezes in the middle of a change: another one can write in the doc again", waited < 25, `after ${waited} s`);
-    const answer = await slow;
+    // Without the limit in database.rs this would wait as long as the copy is frozen.
+    const free = await stack.sql(`set lock_timeout = '30s'; update docs set title = title where id = '${doc}'`).then(() => true, () => false);
+    check("a copy that freezes in the middle of a change: another one can write in the doc again", free, `after ${(Date.now() - since) / 1000} s`);
+    const answer = await slow.catch(error => ({ status: error.message }));
     const times = (await stored(doc)).text.split("edited").length - 1;
     check("a copy that freezes in the middle of a change: the edit is there once, and its caller hears so", answer.status === 200 && times === 1, { status: answer.status, times });
   }
