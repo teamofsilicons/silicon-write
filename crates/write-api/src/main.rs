@@ -22,12 +22,14 @@ mod rooms;
 mod service;
 mod sharing;
 mod state;
+mod stopping;
 mod ting;
 mod versions;
 mod views;
 mod visitors;
 mod voice;
 
+use std::future::IntoFuture;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -220,6 +222,7 @@ async fn main() {
         http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(30)).build().expect("http client"),
         voice_slots: tokio::sync::Semaphore::new(2),
         ting: Default::default(),
+        stopping: Default::default(),
     }));
     tokio::spawn(ting::worker(state.clone()));
     tokio::spawn(ting::sessions::worker(state.clone()));
@@ -238,9 +241,28 @@ async fn main() {
         std::process::exit(1);
     });
     tracing::info!(%bind, "Silicon Write is listening");
-    axum::serve(listener, router(state)).with_graceful_shutdown(async {
-        let _ = tokio::signal::ctrl_c().await;
-    })
-    .await
-    .expect("server");
+    // Asked to stop: finish what runs, within a limit.
+    {
+        let state = state.clone();
+        tokio::spawn(async move {
+            stopping::signal().await;
+            tracing::info!("asked to stop");
+            state.stopping.begin();
+        });
+    }
+    let server = axum::serve(listener, router(state.clone())).with_graceful_shutdown({
+        let state = state.clone();
+        async move {
+            state.stopping.wait().await;
+            tokio::time::sleep(stopping::KEEP_SERVING).await;
+        }
+    });
+    tokio::select! {
+        result = server.into_future() => result.expect("server"),
+        () = async {
+            state.stopping.wait().await;
+            tokio::time::sleep(stopping::AT_MOST).await;
+        } => tracing::warn!("stopped with requests still running"),
+    }
+    tracing::info!("stopped");
 }

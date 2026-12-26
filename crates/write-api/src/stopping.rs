@@ -1,0 +1,63 @@
+//! Stopping without anybody noticing. A copy can be asked to stop at any moment (SIGTERM, or Ctrl-C on a
+//! developer's machine). From then on:
+//!
+//! 1. `/readyz` answers 503 and no new timed work starts. New requests are still served for
+//!    [`KEEP_SERVING`], because it takes a moment until nobody sends any here.
+//! 2. Then no new connection is taken, and running requests get until [`AT_MOST`] to finish.
+//!
+//! Whatever stays open longer than a request (WebSockets, event streams) watches [`Stopping::wait`] and
+//! tells its other side to connect again, which lands on another copy.
+
+use std::time::Duration;
+
+use tokio::sync::watch;
+
+pub const KEEP_SERVING: Duration = Duration::from_secs(5);
+/// Everything together, counted from the signal. A pod is killed after 30 seconds.
+pub const AT_MOST: Duration = Duration::from_secs(25);
+
+pub struct Stopping(watch::Sender<bool>);
+
+impl Default for Stopping {
+    fn default() -> Self {
+        Stopping(watch::Sender::new(false))
+    }
+}
+
+impl Stopping {
+    /// Whether this copy was asked to stop.
+    pub fn begun(&self) -> bool {
+        *self.0.borrow()
+    }
+
+    pub fn begin(&self) {
+        self.0.send_replace(true);
+    }
+
+    /// Ends when this copy is asked to stop; at once if it already was.
+    pub async fn wait(&self) {
+        let _ = self.0.subscribe().wait_for(|stopping| *stopping).await;
+    }
+}
+
+/// Ends when the system asks this program to stop.
+pub async fn signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
+}

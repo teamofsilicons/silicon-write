@@ -27,7 +27,12 @@ pub async fn healthz() -> &'static str {
     "ok"
 }
 
+/// Whether this copy can take requests. It asks only our own database: a slow neighbour must not take
+/// every copy away at once.
 pub async fn readyz(State(state): State<AppState>) -> ApiResult<&'static str> {
+    if state.stopping.begun() {
+        return Err(ApiError::unavailable("This copy is stopping."));
+    }
     sqlx::query("select 1").execute(&state.db).await?;
     Ok("ready")
 }
