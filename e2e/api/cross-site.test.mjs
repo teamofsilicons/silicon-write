@@ -9,36 +9,20 @@
 //  - the backend never tells a browser that it may send cookies along (Access-Control-Allow-Credentials), and it
 //    never sets one.
 //
-// The website (web/) keeps its sign-in in a sealed cookie. It doesn't have to run for these tests: they make that
-// cookie with the website's own code (web/lib/server/session.ts and seal.ts), loaded through its `tsx`, so
-// `pnpm -C web install` comes first, as for the Ting stand-in.
+// The website is different: it does keep the sign-in in a cookie. So its answers must never be open to other sites.
+//
+// The cookie in these tests is a real one, from signing in on the website, which must run (env.web).
 
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { createRequire } from "node:module";
 
-import { appSecret, carbonTokens, env, signUpCarbon, unique, writeApi } from "../lib/stack.mjs";
+import { carbonTokens, env, signUpCarbon, unique, websiteCookies, writeApi } from "../lib/stack.mjs";
 
 const OTHER_SITE = "https://other-site.example";
 
-/** The website's own session code, with the settings web/README.md gives for a local stack. */
-function websiteSessions() {
-  Object.assign(process.env, {
-    APP_ID: "write",
-    APP_SECRET: appSecret("write"),
-    SESSION_SECRET: process.env.SESSION_SECRET ?? randomBytes(48).toString("base64"),
-    PUBLIC_URL: env.web,
-    ACCOUNTS_URL: env.site,
-    APP_API_URL: env.api,
-  });
-  const tsx = createRequire(new URL("../../web/package.json", import.meta.url))("tsx/cjs/api");
-  return tsx.require("../../web/lib/server/session.ts", import.meta.url);
-}
-
-/** One call to the backend as a browser would make it from `origin`; `headers` are added. */
-async function call(method, path, { origin = OTHER_SITE, headers = {}, body } = {}) {
-  const response = await fetch(`${env.api}${path}`, {
+/** One call as a browser would make it from a page of `origin`, to the backend or to `base`; `headers` are added. */
+async function call(method, path, { base = env.api, origin = OTHER_SITE, headers = {}, body } = {}) {
+  const response = await fetch(`${base}${path}`, {
     method,
     headers: { accept: "application/json", origin, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -58,26 +42,11 @@ before(async () => {
   const tokens = await carbonTokens(owner);
   bearer = { authorization: `Bearer ${tokens.access_token}` };
 
-  // The cookie the website sets at the end of a sign-in (web/app/auth/callback/route.ts).
-  const site = websiteSessions();
-  const now = Date.now();
-  const sealed = site.sealSession({
-    v: 1,
-    at: tokens.access_token,
-    rt: tokens.refresh_token,
-    ae: now + tokens.expires_in * 1000,
-    re: tokens.refresh_token_expires_at ? Date.parse(tokens.refresh_token_expires_at) : now + 86_400_000,
-    scope: tokens.scope ?? "",
-    acct: site.accountFrom(tokens.account),
-  });
-  // It is a real one: the website opens it, and the token inside signs this Carbon in to the backend.
-  const opened = site.sessionFromCookie(sealed);
-  assert.equal(opened?.acct.id, owner.id, "the website reads the cookie as this Carbon's sign-in");
-  const me = await call("GET", "/v1/me", { headers: { authorization: `Bearer ${opened.at}` } });
-  assert.equal(me.status, 200, "the backend takes the token that is inside the cookie");
-  // Its name here, and its name on the live website, which is served over https.
-  const name = site.sessionCookieName();
-  cookie = { cookie: `${name}=${sealed}; __Host-${name}=${sealed}` };
+  // A real sign-in cookie: with it, the website answers as this Carbon.
+  cookie = { cookie: await websiteCookies(owner) };
+  const me = await call("GET", "/api/v1/me", { base: env.web, origin: env.web, headers: cookie });
+  assert.equal(me.status, 200, "the website takes the cookie");
+  assert.equal(me.body.account.id, owner.id);
 
   const made = await writeApi(tokens.access_token).post("/v1/docs", { title: `Private ${unique()}`, markdown: "Only for its owner." });
   assert.equal(made.status, 201);
@@ -164,5 +133,18 @@ describe("answers to another website", () => {
     await expect(401, "GET", "/v1/me", { headers: cookie });
     await expect(401, "GET", "/v1/me", { headers: { authorization: "Bearer not-a-token" } });
     await expect(404, "GET", "/v1/docs/d_doesnotexist", { headers: bearer });
+  });
+});
+
+describe("the website, which does use a cookie", () => {
+  test("answers a signed-in call from another website without letting that website read it", async () => {
+    const answer = await call("GET", `/api/v1/docs/${doc.id}`, { base: env.web, headers: cookie });
+    assert.equal(answer.status, 200);
+    assert.equal(answer.body.id, doc.id, "a private doc, so this matters");
+    assert.equal(answer.headers.get("access-control-allow-origin"), null);
+    assert.equal(answer.headers.get("access-control-allow-credentials"), null);
+    const preflight = await call("OPTIONS", `/api/v1/docs/${doc.id}`, { base: env.web, headers: { "access-control-request-method": "DELETE" } });
+    assert.equal(preflight.headers.get("access-control-allow-origin"), null);
+    assert.equal(preflight.headers.get("access-control-allow-credentials"), null);
   });
 });

@@ -55,10 +55,12 @@ You need Rust, Node 24+, pnpm, Postgres 16 (Homebrew `postgresql@16`), Pandoc, L
 ACCOUNTS_PORT=9890 ACCOUNTS_API_PORT=9889 MOCK_OIDC_PORT=9891 MOCK_MESSAGING_PORT=9892 FAKE_APPS_PORT=9893 \
 MOCK_IRIS_PORT=9894 ACCOUNTS_PGPORT=5471 ACCOUNTS_PGDATA=$HOME/.silicon-write-test/pg \
 ACCOUNTS_DB_NAME=silicon_accounts_write CARGO_TARGET_DIR=target/integration scripts/dev.sh --developer=off --detach
-#    then register `write` and a stand-in `ting` there (secrets in ~/.silicon-write-test/apps.json):
-target/integration/debug/accounts-seed --fake-apps ~/.silicon-write-test/apps.json
+#    then make the apps `write` and `ting` (random secrets, never committed), and register them there:
+python3 <silicon-write>/scripts/test-apps.py ~/.silicon-write-test/apps.json
+( set -a; . .dev/run/9890/accounts-api.env; target/integration/debug/accounts-seed --fake-apps ~/.silicon-write-test/apps.json )
 
-# 2. The local Ting stand-in and the service (scripts/dev-env.sh has every setting):
+# 2. The local Ting stand-in (it uses web/node_modules, so run `pnpm -C web install` once) and the service
+#    (scripts/dev-env.sh has every setting):
 . scripts/dev-env.sh && node e2e/ting-stub.mjs &
 scripts/dev.sh --detach            # write-api on http://127.0.0.1:4371, its database silicon_write on :5471
 
@@ -72,14 +74,37 @@ cargo build -p write-cli && ./target/debug/write --api-url http://127.0.0.1:4371
 ## Tests
 
 ```sh
-cargo test -p write-doc                      # the doc engine (Markdown, formats, Yjs, history)
-node --test e2e/api/                         # the API, live editing, comments, versions and formats, end to end
+cargo test --workspace                       # the doc engine (Markdown, formats, Yjs, history), the API, the client, the CLI
+node --test e2e/api/*.test.mjs               # the API, live editing, comments, versions and formats, end to end
 crates/write-cli/e2e/e2e.sh                  # the CLI, end to end (needs node and jq)
+cd web && pnpm test                          # the website's own code
 cd web && pnpm exec playwright test          # the web editor in Chromium (its own server on :4380)
+python3 -m unittest discover -s deploy -p 'test_*.py'   # the deploy scripts
+python3 -m unittest discover -s e2e          # docs/openapi.json lists exactly the API's routes
 ```
 
-All of them run against the real local stack: real Carbons signed up through Silicon Accounts' own sign-in, Silicons
-created by them, real proofs checked by the Ting stand-in.
+The end-to-end ones (`e2e/api/`, `e2e.sh`, Playwright) run against the real local stack: real Carbons signed up through
+Silicon Accounts' own sign-in, Silicons created by them, real proofs checked by the Ting stand-in.
+
+### On GitHub
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the tests on every pull request to `main` and every push to
+`main`. It deploys nothing and needs no secrets. Four jobs run side by side:
+
+| Job | What it runs |
+| --- | --- |
+| Rust | `cargo test --workspace`. Clippy's warnings are shown, but don't fail the job. |
+| Web | types, lint, unit tests and the production build of `web/` |
+| Python | the deploy scripts' tests and the check of `docs/openapi.json` |
+| End to end | starts the whole local stack, then runs `e2e/api/` and `e2e.sh` |
+
+- The browser tests (Playwright) don't run there yet.
+- Pandoc is the version production uses, checked by its checksum
+  ([`install-converters.sh`](.github/scripts/install-converters.sh)). When production gets a new version, change it there
+  too.
+- Silicon Accounts is used at one fixed revision (`ACCOUNTS_REVISION` in the workflow). To test against a newer one,
+  change that line.
+- To see what failed: `gh run view <id> --log-failed`.
 
 ## Configuration (the service)
 

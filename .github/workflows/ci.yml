@@ -216,7 +216,7 @@ jobs:
       - name: API tests
         run: |
           . scripts/dev-env.sh
-          node --test --test-reporter=spec e2e/api/
+          node --test --test-reporter=spec e2e/api/*.test.mjs
       - name: Command line tests
         if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
         run: crates/write-cli/e2e/e2e.sh
@@ -227,6 +227,6 @@ jobs:
           for log in .dev/write-api.log .dev/ting-stub.log .dev/website.log .dev/silicon-accounts/.dev/logs/9890/*.log; do
             [ -f "$log" ] || continue
             echo "::group::$log"
-            tail -n 150 "$log"
+            tail -n 80 "$log"
             echo "::endgroup::"
           done

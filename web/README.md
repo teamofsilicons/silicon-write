@@ -47,6 +47,9 @@ pnpm exec playwright test                     # in Chromium, on its own server a
 
 The browser tests sign in through the real pages of the local Accounts stack and use the real backend.
 
+GitHub runs the third line on every pull request, in the job "Web" of [`ci.yml`](../.github/workflows/ci.yml). It doesn't
+run the browser tests yet. The build reads no settings; the ones in the workflow are made up.
+
 ## Settings and addresses
 
 All are read by the running server, never built in. `lib/server/env.ts` checks the first group at start and names each

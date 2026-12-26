@@ -15,6 +15,7 @@ calls the backend with their tokens and checks the answers.
 | File | What it does |
 | --- | --- |
 | `api/*.test.mjs` | the tests: library, content, formats, live editing, comments, versions, sharing, notifications |
+| `api/cross-site.test.mjs` | checks that calls from other websites are safe: a sign-in cookie gets nothing from the backend, the backend never allows or sets cookies, and other sites can't read the website's answers |
 | `lib/stack.mjs` | makes accounts, signs them in and calls the backend |
 | `ting-stub.mjs` | stands in for Silicon Ting and keeps what it was sent, so tests can read it |
 | `deepgram-stub.mjs` | stands in for Deepgram in voice-comment tests |
@@ -22,12 +23,15 @@ calls the backend with their tokens and checks the answers.
 
 ## Run it
 
-Start the local Accounts stack, the Ting stand-in and the backend first
+GitHub runs all of this on every pull request, in the jobs "End to end" and "Python" of
+[`ci.yml`](../.github/workflows/ci.yml).
+
+On your own computer, start the local Accounts stack, the Ting stand-in, the backend and the website first
 ([main README](../README.md#running-it-locally)). Then, from the repo folder:
 
 ```sh
 . scripts/dev-env.sh
-node --test e2e/api/                    # everything
+node --test e2e/api/*.test.mjs          # everything
 node --test e2e/api/live.test.mjs       # one file
 python3 -m unittest discover -s e2e     # the route list; needs nothing running
 ```
@@ -37,6 +41,9 @@ python3 -m unittest discover -s e2e     # the route list; needs nothing running
 The addresses are at the top of `lib/stack.mjs`, all on this computer. `ACCOUNTS_CLI` is the path to the
 `silicon-accounts` program, and `WRITE_TEST_APPS` the file with the local apps' secrets.
 
+Some tests look into the database with `psql`. They look for it in Homebrew's folder; anywhere else, set `WRITE_PSQL`
+and `WRITE_TEST_PSQL` to its path.
+
 ## Where data is kept
 
 In the local databases of the stack. Every test makes its own accounts and docs and leaves them there.
@@ -44,4 +51,9 @@ In the local databases of the stack. Every test makes its own accounts and docs 
 ## Things that surprise people
 
 - Without Pandoc and LibreOffice, tests that open or download files in other formats fail.
+- The website must run too, on `localhost:4370`: tests with pictures read them back through it, and
+  `api/cross-site.test.mjs` signs in on it.
+- Some tests are skipped unless you ask for them: `WRITE_E2E_SLOW=1` runs one that waits 11 minutes, and
+  `WRITE_INTEGRATION_FIXTURES=1` and `WRITE_TEST_INTEGRATIONS` run four that need Silicon Contacts and Silicon
+  Organizations on this computer. GitHub skips these too.
 - Never point these tests at the live backend: they make accounts and docs.

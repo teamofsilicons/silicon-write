@@ -7,7 +7,6 @@ import { afterEach, beforeEach, test } from "node:test";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../app/api/[...path]/route";
 import { appConfig } from "../lib/app.config";
-import nextConfig from "../next.config";
 import { forwardRequestHeaders, relayResponseHeaders, upstreamPath } from "../lib/server/forward";
 import { sealSession, type StoredSession } from "../lib/server/session";
 import { forgetRefreshes } from "../lib/server/tokens";
@@ -113,9 +112,6 @@ test("a signed-in GET from another website's page gets no CORS headers, so that 
     assert.equal(response.headers.get("access-control-allow-credentials"), null, `no Access-Control-Allow-Credentials for ${origin}`);
   }
   assert.equal(new Headers(mock.calls[0]!.init.headers).get("authorization"), "Bearer eyJ.live.sig", "it was the signed-in route");
-  // Next can add headers to every answer too.
-  const added = (await nextConfig.headers!()).flatMap(rule => rule.headers.map(header => header.key.toLowerCase()));
-  assert.deepEqual(added.filter(name => name.startsWith("access-control-")), []);
 });
 
 test("an access token in its last 30 seconds is refreshed first, and the new session is written back", async () => {

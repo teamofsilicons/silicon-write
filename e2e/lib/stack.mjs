@@ -120,11 +120,11 @@ export async function signUpCarbon(label = "carbon", options = {}) {
 
 const b64url = buf => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-/** Signs a Carbon in to `write` through the hosted sign-in and swaps the code (as the web's server does). */
-export async function carbonTokens(carbon, options = {}) {
-  const verifier = b64url(randomBytes(32));
-  const challenge = b64url(createHash("sha256").update(verifier).digest());
-  const redirect = options.redirect ?? `${env.web}/auth/callback`;
+/**
+ * Approves a sign-in to `write` on Silicon Accounts' hosted pages, as this Carbon. `request` is what the address of
+ * those pages asks for (/authorize?…). Returns the address the browser is then sent back to, with the code.
+ */
+async function approveSignIn(carbon, request, options = {}) {
   const jar = new Jar();
   jar.cookies.set("sa_session", carbon.session);
   const step = async (what, method, path, payload) => {
@@ -132,9 +132,7 @@ export async function carbonTokens(carbon, options = {}) {
     if (answer.status >= 300) throw new Error(`signing ${carbon.id} into write: ${what} answered ${answer.status} ${JSON.stringify(answer.body).slice(0, 300)}`);
     return answer.body.flow;
   };
-  let flow = await step("POST /v1/flows", "POST", "/v1/flows", {
-    app_id: "write", redirect_uri: redirect, response_type: "code", scope: "email", state: `s-${unique()}`, code_challenge: challenge, code_challenge_method: "S256",
-  });
+  let flow = await step("POST /v1/flows", "POST", "/v1/flows", request);
   const id = flow.id;
   if (flow.step === "choose_method") flow = await step("continue as", "POST", `/v1/flows/${id}/continue`, {});
   if (flow.step === "select_account") flow = await step("select account", "POST", `/v1/flows/${id}/select-account`, { account_uuid: options.accountUuid ?? carbon.uuid });
@@ -145,7 +143,18 @@ export async function carbonTokens(carbon, options = {}) {
   }
   if (flow.step === "review") flow = await step("review", "POST", `/v1/flows/${id}/review`, { approve: true });
   if (flow.step !== "complete" || !flow.redirect_to) throw new Error(`signing ${carbon.id} into write ended at ${flow.step}`);
-  const code = new URL(flow.redirect_to).searchParams.get("code");
+  return flow.redirect_to;
+}
+
+/** Signs a Carbon in to `write` through the hosted sign-in and swaps the code (as the web's server does). */
+export async function carbonTokens(carbon, options = {}) {
+  const verifier = b64url(randomBytes(32));
+  const challenge = b64url(createHash("sha256").update(verifier).digest());
+  const redirect = options.redirect ?? `${env.web}/auth/callback`;
+  const back = await approveSignIn(carbon, {
+    app_id: "write", redirect_uri: redirect, response_type: "code", scope: "email", state: `s-${unique()}`, code_challenge: challenge, code_challenge_method: "S256",
+  }, options);
+  const code = new URL(back).searchParams.get("code");
   const secret = appSecret("write");
   const token = await fetch(`${env.site}/v1/oauth/token`, {
     method: "POST",
@@ -155,6 +164,26 @@ export async function carbonTokens(carbon, options = {}) {
   const body = await token.json();
   if (!body.access_token) throw new Error(`exchanging ${carbon.id}'s code failed: ${JSON.stringify(body)}`);
   return body;
+}
+
+/**
+ * Signs a Carbon in on the website itself, as a browser does, and returns the cookies it then holds, as a `Cookie`
+ * header. The website must run at `env.web`.
+ */
+export async function websiteCookies(carbon) {
+  const jar = new Jar();
+  const visit = async address => {
+    const cookie = jar.header();
+    const response = await fetch(address, { redirect: "manual", headers: cookie ? { cookie } : {} });
+    jar.take(response);
+    const next = response.headers.get("location");
+    if (!next) throw new Error(`signing ${carbon.id} in on the website: ${new URL(address).pathname} answered ${response.status} without sending the browser on`);
+    return new URL(next, address);
+  };
+  const hosted = await visit(`${env.web}/auth/sign-in`);
+  const landed = await visit(await approveSignIn(carbon, Object.fromEntries(hosted.searchParams)));
+  if (!jar.cookies.has("write_session")) throw new Error(`signing ${carbon.id} in on the website ended at ${landed.pathname}${landed.search} without a sign-in cookie`);
+  return jar.header();
 }
 
 export function run(cmd, args, options = {}) {
