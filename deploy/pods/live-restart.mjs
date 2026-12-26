@@ -24,7 +24,7 @@ const WRITERS = 5;
 const WRITING = 15_000;
 const AWAY = Number(process.env.AWAY_SECONDS ?? 30) * 1000;
 /** All checks of a complete run. Fewer means that something was left out. */
-const CHECKS = 30;
+const CHECKS = 31;
 /** How soon everyone must be back once there is a service again: the longest pause is 10 seconds. */
 const BACK = 15_000;
 
@@ -56,6 +56,36 @@ const paragraphs = ydoc => ydoc.getXmlFragment("default").toArray()
   .filter(block => block instanceof Y.XmlElement && block.nodeName === "paragraph")
   .map(block => block.toArray().find(part => part instanceof Y.XmlText)).filter(Boolean);
 const wordsOf = ydoc => paragraphs(ydoc).flatMap(text => text.toString().split(/\s+/)).filter(Boolean);
+/** Every letter people see, with who wrote it (the Yjs client), which of their letters it is, and where it stands. */
+const letters = ydoc => paragraphs(ydoc).flatMap((text, paragraph) => {
+  const found = [];
+  for (let item = text._start; item; item = item.right) {
+    if (item.deleted || typeof item.content.str !== "string") continue;
+    [...item.content.str].forEach((letter, at) => found.push({ letter, client: item.id.client, clock: item.id.clock + at, paragraph }));
+  }
+  return found.map((one, place) => ({ ...one, place }));
+});
+/**
+ * The words one person typed, letter by letter in the order of typing. Spaces alone don't tell: while two people type at
+ * the same place, the beginning of one's word sticks to the other's word until the rest of it arrives. A word is whole
+ * when all its letters and its space came from this person and stand side by side; anything else is a piece.
+ */
+function typedBy(ydoc, client) {
+  const [whole, pieces] = [[], []];
+  let word = [];
+  const piece = () => { if (word.length) pieces.push(word.map(one => one.letter).join("")); word = []; };
+  for (const one of letters(ydoc).filter(one => one.client === client).sort((a, b) => a.clock - b.clock)) {
+    const last = word.at(-1);
+    if (last && (one.clock !== last.clock + 1 || one.paragraph !== last.paragraph || one.place !== last.place + 1)) piece();
+    if (one.letter !== " ") word.push(one);
+    else if (word.length) whole.push(word.map(one => one.letter).join("")), word = [];
+    else pieces.push(" ");
+  }
+  piece();
+  return { whole, pieces };
+}
+/** All letters of one person, in the order of typing. */
+const written = (ydoc, { ydoc: { clientID } }) => letters(ydoc).filter(one => one.client === clientID).sort((a, b) => a.clock - b.clock).map(one => one.letter).join("");
 const everything = ydoc => ydoc.getXmlFragment("default").toString();
 
 /** Someone with the doc open on the website. */
@@ -211,11 +241,12 @@ function knock(ticket) {
 async function stored(doc) {
   const rows = (await stack.sql(`select seq, encode(update, 'hex') from doc_updates where doc_id = '${doc}' order by seq`)).split("\n").filter(Boolean).map(row => row.split("|"));
   const ydoc = new Y.Doc({ gc: false });
-  for (const [, hex] of rows) Y.applyUpdate(ydoc, Buffer.from(hex, "hex"));
+  const updates = rows.map(([, hex]) => Buffer.from(hex, "hex"));
+  for (const update of updates) Y.applyUpdate(ydoc, update);
   const last = Number(await stack.sql(`select seq from docs where id = '${doc}'`));
   const numbers = rows.map(([seq]) => Number(seq));
   return {
-    ydoc, last, changes: rows.length,
+    ydoc, updates, last, changes: rows.length,
     whole: ydoc.store.pendingStructs === null && ydoc.store.pendingDs === null,
     inOrder: numbers.every((seq, at) => seq === numbers[0] + at) && numbers.at(-1) === last && numbers[0] <= 1,
   };
@@ -280,19 +311,43 @@ async function main() {
   broken.catch(() => {});
   const wait = ms => Promise.race([sleep(ms), broken]);
 
+  /** What got an OK and isn't in this doc. */
+  function missing(ydoc) {
+    const clocks = Y.decodeStateVector(Y.encodeStateVector(ydoc));
+    const lost = [];
+    for (const writer of [...writers, removed, demoted]) {
+      if ((clocks.get(writer.ydoc.clientID) ?? 0) < writer.saved.clock) lost.push(`letters of ${writer.name}`);
+      const there = new Set(typedBy(ydoc, writer.ydoc.clientID).whole);
+      lost.push(...writer.saved.words.filter(word => !there.has(word) && !writer.deleted.has(word)));
+      lost.push(...writer.saved.deleted.filter(word => there.has(word)).map(word => `${word} is back`));
+    }
+    // A program sends each word in one piece, and no two words are alike.
+    const text = paragraphs(ydoc).join("\n");
+    for (const program of programs) lost.push(...program.sure.filter(word => text.split(word).length !== 2));
+    return lost;
+  }
+
+  /** The check above must notice when a single stored change, or a single letter, is not there. */
+  function noticesALoss(now) {
+    const writer = writers.find(one => one.saved.words.some(word => !one.deleted.has(word)));
+    const word = writer.saved.words.findLast(word => !writer.deleted.has(word));
+    const first = letters(now.ydoc).filter(one => one.client === writer.ydoc.clientID).find((one, at, own) => own.slice(at, at + word.length).map(one => one.letter).join("") === word);
+    const without = new Y.Doc({ gc: false });
+    const change = now.updates.findIndex(update => Y.decodeUpdate(update).structs.some(({ id, length }) =>
+      id.client === first.client && id.clock <= first.clock + 1 && first.clock + 1 < id.clock + length));
+    now.updates.forEach((update, at) => { if (at !== change) Y.applyUpdate(without, update); });
+    const shorter = new Y.Doc({ gc: false });
+    for (const update of now.updates) Y.applyUpdate(shorter, update);
+    const one = letters(shorter).find(one => one.client === first.client && one.clock === first.clock + 1);
+    paragraphs(shorter)[one.paragraph].delete(one.place, 1);
+    return { word, "without one change": missing(without).length, "without one letter": missing(shorter) };
+  }
+
   /** Checks what the database has while nobody can send it anything. */
   async function nothingLost(when) {
     const now = await stored(doc);
     check(`${when}: the list of changes has no gap and no double`, now.inOrder && now.whole, `${now.changes} changes, the last is ${now.last}`);
-    const clocks = Y.decodeStateVector(Y.encodeStateVector(now.ydoc));
-    const there = new Set(wordsOf(now.ydoc));
-    const lost = [];
-    for (const writer of [...writers, removed, demoted]) {
-      if ((clocks.get(writer.ydoc.clientID) ?? 0) < writer.saved.clock) lost.push(`letters of ${writer.name}`);
-      lost.push(...writer.saved.words.filter(word => !there.has(word) && !writer.deleted.has(word)));
-      lost.push(...writer.saved.deleted.filter(word => there.has(word)).map(word => `${word} is back`));
-    }
-    for (const program of programs) lost.push(...program.sure.filter(word => !there.has(word)));
+    const lost = missing(now.ydoc);
     const said = new Set((await stack.sql(`select body from comments where doc_id = '${doc}'`)).split("\n"));
     lost.push(...talking.sure.filter(body => !said.has(body)));
     const sure = [...writers, removed, demoted].reduce((sum, writer) => sum + writer.saved.words.length, 0);
@@ -354,10 +409,12 @@ async function main() {
   const lastEvent = stream.list.at(-1)?.data;
   check("SIGTERM: the event stream says that it ends", stream.ended && lastEvent?.type === "reconnect" && lastEvent.reason === "restarting", lastEvent);
   let before = await nothingLost("SIGTERM");
+  const noticed = noticesALoss(before);
+  check("the check notices one missing change, and one missing letter", noticed["without one change"] > 0 && String(noticed["without one letter"]) === noticed.word, noticed);
   // Somebody loses their place in the doc while there is no service.
   await stack.sql(`delete from shares where doc_id = '${doc}' and account_uuid = '${removed.person.uuid}'`);
   removed.out = true;
-  removed.kept = wordsOf(before.ydoc).filter(word => word.startsWith(removed.name));
+  removed.kept = written(before.ydoc, removed);
   await comeBack("SIGTERM", gone, wordBeforeStop);
   let cursor = stream.list.findLast(event => event.id)?.id;
   stream = await cursorStartsAnew("SIGTERM", cursor);
@@ -375,7 +432,7 @@ async function main() {
   check("SIGKILL: search didn't know the last word yet", (await stack.sql(`select plain_text not like '%${wordBeforeKill}%' from docs where id = '${small}'`)) === "t");
   before = await nothingLost("SIGKILL");
   await stack.sql(`update shares set role = 'viewer' where doc_id = '${doc}' and account_uuid = '${demoted.person.uuid}'`);
-  demoted.kept = wordsOf(before.ydoc).filter(word => word.startsWith(demoted.name));
+  demoted.kept = written(before.ydoc, demoted);
   await comeBack("SIGKILL", gone, wordBeforeKill);
   cursor = stream.list.findLast(event => event.id)?.id;
   stream = await cursorStartsAnew("SIGKILL", cursor);
@@ -399,29 +456,38 @@ async function main() {
     check(`${when}: every client has what the database has`, other.length === 0, other.length ? other : `${same.length + 1} clients, ${text.length} characters`);
     const served = (await markdown()).split(/\s+/).filter(Boolean);
     check(`${when}: the service answers the same text`, served.join(" ") === wordsOf(final.ydoc).join(" "), `${served.length} words`);
-    return served;
   };
-  const served = await compare("all three times together");
+  await compare("all three times together");
+  // Whoever lost their right in the middle of a word leaves a piece of it, and it can stick to a word of somebody else.
+  const cut = new Set([removed, demoted].map(person => person.ydoc.clientID));
+  const lines = [];
+  for (const one of letters(final.ydoc)) if (!cut.has(one.client)) lines[one.paragraph] = (lines[one.paragraph] ?? "") + one.letter;
+  const words = lines.flatMap(line => line.split(" ")).filter(Boolean);
   const times = new Map();
-  for (const word of served) times.set(word, (times.get(word) ?? 0) + 1);
+  for (const word of words) times.set(word, (times.get(word) ?? 0) + 1);
   const expected = [
     ...writers.flatMap(writer => [...writer.typed].filter(word => !writer.deleted.has(word))),
     ...programs.flatMap(program => program.sure),
     ...["start0", "one", "start1", "two", "start2", "three", "start3", "four"],
   ];
   const wrong = expected.filter(word => times.get(word) !== 1).map(word => `${word} ${times.get(word) ?? 0} times`);
-  const known = new Set([...expected, ...removed.typed, ...demoted.typed]);
-  const strange = served.filter(word => !known.has(word));
+  for (const writer of writers) {
+    const { whole, pieces } = typedBy(final.ydoc, writer.ydoc.clientID);
+    wrong.push(...pieces.map(piece => `a piece "${piece}" of ${writer.name}`));
+    if (whole.length !== writer.typed.size - writer.deleted.size) wrong.push(`${writer.name} typed ${writer.typed.size - writer.deleted.size} words, and ${whole.length} are there`);
+  }
+  const known = new Set(expected);
+  const strange = words.filter(word => !known.has(word));
   const back = writers.flatMap(writer => [...writer.deleted]).filter(word => times.has(word));
   check("every typed word is there once", wrong.length + strange.length + back.length === 0, wrong.length + strange.length + back.length ? few([...wrong, ...strange, ...back]) : `${expected.length} words`);
   const said = await comments();
   check("every comment is there once", talking.sure.length > 0 && said.length === talking.sure.length && new Set(said).size === said.length && talking.sure.every(body => said.includes(body)), `${said.length} comments`);
 
-  const wordsBy = name => served.filter(word => word.startsWith(name)).sort().join(" ");
+  const keptOut = person => person.typed.size - person.deleted.size - typedBy(final.ydoc, person.ydoc.clientID).whole.length;
   const newest = writers[1].saved.words.at(-1);
-  check("who was removed while the service was away writes nothing afterwards", wordsBy(removed.name) === removed.kept.sort().join(" ") && removed.typed.size > removed.kept.length, `${removed.typed.size - removed.kept.length} later words kept out`);
+  check("who was removed while the service was away writes nothing afterwards", written(final.ydoc, removed) === removed.kept && keptOut(removed) > 0, `${keptOut(removed)} later words kept out`);
   check("who was removed reads nothing afterwards", Boolean(removed.closedAt) && Boolean(shutOut.closedAt) && !wordsOf(removed.ydoc).includes(newest) && !wordsOf(shutOut.ydoc).includes(newest));
-  check("who became a viewer while the service was away writes nothing afterwards", wordsBy(demoted.name) === demoted.kept.sort().join(" ") && demoted.typed.size > demoted.kept.length && demoted.live.role === "viewer", `${demoted.typed.size - demoted.kept.length} later words kept out`);
+  check("who became a viewer while the service was away writes nothing afterwards", written(final.ydoc, demoted) === demoted.kept && keptOut(demoted) > 0 && demoted.live.role === "viewer", `${keptOut(demoted)} later words kept out`);
   const ticketFor = person => request(stack.address.url, "POST", `/v1/docs/${doc}/live`, { token: person.token });
   const statuses = [(await ticketFor(removed.person)).status, (await ticketFor(shutOut.person)).status];
   check("who was removed gets no new ticket", statuses.every(status => status === 404 || status === 403), statuses);
