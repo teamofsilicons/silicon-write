@@ -156,9 +156,9 @@ const member = (await check("POST /v1/docs/{id}/sharing", `${at}/sharing`, { ok:
 await check("GET /v1/docs/{id}/sharing", `${at}/sharing`);
 await check("PATCH /v1/docs/{id}/sharing/{member}", `${at}/sharing/${member}`, { body: { role: "editor" }, wrong: [{ body: { role: "king" } }, { path: `${at}/sharing/s_none`, body: { role: "editor" } }] });
 await check("GET /v1/docs/{id}/viewers", `${at}/viewers`);
-await check("PUT /v1/docs/{id}/public", `${at}/public`, { body: { access: "view" }, wrong: [{ body: { access: "all" } }, notJson] });
-await check("POST /v1/docs/{id}/visits", `${at}/visits`, { ...free, body: {}, wrong: [notJson] });
-await call("PUT", `${at}/public`, { token: owner.token, body: { access: "none" } });
+await check("PUT /v1/docs/{id}/public", `${at}/public`, { body: { access: "view", require_email: true }, wrong: [{ body: { access: "all" } }, notJson] });
+await check("POST /v1/docs/{id}/visits", `${at}/visits`, { ...free, body: { email: "reader@example.test" }, wrong: [{ body: { email: "nobody" } }, notJson] });
+await call("PUT", `${at}/public`, { token: owner.token, body: { access: "none", require_email: false } });
 
 // --- comments
 const thread = await check("POST /v1/docs/{id}/threads", `${at}/threads`, { ok: [201], body: { anchor: { kind: "text", quote: "New text" }, body: "Why?" }, wrong: [{ body: { anchor: { kind: "smell" }, body: "x" } }, { body: { anchor: { kind: "text", quote: "not in the doc" }, body: "x" } }] });
@@ -195,7 +195,7 @@ const suggestions = await check("GET /v1/docs/{id}/suggestions", `${at}/suggesti
 const suggestion = (suggestions?.suggestions ?? suggestions?.items ?? suggestions)?.[0]?.id;
 await check("POST /v1/docs/{id}/suggestions/{sid}/{action}", `${at}/suggestions/${suggestion}/reject`, { wrong: [{ path: `${at}/suggestions/${suggestion}/eat` }, { path: `${at}/suggestions/none/accept` }] });
 await suggest();
-await check("POST /v1/docs/{id}/suggestions/{action}", `${at}/suggestions/accept`, { wrong: [{ path: `${at}/suggestions/eat` }] });
+await check("POST /v1/docs/{id}/suggestions/{action}", `${at}/suggestions/accept-all`, { wrong: [{ path: `${at}/suggestions/eat` }] });
 const seq = (await call("GET", at, { token: owner.token })).body.seq;
 await check("GET /v1/docs/{id}/versions", `${at}/versions`);
 await check("GET /v1/docs/{id}/versions/{seq}/markdown", `${at}/versions/${seq}/markdown`, { wrong: [{ path: `${at}/versions/99999/markdown` }, { path: `${at}/versions/x/markdown` }] });
