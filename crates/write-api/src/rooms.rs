@@ -40,6 +40,7 @@ use yrs::{ReadTxn, StateVector, Transact, Update};
 
 use crate::access::Role;
 use crate::accounts::{self, Account};
+use crate::database::MAY_TAKE_LONG;
 use crate::error::{ApiError, ApiResult};
 use crate::events::journal::{self, Position};
 use crate::ids;
@@ -57,6 +58,8 @@ const GONE: Duration = Duration::from_secs(65);
 /// At most this many messages of one connection are saved together, and no more once they have this many bytes.
 const TOGETHER: usize = 500;
 const TOGETHER_BYTES: usize = 1024 * 1024;
+/// A doc with more bytes than this takes a while to change.
+const LARGE: usize = 1024 * 1024;
 /// Search follows this long after a change, so that it isn't done for every key pressed.
 const INDEX_AFTER: Duration = Duration::from_millis(1500);
 /// The code of an [`ApiError`] that means: nothing was stored, make the same change again.
@@ -1176,6 +1179,9 @@ impl RoomState {
         self.loaded()?;
         let mut tx = self.begin(state, doc_id).await?;
         self.editable(access, expect_seq)?;
+        if matches!(origin, Origin::Create | Origin::Import) || self.full_state().len() > LARGE {
+            sqlx::query(MAY_TAKE_LONG).execute(&mut *tx).await.map_err(before_commit)?;
+        }
         let before = self.seq;
         let copy = self.copy(&mut tx, doc_id, &self.ydoc, base_seq, &[]).await?;
         let result = f(&copy.doc)?;
@@ -1206,6 +1212,7 @@ impl RoomState {
         self.loaded()?;
         let mut tx = self.begin(state, doc_id).await?;
         self.editable(access, None)?;
+        sqlx::query(MAY_TAKE_LONG).execute(&mut *tx).await.map_err(before_commit)?;
         // The doc as it is, when it changed since the version the new one was written from.
         let theirs = base_seq
             .filter(|seq| *seq < self.seq)

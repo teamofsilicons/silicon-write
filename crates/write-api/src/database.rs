@@ -19,8 +19,9 @@ fn options(config: &Database) -> PgPoolOptions {
 
 /// A change holds its doc's row until it is committed. If this copy freezes or its computer is gone in between, Postgres
 /// gives the row back after this long; by itself it would notice only after hours, and nobody could write in that doc.
-/// Much longer than the slowest change takes: making a doc from 5 MB of Markdown is almost a minute of work.
-const HOLDS_A_DOC_AT_MOST: &str = "120s";
+const HOLDS_A_DOC_AT_MOST: &str = "20s";
+/// For the rest of one transaction. Making a doc from 5 MB of Markdown is almost a minute of work.
+pub const MAY_TAKE_LONG: &str = "set local idle_in_transaction_session_timeout = '180s'";
 
 /// The connections of a server. It starts without the database too, and says "not ready" until it answers.
 pub fn pool(config: &Database) -> sqlx::Result<PgPool> {

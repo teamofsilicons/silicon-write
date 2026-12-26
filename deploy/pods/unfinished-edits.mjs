@@ -165,17 +165,19 @@ try {
 
   {
     const { id: doc } = await call(owner, "POST", "/v1/docs", { title: "Frozen", markdown: "start one" }, 201);
+    const page = await open(stack.address.url, owner, doc);
+    await until("the page", () => page.hasLoaded);
     await between.ask("POST", "/lose/both");
-    const slow = request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: owner.token, timeout: 180_000, body: { edits: [{ old: "one", new: "one edited" }] } });
-    slow.catch(() => {});
-    await until("the edit to hold the doc", async () => (await stack.sql("select count(*) from pg_stat_activity where usename = 'write' and state = 'idle in transaction'")) === "1", 10_000, 50);
+    page.ydoc.getXmlFragment("default").get(0).get(0).insert(0, "typed ");
+    await until("the change to hold the doc", async () => (await stack.sql("select count(*) from pg_stat_activity where usename = 'write' and state = 'idle in transaction'")) === "1", 10_000, 50);
     const since = Date.now();
     // Without the limit in database.rs this would wait as long as the copy is frozen.
-    const free = await stack.sql(`set lock_timeout = '150s'; update docs set title = title where id = '${doc}'`).then(() => true, () => false);
+    const free = await stack.sql(`set lock_timeout = '30s'; update docs set title = title where id = '${doc}'`).then(() => true, () => false);
     check("a copy that freezes in the middle of a change: another one can write in the doc again", free, `after ${(Date.now() - since) / 1000} s`);
-    const answer = await slow.catch(error => ({ status: error.message }));
-    const times = (await stored(doc)).text.split("edited").length - 1;
-    check("a copy that freezes in the middle of a change: the edit is there once, and its caller hears so", answer.status === 200 && times === 1, { status: answer.status, times });
+    const saved = await until("the word to be saved", () => !page.hasPendingChanges(), 30_000).then(() => true, () => false);
+    const times = (await stored(doc)).text.split("typed").length - 1;
+    check("a copy that freezes in the middle of a change: the word is there once, and its page says so", saved && times === 1, { saved, times });
+    page.destroy();
   }
 
   await stack.end(copy, "SIGKILL");
