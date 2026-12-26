@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, FileUp, FolderOpen, RotateCcw } from "lucide-react";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import { api, upload } from "@/lib/client/api";
 import { useRefreshLibrary } from "@/lib/write/queries";
 import { classifyImportError, createImportBatch, IMPORT_ACCEPT, planImport, runImportBatch, type ImportBatch, type ImportTransport } from "@/lib/write/import-files";
@@ -124,7 +124,7 @@ export function ImportFiles({ folderId, onImported }: { folderId?: string; onImp
             </> : <>
               <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>Done</Button>
               {pending || failed.length ? <Button variant="secondary" size="sm" onClick={() => { if (batchRef.current) void run(batchRef.current); }}><RotateCcw size={14} aria-hidden="true" /> {pending ? "Continue opening" : "Retry failed"}</Button> : null}
-              {docs.length ? <Button className={styles.openButton} variant="primary" size="sm" onClick={() => { setOpen(false); onImported(docs); }}>Open {docs.length === 1 ? "doc" : `${docs.length} docs`}</Button> : null}
+              {docs.length ? <Button className={styles.openButton} variant="primary" size="sm" onClick={() => { setOpen(false); onImported(docs); }}>{docs.length === 1 ? "Open doc" : `Open ${docs.length} docs`}</Button> : null}
             </>}
           </div>
         </div>

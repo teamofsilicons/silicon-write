@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { commentAnchorTarget, commentDraftKey, createCommentDraftStore, EMPTY_COMMENT_DRAFT, readCommentDraft } from "../lib/write/comment-drafts";
-import type { MentionValue } from "../components/silicon-ui/mention-input/mention-input";
+import type { MentionValue } from "../components/adapted/mention-input/mention-input";
 import type { Anchor } from "../lib/write/types";
 
 function sessionStorageStub() {

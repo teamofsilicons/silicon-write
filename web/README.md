@@ -31,7 +31,7 @@ The browser never gets a sign-in token. The site's own server keeps it in a seal
 | `app/(workspace)/` | the library: My docs, folders, Shared with me, Recent, Search, Trash |
 | `app/d/[id]`, `components/doc/` | a doc: its page, toolbar, comments, versions, sharing, PDFs |
 | `components/editor/` | the editor: its schema, suggestions, comment marks, menus |
-| `components/silicon-ui/` | Silicon UI, copied in with `node scripts/vendor-ui.mjs <name>` |
+| `components/adapted/` | Write's own versions of three Silicon UI components ([why](vendor/silicon-ui/PROVENANCE.md)). All others come from the package `@teamofsilicons/silicon-ui` |
 | `lib/server/` | what runs only on the server: settings, sign-in, calls to the backend |
 | `lib/client/`, `lib/write/` | what runs in the browser: calls, saved state, live editing |
 | `app/docs` | the command line's guide, copied from `../crates/write-cli/src/guide.md` at every build |
@@ -82,6 +82,9 @@ comment drafts and open tabs stay in the browser.
 - A sign-in belongs to one Accounts backend. After changing that address, everyone signs in again.
 - `lib/app.config.ts` is sent to the browser: never put a secret there.
 - The styled PDF needs Chrome. Vercel uses `@sparticuz/chromium`, a Mac uses the installed Google Chrome.
+- The styled PDF reads its stylesheets from disk, Silicon UI's `styles.css` among them. Each one must be listed in
+  `outputFileTracingIncludes` in `next.config.ts`, or it is missing on Vercel.
+- `styles.css` of Silicon UI loads first, then Write's own `styles/`, so Write's colours and fonts win.
 
 ## Durable browser sessions
 

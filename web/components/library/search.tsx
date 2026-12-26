@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Page } from "@/components/foundation/layout/layout";
-import { SearchField } from "@/components/silicon-ui/search-field/search-field";
+import { SearchField } from "@teamofsilicons/silicon-ui/search-field";
 import { api } from "@/lib/client/api";
 import { formatRelative } from "@/lib/format";
 import type { Doc } from "@/lib/write/types";

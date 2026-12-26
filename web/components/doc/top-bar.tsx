@@ -13,12 +13,12 @@ import { useEditorState, type Editor } from "@tiptap/react";
 import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, Copy, Download, Eye, FileInput, FolderInput, History, Link2, MessageSquare, MoreHorizontal, PencilLine, Search, Trash2, RotateCcw, Type as TypeIcon, Users } from "lucide-react";
 import { ThemeSubmenu } from "@/components/foundation/theme/theme-menu";
 import { AppGlyph } from "@/components/foundation/brand/app-mark";
-import { Button } from "@/components/silicon-ui/button/button";
-import { AvatarGroup } from "@/components/silicon-ui/avatar-group/avatar-group";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { AvatarGroup } from "@/components/adapted/avatar-group/avatar-group";
 import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
-} from "@/components/silicon-ui/dropdown-menu/dropdown-menu";
-import { Tooltip } from "@/components/silicon-ui/tooltip/tooltip";
+} from "@teamofsilicons/silicon-ui/dropdown-menu";
+import { Tooltip } from "@teamofsilicons/silicon-ui/tooltip";
 import { api, seg, upload } from "@/lib/client/api";
 import { beginSignIn } from "@/lib/client/session";
 import { notify, notifyError } from "@/lib/notify";

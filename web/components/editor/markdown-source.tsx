@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { api, seg } from "@/lib/client/api";
 import { notify } from "@/lib/notify";
 import type { LiveDoc } from "@/lib/write/live";

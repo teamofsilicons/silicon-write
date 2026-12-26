@@ -1,11 +1,12 @@
 /**
- * The root layout: <html> and <body>, the Silicon look (Arc's foundation, BDO Grotesk, the tokens, squircles, the base),
+ * The root layout: <html> and <body>, the Silicon look (Silicon UI's styles first, then Write's own fonts, tokens,
+ * squircles and base, which win because they come later),
  * the saved-theme boot script (inline, with the request's CSP nonce from proxy.ts), the app's colour and the
  * metadata every page shares. It ships no client code of its own: the public pages stay server-rendered HTML with a
  * few small islands, and the signed-in workspace mounts its providers in app/(workspace)/layout.tsx. Every page renders
  * per request (the nonce changes each time).
  */
-import "@/components/silicon-ui/foundation.css";
+import "@teamofsilicons/silicon-ui/styles.css";
 import "@/styles/fonts.css";
 import "@/styles/tokens.css";
 import "@/styles/squircle.css";

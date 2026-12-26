@@ -1,10 +1,11 @@
 "use client";
 
+// Write's own version of Silicon UI's component (MIT). What differs: vendor/silicon-ui/PROVENANCE.md.
 import { useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
-import { motionTokens } from "../lib/motion-tokens";
-import { Avatar } from "../avatar/avatar";
-import { Tooltip, type TooltipProps } from "../tooltip/tooltip";
+import { motionTokens } from "@teamofsilicons/silicon-ui/motion-tokens";
+import { Avatar } from "@teamofsilicons/silicon-ui/avatar";
+import { Tooltip, type TooltipProps } from "@teamofsilicons/silicon-ui/tooltip";
 import styles from "./avatar-group.module.css";
 
 export interface AvatarGroupMember { name: string; src?: string; status?: "online" | "offline"; }

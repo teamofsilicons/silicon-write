@@ -3,8 +3,8 @@ import { useSavedPeople } from "@/lib/write/people";
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { FilePlus2, FileText, Search } from "lucide-react";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { api } from "@/lib/client/api";
 import { notifyError } from "@/lib/notify";
 import { useAllDocs, useAllFolders, useRefreshLibrary } from "@/lib/write/queries";

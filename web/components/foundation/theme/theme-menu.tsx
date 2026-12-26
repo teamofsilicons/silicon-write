@@ -4,8 +4,8 @@ import { useEffect } from "react";
 import { SunMoon } from "lucide-react";
 import { useTheme } from "./use-theme";
 import { applyTheme, currentTheme, subscribeTheme, themePreference, type ThemePreference } from "@/lib/theme";
-import { Button } from "@/components/silicon-ui/button/button";
-import { DropdownMenuRoot, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent } from "@/components/silicon-ui/dropdown-menu/dropdown-menu";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { DropdownMenuRoot, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent } from "@teamofsilicons/silicon-ui/dropdown-menu";
 
 /** Keep system preference and other tabs in sync even on pages without a theme control. */
 export function ThemeSync() {

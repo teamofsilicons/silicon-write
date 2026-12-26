@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { EmailGate } from "@/components/doc/email-gate";
 import { DocPage, type DocPageProps } from "@/components/doc/doc-page";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { api, seg } from "@/lib/client/api";
 import { keys } from "@/lib/write/queries";
 import { allowWorkspaceDoc, denyWorkspaceDoc, getWorkspaceDoc, isWorkspaceDocDenied, rememberWorkspaceDoc } from "@/lib/write/workspace-docs";

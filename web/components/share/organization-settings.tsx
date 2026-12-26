@@ -1,9 +1,9 @@
 "use client";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import { useSiteLinks } from "@/components/foundation/site-links";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { api, seg } from "@/lib/client/api";
 import { useSessionView } from "@/lib/client/session";
 import { notify, notifyError } from "@/lib/notify";
