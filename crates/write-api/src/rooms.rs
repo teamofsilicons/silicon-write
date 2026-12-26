@@ -327,14 +327,15 @@ impl Rooms {
     }
 }
 
-async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
-    let doc = crate::access::load_doc(state, doc_id).await?;
+/// A doc put together from what is stored: the newest checkpoint and the changes after it. Also the numbers of that
+/// checkpoint and of the last change.
+pub async fn stored(db: &mut sqlx::PgConnection, doc_id: &str) -> ApiResult<(yrs::Doc, i64, i64)> {
     let ydoc = ydoc::new_ydoc(1);
     let checkpoint: Option<(i64, Vec<u8>)> = sqlx::query_as(
         "select seq, state from doc_checkpoints where doc_id = $1 order by seq desc limit 1",
     )
     .bind(doc_id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *db)
     .await?;
     let from = checkpoint.as_ref().map(|c| c.0).unwrap_or(0);
     let updates: Vec<(i64, Vec<u8>)> = sqlx::query_as(
@@ -342,7 +343,7 @@ async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
     )
     .bind(doc_id)
     .bind(from)
-    .fetch_all(&state.db)
+    .fetch_all(&mut *db)
     .await?;
     {
         let mut txn = ydoc.transact_mut();
@@ -355,7 +356,14 @@ async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
                 .map_err(ApiError::internal)?;
         }
     }
-    let seq = updates.last().map(|u| u.0).unwrap_or(from).max(doc.seq);
+    let last = updates.last().map(|u| u.0).unwrap_or(from);
+    Ok((ydoc, from, last))
+}
+
+async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
+    let doc = crate::access::load_doc(state, doc_id).await?;
+    let (ydoc, from, last) = stored(&mut *state.db.acquire().await?, doc_id).await?;
+    let seq = last.max(doc.seq);
     let clients: Vec<(i64, String)> =
         sqlx::query_as("select client_id, author_uuid from doc_clients where doc_id = $1")
             .bind(doc_id)
@@ -996,6 +1004,11 @@ pub async fn with_ydoc<T>(
     Ok(f(&inner.ydoc, inner.seq))
 }
 
+/// The text of a doc as search knows it (the column `plain_text`). Postgres text can't hold NUL.
+pub fn searched_text(doc: &write_doc::Doc) -> String {
+    doc.without_suggestions().plain_text().replace('\0', "")
+}
+
 /// Updates the doc's search text, links and suggestions after it changed.
 async fn index(state: &AppState, room: &Arc<Room>) -> ApiResult<()> {
     let (doc, seq) = {
@@ -1004,8 +1017,7 @@ async fn index(state: &AppState, room: &Arc<Room>) -> ApiResult<()> {
         inner.usable()?;
         (inner.read(), inner.seq)
     };
-    // Postgres text can't hold NUL: it never reaches the index.
-    let plain = doc.without_suggestions().plain_text().replace('\0', "");
+    let plain = searched_text(&doc);
     let links: Vec<String> = doc
         .doc_links()
         .iter()

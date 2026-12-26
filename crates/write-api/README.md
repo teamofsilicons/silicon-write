@@ -59,8 +59,9 @@ cargo test -p write-api         # unit tests
 . scripts/dev-env.sh && node --test e2e/api/*.test.mjs   # end to end, see e2e/README.md
 ```
 
-The program has three commands: `serve` (also without a word), `migrate`, which brings the tables up to date, and
-`move-data` ([how to move](../../deploy/pods/README.md#moving-to-pods)). `serve` never changes the tables.
+The program has four commands: `serve` (also without a word), `migrate`, which brings the tables up to date, `move-data`
+([how to move](../../deploy/pods/README.md#moving-to-pods)), and `check-docs`, which only reads and checks that every doc
+loads completely from its stored changes. `serve` never changes the tables.
 
 `GET /healthz` answers when the program runs, `GET /readyz` when its database answers too, with all the tables it needs.
 

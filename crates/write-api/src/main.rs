@@ -2,10 +2,12 @@
 //!
 //! `write-api serve` (or no command) is the server. `write-api migrate` brings the database to the version
 //! this program needs; run it once before an update. `write-api move-data` copies the uploaded files of an
-//! old server into the bucket (`move_data.rs`).
+//! old server into the bucket (`move_data.rs`). `write-api check-docs` checks that every doc loads completely
+//! from its stored changes (`check_docs.rs`).
 
 mod access;
 mod archive;
+mod check_docs;
 mod accounts;
 mod people;
 mod organizations;
@@ -231,9 +233,18 @@ async fn main() {
                 stop([format!("moving the files stopped: {e:#}")]);
             }
         }
-        Some("help" | "--help" | "-h") => println!("{USAGE}\n{}", move_data::USAGE),
+        Some("check-docs") => {
+            let list = check_docs::asked(std::env::args().skip(2)).unwrap_or_else(|problem| stop([problem, check_docs::USAGE.into()]));
+            let config = config::Database::from_env().unwrap_or_else(|problems| stop(problems));
+            match check_docs::run(&config, list).await {
+                Ok(true) => {}
+                Ok(false) => std::process::exit(1),
+                Err(e) => stop([format!("checking the docs stopped: {e:#}")]),
+            }
+        }
+        Some("help" | "--help" | "-h") => println!("{USAGE}\n{}\n{}", move_data::USAGE, check_docs::USAGE),
         Some(other) => {
-            eprintln!("write-api: there is no command `{other}`.\n{USAGE}\n{}", move_data::USAGE);
+            eprintln!("write-api: there is no command `{other}`.\n{USAGE}\n{}\n{}", move_data::USAGE, check_docs::USAGE);
             std::process::exit(2);
         }
     }
