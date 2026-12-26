@@ -973,11 +973,11 @@ impl RoomState {
         .await
         .map_err(before_commit)?;
         let seq = draft.seq();
-        if draft.wants_checkpoint() {
+        for (seq, state) in &draft.checkpoints {
             sqlx::query("insert into doc_checkpoints (doc_id, seq, state) values ($1, $2, $3) on conflict do nothing")
                 .bind(doc_id)
                 .bind(seq)
-                .bind(draft.state())
+                .bind(state)
                 .execute(&mut *tx)
                 .await
                 .map_err(before_commit)?;

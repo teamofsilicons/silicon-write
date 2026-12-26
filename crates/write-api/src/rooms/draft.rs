@@ -26,6 +26,8 @@ pub(super) struct Draft {
     /// The number the change starts from.
     from: i64,
     pub rows: Vec<Row>,
+    /// The whole doc at each number that this change brings a checkpoint for.
+    pub checkpoints: Vec<(i64, Vec<u8>)>,
     /// Yjs client numbers that become this author's.
     pub claims: Vec<u64>,
 }
@@ -43,11 +45,12 @@ impl Draft {
             sink.lock().unwrap().push(e.update.clone());
         })
         .map_err(ApiError::internal)?;
-        Ok(Draft { doc, captured, from: seq, rows: vec![], claims: vec![] })
+        Ok(Draft { doc, captured, from: seq, rows: vec![], checkpoints: vec![], claims: vec![] })
     }
 
     /// Merges an update in. What it really changed becomes the next row; an update with nothing new adds none.
     pub fn merge(&mut self, update: &[u8], origin: Origin) -> ApiResult<()> {
+        let before = self.seq();
         self.doc
             .transact_mut()
             .apply_update(Update::decode_v1(update).map_err(ApiError::internal)?)
@@ -55,6 +58,10 @@ impl Draft {
         for update in std::mem::take(&mut *self.captured.lock().unwrap()) {
             let seq = self.seq() + 1;
             self.rows.push(Row { seq, origin, update });
+        }
+        // It depends on the numbers only, so the copies don't each store their own.
+        if self.seq() / CHECKPOINT_EVERY > before / CHECKPOINT_EVERY {
+            self.checkpoints.push((self.seq(), self.state()));
         }
         Ok(())
     }
@@ -66,12 +73,6 @@ impl Draft {
 
     pub fn state(&self) -> Vec<u8> {
         self.doc.transact().encode_state_as_update_v1(&StateVector::default())
-    }
-
-    /// Whether this change is the one that brings a checkpoint along. It depends on the numbers only, so the copies
-    /// don't each store their own.
-    pub fn wants_checkpoint(&self) -> bool {
-        self.seq() / CHECKPOINT_EVERY > self.from / CHECKPOINT_EVERY
     }
 }
 
@@ -159,20 +160,26 @@ mod tests {
         assert_eq!(text(&next.doc), "hello");
     }
 
+    /// Also when many changes are saved together: the checkpoint is the doc at that number, not at the last one.
     #[test]
-    fn exactly_one_change_brings_the_checkpoint() {
-        let base = empty();
+    fn every_200th_change_brings_a_checkpoint() {
         let made = |from: i64, changes: usize| {
-            let mut draft = Draft::new(&base, from).unwrap();
+            let mut draft = Draft::new(&empty(), from).unwrap();
             for client in 0..changes {
                 draft.merge(&typed(10 + client as u64, &draft.state(), "x"), Origin::Live).unwrap();
             }
-            draft.wants_checkpoint()
+            let doc = ydoc::new_ydoc(1);
+            for (seq, state) in &draft.checkpoints {
+                doc.transact_mut().apply_update(Update::decode_v1(state).unwrap()).unwrap();
+                assert_eq!(text(&doc).len() as i64, seq - from);
+            }
+            draft.checkpoints.iter().map(|(seq, _)| *seq).collect::<Vec<_>>()
         };
-        assert!(!made(198, 1));
-        assert!(made(199, 1));
-        assert!(!made(200, 1));
-        assert!(made(198, 3));
-        assert!(!made(0, 3));
+        assert!(made(198, 1).is_empty());
+        assert_eq!(made(199, 1), [200]);
+        assert!(made(200, 1).is_empty());
+        assert_eq!(made(198, 5), [200]);
+        assert_eq!(made(150, 260), [200, 400]);
+        assert!(made(0, 3).is_empty());
     }
 }
