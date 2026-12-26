@@ -52,6 +52,9 @@ jobs:
       - name: Install a stand-in for the ARMv7 processor
         if: matrix.run
         run: sudo apt-get update -q && sudo apt-get install -qy qemu-user-static
+      - name: Keep Rust's downloads in a folder that names nobody
+        if: runner.os == 'Windows'
+        run: echo 'CARGO_HOME=C:\cargo' >> "$GITHUB_ENV"
       - name: Build it and try it
         run: deploy/cli-package.sh ${{ matrix.target }} ${{ matrix.rust }} programs ${{ matrix.run }}
       - name: Try it on other Linux systems
