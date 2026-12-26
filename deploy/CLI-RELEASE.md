@@ -1,157 +1,66 @@
-# Releasing the Write CLI
+# Releasing the `write` command
 
-The CLI package version is the workspace version in `Cargo.toml`. Keep
-`crates/write-cli/package/apps.yaml` in sync. Publishing a new CLI release is separate
-from deploying the API or web editor. The CLI crate has `publish = false`; this flow
-distributes executable packages through Silicon Apps, not crates.io.
+Last updated: 2026-12-26
 
-## Current publication boundary
+People get `write` from Silicon Apps, for six systems: Linux x86_64, aarch64, i686 and armv7hf, Macs with Apple chips, and
+Windows x86_64. It is not on crates.io. A release changes neither the website nor the backend.
 
-Write CLI **0.2.0** is public on six targets: Linux x86_64, aarch64, i686 and
-armv7hf; Apple Silicon macOS; and Windows x86_64. Production release
-`0bad7e9f-96ab-4d03-beaa-2bf409a2abf0` was promoted from development release
-`a1804e00-928f-4972-96e4-ed7a60b8176e` on 2026-10-18 UTC. All six packages passed
-the normal authenticated store upload and isolated discovery commands. The
-release receipts and original archives are retained in
-`~/.silicon-release/accounts-apps/write/cli-0.2.0/`. The checked package hashes,
-public signatures, fresh Mac and Windows installs, and Linux 0.1.0 upgrade are
-recorded in [the 0.2.0 verification receipt](verification-cli-0.2.0-2026-10-18.json).
+Silicon Apps wants `linux-x86_64`, `windows-x86_64` and `macos-aarch64` in every release. Keep the other three too: people
+use them, and without them their installation gets no update.
 
-The live Apps service requires `linux-x86_64`, `windows-x86_64` and
-`macos-aarch64` for every new release and promotion. Preserve the other three
-Linux packages too. Missing required targets are rejected; validated immutable
-package IDs are required even when builds succeed locally.
+## 1. Prepare
 
-Validation for all four Linux targets and the dedicated Windows Hyper-V worker
-remain available.
-Mac upload validation is **on demand**: this release used the owner's existing
-Apple Silicon Mac, with a temporary loopback listener and authenticated SSH/SSM
-transport to the Linux gateway. The listener accepted only the exact approved
-Write archive before extraction or execution. The local process, tunnel,
-temporary routes and credentials were removed after acceptance; no cloud Mac was
-allocated. Prepare a fresh approved release session for the next Mac upload; see
-`silicon-apps/runner/RELEASE-SESSION.md` in the sibling repository. General public
-Mac uploads are not enabled while that session is absent.
+1. Put the new version into `crates/write-cli/Cargo.toml` and `crates/write-cli/package/apps.yaml`, and run
+   `cargo metadata > /dev/null`, which changes `Cargo.lock`.
+2. Write `docs/releases/cli-VERSION.md`. Silicon Apps shows it to people. Its first sentence says what they have to do.
+3. Look at the difference to the last published version. No keys, mail addresses, server names or folder names.
 
-Recheck live `capabilities` for the target being uploaded. A target without a
-running validation environment returns HTTP 503 `dependency_unavailable`; local
-`validate` cannot create an accepted package ID. The first-party operator import
-helper is not a Write publication path. Existing accepted packages remain valid
-for release creation and installation after a temporary validator disconnects.
+## 2. Build
 
-Write 0.1.0 and its original four Linux packages remain retained. Its production
-release is `4138ff02-2fd0-4834-88b2-f9c527549d68`; the 0.1.0 artifacts and receipts
-remain in their separate directory.
+Push the commit to a branch named `build/cli-VERSION`. [`cli.yml`](../.github/workflows/cli.yml) builds the four Linux
+programs and the Windows one, tries each on its own system, and keeps them with the run for 30 days. It publishes nothing.
 
-## Build inputs and targets
+GitHub often has no free Mac, so build that program on a Mac with an Apple chip, from the same commit.
+[`cli-package.sh`](cli-package.sh) is what the workflow runs too:
 
-Finish the implementation and checks, then record a clean source commit before
-building release artifacts. Use a fresh output directory; do not replace the 0.1.0
-receipts. The previous Linux build used Zig 0.15.2, Rust musl targets, and
-`cargo zigbuild --locked --release -p write-cli --bin write`.
-
-| Apps target | Rust target | Build command prefix | Executable |
-| --- | --- | --- | --- |
-| linux-x86_64 | x86_64-unknown-linux-musl | cargo zigbuild | write |
-| linux-aarch64 | aarch64-unknown-linux-musl | cargo zigbuild | write |
-| linux-i686 | i686-unknown-linux-musl | cargo zigbuild | write |
-| linux-armv7hf | armv7-unknown-linux-musleabihf | cargo zigbuild | write |
-| macos-aarch64 | aarch64-apple-darwin | cargo build | write |
-| windows-x86_64 | x86_64-pc-windows-msvc | `RUSTFLAGS="-C target-feature=+crt-static" cargo xwin build` | write.exe |
-
-On the release Mac all six Rust targets are installed. `cargo-xwin` 0.23.1 and its
-cached x86_64 CRT/SDK are present. `clang-cl` is in `/opt/homebrew/opt/llvm/bin` and
-`lld-link` in `/opt/homebrew/bin`; add both to PATH for Windows compilation. The
-previous Zig 0.15.2 executable is in
-`~/.local/share/uv/tools/ziglang/lib/python3.14/site-packages/ziglang/`;
-the separate cargo-zigbuild environment contains Zig 0.16.0. Set PATH explicitly and
-record `zig version` instead of silently changing the Linux toolchain. These are
-toolchain prerequisites, not proof that the new version builds or runs.
-
-From the repository root, after the source is ready:
-
-```bash
-export PATH="$HOME/.local/share/uv/tools/ziglang/lib/python3.14/site-packages/ziglang:/opt/homebrew/opt/llvm/bin:/opt/homebrew/bin:$PATH"
-zig version
-rustc --version
-cargo xwin --version
-git diff --quiet
-git diff --cached --quiet
-git rev-parse HEAD
-
-cargo zigbuild --locked --release -p write-cli --bin write --target x86_64-unknown-linux-musl
-cargo zigbuild --locked --release -p write-cli --bin write --target aarch64-unknown-linux-musl
-cargo zigbuild --locked --release -p write-cli --bin write --target i686-unknown-linux-musl
-cargo zigbuild --locked --release -p write-cli --bin write --target armv7-unknown-linux-musleabihf
-cargo build --locked --release -p write-cli --bin write --target aarch64-apple-darwin
-RUSTFLAGS="-C target-feature=+crt-static" cargo xwin build --locked --release -p write-cli --bin write --target x86_64-pc-windows-msvc
+```sh
+WRITE_COMMIT=$(git rev-parse HEAD) deploy/cli-package.sh macos-aarch64 aarch64-apple-darwin programs
 ```
 
-The Windows package must statically link the Microsoft C runtime. A dynamically
-linked build failed all three discovery commands in a clean Hyper-V Server Core
-container with `0xC0000135` (missing DLL). Keep `+crt-static` in the release command,
-inspect the resulting PE imports for unexpected runtime DLL dependencies, and
-validate the exact archive on the native worker. Do not add runtime libraries to
-the validator image to hide a package dependency.
+Each folder it makes has `apps.yaml`, `source.json` (commit, compiler, checksums) and the program.
 
-Retain build logs and a `source.json` per target containing the full source commit,
-Rust target, actual build command, toolchain versions, Cargo.lock SHA-256, and binary
-SHA-256. Confirm that tracked sources and HEAD did not change during compilation.
-Use a fresh temporary home for native discovery checks: `--help`, `accounts --json`
-and `login status --json`. The last must report `authenticated: false`; Accounts
-discovery must report `app_id: write`. Record `--version` as well. Cross compilation
-does not establish execution on Windows or Linux.
+- Linux programs are built with musl, so they need no library of the system.
+- The Windows program brings Microsoft's C library along (`+crt-static`). Without it, it didn't start on a clean Windows.
+- The script stops when a folder name of the building computer is in the program.
 
-## Pack, validate and release
+## 3. Release
 
-Create one staging directory per target under
-`~/.silicon-release/accounts-apps/write/cli-0.2.0/`. Each directory contains only
-`apps.yaml`, `source.json` and `bin/write` (or `bin/write.exe`). Use this single-target
-manifest, substituting the target and executable from the table:
+Only somebody who is an author of `write` in Silicon Apps can do this. Everything below changes what people get.
 
-```yaml
-schema_version: 1
-app_id: write
-version: 0.2.0
-command: write
-targets:
-  linux-x86_64:
-    binary: bin/write
+```sh
+silicon-apps validate programs/$target
+silicon-apps pack programs/$target --output write-$version-$target.tar.gz
+silicon-apps upload write --target $target write-$version-$target.tar.gz      # with --confirm-platform-checks for Mac and Windows
+silicon-apps release write --version $version --package ID ... --notes "$(cat docs/releases/cli-$version.md)"
 ```
 
-Set `WRITE_RELEASE_DIR` to that release directory. For each of the six target names:
+`release` makes a test release (channel "development"). Try it before anybody else gets it: install it into an empty folder,
+and update a folder that has the published version. Then:
 
-```bash
-silicon-apps validate "$WRITE_RELEASE_DIR/$target" --json
-silicon-apps pack "$WRITE_RELEASE_DIR/$target" --output "$WRITE_RELEASE_DIR/write-0.2.0-$target.tar.gz" --json
-shasum -a 256 "$WRITE_RELEASE_DIR/write-0.2.0-$target.tar.gz"
+```sh
+silicon-apps promote write RELEASE_ID --version $version
 ```
 
-Before uploading, verify `silicon-apps login status --json` identifies an existing
-Write author, `silicon-apps show write --json` confirms author access, and
-`silicon-apps capabilities --json` reports the target being uploaded live. Keep
-the approved local Mac session active for its upload, then disconnect it after
-acceptance. Package
-validation and packing are local operations. The following are catalog mutations;
-run them only as the authorized publication step, after prerequisites pass:
+Afterwards install `write` once more into an empty folder, without a sign-in at Silicon Apps, and compare the downloaded
+packages with the ones you uploaded.
 
-```bash
-silicon-apps upload write --target "$target" "$WRITE_RELEASE_DIR/write-0.2.0-$target.tar.gz" --idempotency-key "write-0.2.0-upload-$target-$archive_sha256" --json
-silicon-apps packages write --json
-silicon-apps release write --version 0.2.0 --package "$linux_x86_64_id" --package "$linux_aarch64_id" --package "$linux_i686_id" --package "$linux_armv7hf_id" --package "$macos_aarch64_id" --package "$windows_x86_64_id" --notes "$release_notes" --idempotency-key "write-0.2.0-development-$source_commit" --json
-silicon-apps promote write "$development_release_id" --version 0.2.0 --idempotency-key "write-0.2.0-production-$source_commit" --json
-silicon-apps readiness write --json
-```
+If something is wrong, `silicon-apps withdraw write RELEASE_ID --reason "..."` takes it back for good, and people get the
+release before it.
 
-Populate package and release IDs from successful responses; never reuse the 0.1.0
-IDs for the new binaries. Inspect all three isolated command checks for every
-accepted upload and preserve the exact responses. Retry an uncertain mutation with
-the same arguments and idempotency key. Write is already published, so a normal
-upgrade needs no metadata changes or additional `publish` call.
+## Releases so far
 
-After promotion, resolve all six targets anonymously at
-`https://apps.teamofsilicons.com/v1/apps/write/resolve?target=TARGET`, verify the
-release/version/signature metadata, download the returned package URL, and compare
-its size and SHA-256 with the retained archive. Record isolated fresh-install and
-upgrade execution checks on supported machines. Keep these public receipts separate
-from local build evidence and document any unverified platform execution.
+| Version | Public since | Notes |
+| --- | --- | --- |
+| 0.2.0 | 18 October 2026 | [what was checked](verification-cli-0.2.0-2026-10-18.json) |
+| 0.2.1 | never | [built only](verification-cli-0.2.1-prepared.json) |
+| 0.3.0 | 26 December 2026 | [notes](../docs/releases/cli-0.3.0.md): new addresses. Built from `8ac70e2` |

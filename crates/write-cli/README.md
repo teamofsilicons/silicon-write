@@ -60,5 +60,5 @@ A flag wins over the setting, then what `write config set <name> <url>` saved, t
 - `push` never overwrites someone else's work. What can't be merged becomes a suggestion in the doc.
 - After changing `src/guide.md`, run `node web/scripts/sync-guide.mjs`, or the website shows the old guide until its next
   build.
-- The version is in the main `Cargo.toml` and in `package/apps.yaml`. Change both. Publishing is described in
+- The version is in `Cargo.toml` here and in `package/apps.yaml`. Change both. How a release goes out is in
   [`deploy/CLI-RELEASE.md`](../../deploy/CLI-RELEASE.md).
