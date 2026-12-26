@@ -16,6 +16,10 @@ on:
         description: "For e2e: only this file of e2e/api, for example cross-site.test.mjs. Empty runs everything"
         type: string
         default: ""
+      rust_tests:
+        description: "For rust: run only the tests whose name contains one of these words, and no Clippy. Empty runs everything"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -51,10 +55,14 @@ jobs:
       - name: Install Pandoc, LibreOffice and pdftotext
         run: .github/scripts/install-converters.sh
       - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
+        env:
+          TESTS: ${{ inputs.rust_tests }}
+        run: |
+          read -ra words <<< "$TESTS"
+          cargo test --workspace --locked --no-fail-fast -- "${words[@]}"
       # Clippy's warnings are shown and do not fail the job (there are some today); its errors do.
       - name: Clippy
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.rust_tests == '' }}
         run: cargo clippy --workspace --locked --all-targets
 
   web:
