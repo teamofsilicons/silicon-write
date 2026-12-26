@@ -462,7 +462,7 @@ async fn a_broken_office_file_ends() {
 
 #[tokio::test]
 async fn office_out_of_time_leaves_nothing() {
-    let Some((folder, result)) = office("pdf", "letter.rtf", RTF.as_bytes(), Limits { time: Duration::from_millis(150), ..Limits::default() }).await else { return };
+    let Some((folder, result)) = office("pdf", "letter.rtf", RTF.as_bytes(), Limits { time: Duration::from_millis(20), ..Limits::default() }).await else { return };
     assert!(matches!(result, Err(Error::TooLong)), "{result:?}");
     assert!(gone(&folder.path().display().to_string()).await);
 }
