@@ -12,10 +12,13 @@ path = "src/main.rs"
 
 [dependencies]
 write-doc = { path = "../write-doc" }
+write-converter = { path = "../write-converter" }
 write-endpoints = { path = "../write-endpoints" }
 yrs = { workspace = true }
 silicon-accounts-client.workspace = true
 silicon-ting-client = "0.4.0"
+aws-config = { version = "1.12", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-s3 = { version = "1.152", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 axum = { workspace = true, features = ["multipart"] }
 sqlx.workspace = true
@@ -36,10 +39,10 @@ futures.workspace = true
 hmac = "0.12"
 sha2 = "0.10"
 bytes = "1"
-tempfile = "3"
 similar = "3"
 unicode-properties = "0.1.4"
 unicode-segmentation = "1.13.3"
 
 [dev-dependencies]
 ed25519-dalek = "3"
+tempfile = "3"

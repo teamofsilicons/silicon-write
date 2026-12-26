@@ -1,4 +1,8 @@
 //! Silicon Write's service: the API behind the web editor and the `write` CLI (docs/api.md).
+//!
+//! `write-api serve` (or no command) is the server. `write-api migrate` brings the database to the version
+//! this program needs; run it once before an update. `write-api move-data` copies the uploaded files of an
+//! old server into the bucket (`move_data.rs`).
 
 mod access;
 mod archive;
@@ -11,18 +15,22 @@ mod comments;
 mod config;
 mod content;
 mod convert;
+mod database;
 mod error;
 mod events;
+mod files;
 mod ids;
 mod library;
 mod live;
 mod mail;
+mod move_data;
 mod notify;
 mod rooms;
 mod service;
 mod sharing;
 mod state;
 mod stopping;
+mod timed;
 mod ting;
 mod versions;
 mod views;
@@ -37,7 +45,6 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, patch, post, put};
 use silicon_accounts_client::AccountsClient;
-use sqlx::postgres::PgPoolOptions;
 
 use crate::config::Config;
 use crate::state::{AppState, Inner};
@@ -142,7 +149,11 @@ fn router(state: AppState) -> Router {
             }
             response
         }))
-        .layer(tower_http::trace::TraceLayer::new_for_http())
+        // The route as it is written above, never the address asked for: that can hold a ticket or an id.
+        .layer(tower_http::trace::TraceLayer::new_for_http().make_span_with(|request: &axum::extract::Request| {
+            let route = request.extensions().get::<axum::extract::MatchedPath>().map_or("", |path| path.as_str());
+            tracing::info_span!("request", method = %request.method(), route)
+        }))
         .layer(tower_http::cors::CorsLayer::new()
             .allow_origin(tower_http::cors::Any)
             .allow_methods([axum::http::Method::GET, axum::http::Method::HEAD, axum::http::Method::POST,
@@ -173,48 +184,77 @@ mod tls_tests {
     }
 }
 
+const USAGE: &str = "write-api [serve]    the server
+write-api migrate    bring the database to the version this program needs, once before an update";
+
+/// One line of JSON for each message; plain text on a developer's machine.
+fn start_logs() {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("WRITE_LOG").unwrap_or_else(|_| "info,sqlx=warn,tower_http=warn".into());
+    let logs = tracing_subscriber::fmt().with_env_filter(filter);
+    let json = match std::env::var("WRITE_LOG_FORMAT").as_deref() {
+        Ok("json") => true,
+        Ok("text") => false,
+        _ => !config::development(),
+    };
+    if json { logs.json().flatten_event(true).init() } else { logs.init() }
+    // Only where it went wrong: the message of a panic can hold a piece of a doc.
+    std::panic::set_hook(Box::new(|panic| {
+        tracing::error!(at = panic.location().map(|l| l.to_string()), "a part of the program broke off");
+    }));
+}
+
+/// Says what is wrong and ends the program.
+fn stop(problems: impl IntoIterator<Item = String>) -> ! {
+    for problem in problems {
+        tracing::error!("{problem}");
+    }
+    std::process::exit(2);
+}
+
 #[tokio::main]
 async fn main() {
     install_tls_provider();
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("WRITE_LOG").unwrap_or_else(|_| "info,sqlx=warn,tower_http=warn".into()))
-        .init();
-    let config = match Config::from_env() {
-        Ok(c) => c,
-        Err(problems) => {
-            for p in problems {
-                eprintln!("write-api: {p}");
+    start_logs();
+    match std::env::args().nth(1).as_deref() {
+        None | Some("serve") => serve(Config::from_env().unwrap_or_else(|problems| stop(problems))).await,
+        Some("migrate") => {
+            let config = config::Database::from_env().unwrap_or_else(|problems| stop(problems));
+            if let Err(e) = database::migrate(&config).await {
+                stop([format!("changing the database failed: {e:#}")]);
             }
+        }
+        Some("move-data") => {
+            let asked = move_data::Asked::from_args(std::env::args().skip(2)).unwrap_or_else(|problem| stop([problem, move_data::USAGE.into()]));
+            let config = config::Database::from_env().unwrap_or_else(|problems| stop(problems));
+            let files = files::Files::new(&config::Storage::from_env().unwrap_or_else(|problems| stop(problems))).await;
+            if let Err(e) = move_data::run(asked, &config, &files).await {
+                stop([format!("moving the files stopped: {e:#}")]);
+            }
+        }
+        Some("help" | "--help" | "-h") => println!("{USAGE}\n{}", move_data::USAGE),
+        Some(other) => {
+            eprintln!("write-api: there is no command `{other}`.\n{USAGE}\n{}", move_data::USAGE);
             std::process::exit(2);
         }
-    };
-    let db = PgPoolOptions::new()
-        .max_connections(20)
-        .acquire_timeout(Duration::from_secs(10))
-        .connect(&config.database_url)
-        .await
-        .unwrap_or_else(|e| {
-            eprintln!("write-api: can't reach the database: {e}");
-            std::process::exit(1);
-        });
-    if let Err(e) = sqlx::migrate!("../../migrations").run(&db).await {
-        eprintln!("write-api: migrating the database failed: {e}");
-        std::process::exit(1);
     }
+}
+
+async fn serve(config: Config) {
+    let db = database::pool(&config.database).unwrap_or_else(|e| stop([format!("WRITE_DATABASE_URL can't be used: {e}")]));
     let accounts = AccountsClient::builder()
         .base_url(config.accounts_url.clone())
         .allow_insecure_http(config.dev)
         .user_agent(format!("silicon-write/{}", env!("CARGO_PKG_VERSION")))
         .build()
-        .unwrap_or_else(|e| {
-            eprintln!("write-api: the Silicon Accounts client couldn't start: {e}");
-            std::process::exit(2);
-        });
-    tokio::fs::create_dir_all(config.data_dir.join("assets")).await.ok();
+        .unwrap_or_else(|e| stop([format!("the Silicon Accounts client couldn't start: {e}")]));
+    let files = files::Files::new(&config.storage).await;
+    let converter = convert::Converting::new(&config);
     let bind = config.bind.clone();
     let state = AppState(Arc::new(Inner {
         config,
         db,
+        files,
+        converter,
         accounts,
         jwks: Default::default(),
         rooms: Default::default(),
@@ -224,9 +264,15 @@ async fn main() {
         ting: Default::default(),
         stopping: Default::default(),
     }));
-    tokio::spawn(ting::worker(state.clone()));
+    // Timed work. Its tables may be newer than this copy's start, so it waits for the database.
+    let timed = tokio::spawn({
+        let state = state.clone();
+        async move {
+            database::wait(&state).await;
+            tokio::join!(ting::worker(state.clone()), mail::worker(state.clone()), files::delete_worker(state.clone()));
+        }
+    });
     tokio::spawn(ting::sessions::worker(state.clone()));
-    tokio::spawn(mail::worker(state.clone()));
     {
         let state = state.clone();
         tokio::spawn(async move {
@@ -236,10 +282,7 @@ async fn main() {
             }
         });
     }
-    let listener = tokio::net::TcpListener::bind(&bind).await.unwrap_or_else(|e| {
-        eprintln!("write-api: can't listen on {bind}: {e}");
-        std::process::exit(1);
-    });
+    let listener = tokio::net::TcpListener::bind(&bind).await.unwrap_or_else(|e| stop([format!("can't listen on {bind}: {e}")]));
     tracing::info!(%bind, "Silicon Write is listening");
     // Asked to stop: finish what runs, within a limit.
     {
@@ -254,15 +297,19 @@ async fn main() {
         let state = state.clone();
         async move {
             state.stopping.wait().await;
-            tokio::time::sleep(stopping::KEEP_SERVING).await;
+            tokio::time::sleep(stopping::keep_serving()).await;
         }
     });
     tokio::select! {
-        result = server.into_future() => result.expect("server"),
+        () = async {
+            server.into_future().await.expect("server");
+            // A message that is just being sent is sent and marked, or another copy would send it again.
+            let _ = timed.await;
+        } => {}
         () = async {
             state.stopping.wait().await;
             tokio::time::sleep(stopping::AT_MOST).await;
-        } => tracing::warn!("stopped with requests still running"),
+        } => tracing::warn!("stopped with work still running"),
     }
     tracing::info!("stopped");
 }

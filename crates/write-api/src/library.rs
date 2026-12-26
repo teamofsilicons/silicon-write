@@ -635,9 +635,14 @@ async fn purge(state: &AppState, what: Purge<'_>) -> ApiResult<()> {
     .bind(&files)
     .fetch_all(&mut *tx)
     .await?;
+    // Written down together with the deletion: if this copy stops now, another one deletes the files.
+    sqlx::query("insert into files_to_delete (path, next_at) select unnest($1::text[]), now() + interval '1 minute' on conflict do nothing")
+        .bind(&paths)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
-    for path in paths {
-        let _ = tokio::fs::remove_file(state.config.data_dir.join(path)).await;
+    if let Err(error) = crate::files::delete(state, paths).await {
+        tracing::warn!(%error, "deleting files failed; they stay on the list");
     }
     for id in &docs {
         state.rooms.drop_room(id).await;

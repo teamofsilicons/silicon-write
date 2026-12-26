@@ -16,6 +16,8 @@ pub struct AppState(pub Arc<Inner>);
 pub struct Inner {
     pub config: Config,
     pub db: PgPool,
+    pub files: crate::files::Files,
+    pub converter: crate::convert::Converting,
     pub accounts: AccountsClient,
     pub jwks: RwLock<Option<(silicon_accounts_client::types::Jwks, Instant)>>,
     pub rooms: Rooms,

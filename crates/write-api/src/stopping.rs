@@ -2,7 +2,7 @@
 //! developer's machine). From then on:
 //!
 //! 1. `/readyz` answers 503 and no new timed work starts. New requests are still served for
-//!    [`KEEP_SERVING`], because it takes a moment until nobody sends any here.
+//!    [`keep_serving`], because it takes a moment until nobody sends any here.
 //! 2. Then no new connection is taken, and running requests get until [`AT_MOST`] to finish.
 //!
 //! Whatever stays open longer than a request (WebSockets, event streams) watches [`Stopping::wait`] and
@@ -12,7 +12,14 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-pub const KEEP_SERVING: Duration = Duration::from_secs(5);
+/// Five seconds, or `WRITE_KEEP_SERVING_SECONDS` (none on a developer's machine, where nothing stands in
+/// front). It counts into [`AT_MOST`].
+pub fn keep_serving() -> Duration {
+    let set = std::env::var("WRITE_KEEP_SERVING_SECONDS").ok().and_then(|n| n.trim().parse::<u64>().ok());
+    let default = if std::env::var("WRITE_ENVIRONMENT").as_deref() == Ok("development") { 0 } else { 5 };
+    Duration::from_secs(set.unwrap_or(default).min(20))
+}
+
 /// Everything together, counted from the signal. A pod is killed after 30 seconds.
 pub const AT_MOST: Duration = Duration::from_secs(25);
 

@@ -21,13 +21,18 @@ use crate::state::AppState;
 
 /// Records a change in the doc's history, the folder's, or one row shown in both.
 pub async fn record(state: &AppState, doc_id: Option<&str>, folder_id: Option<&str>, actor: &str, kind: &str, data: Value) -> ApiResult<()> {
+    record_with(&state.db, doc_id, folder_id, actor, kind, data).await
+}
+
+/// The same as part of a transaction, or on any other connection.
+pub async fn record_with(db: impl sqlx::PgExecutor<'_>, doc_id: Option<&str>, folder_id: Option<&str>, actor: &str, kind: &str, data: Value) -> ApiResult<()> {
     sqlx::query("insert into activity (doc_id, folder_id, actor_uuid, kind, data) values ($1, $2, $3, $4, $5)")
         .bind(doc_id)
         .bind(folder_id)
         .bind(actor)
         .bind(kind)
         .bind(data)
-        .execute(&state.db)
+        .execute(db)
         .await?;
     Ok(())
 }

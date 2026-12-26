@@ -13,14 +13,16 @@ if ! "$PG_BIN/psql" -h 127.0.0.1 -p 5471 -U postgres -tAc "select 1 from pg_data
 fi
 mkdir -p .dev "$WRITE_DATA_DIR"
 cargo build -p write-api
+./target/debug/write-api migrate
 if [ -f .dev/write-api.pid ] && kill -0 "$(cat .dev/write-api.pid)" 2>/dev/null; then
-  kill "$(cat .dev/write-api.pid)"; sleep 0.5
+  pid="$(cat .dev/write-api.pid)"; kill "$pid"
+  for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
 fi
 if [ "${1:-}" = "--detach" ]; then
-  nohup ./target/debug/write-api >.dev/write-api.log 2>&1 &
+  nohup ./target/debug/write-api serve >.dev/write-api.log 2>&1 &
   echo $! >.dev/write-api.pid
   for _ in $(seq 1 50); do curl -sf "$SILICON_WRITE_BACKEND_URL/readyz" >/dev/null && break; sleep 0.2; done
   curl -sf "$SILICON_WRITE_BACKEND_URL/readyz" >/dev/null && echo "dev: write-api ready on $SILICON_WRITE_BACKEND_URL (log .dev/write-api.log)" || { tail -20 .dev/write-api.log; exit 1; }
 else
-  exec ./target/debug/write-api
+  exec ./target/debug/write-api serve
 fi

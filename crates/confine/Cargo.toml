@@ -9,4 +9,6 @@ publish = false
 [dependencies]
 libc = "0.2"
 tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
 tokio.workspace = true

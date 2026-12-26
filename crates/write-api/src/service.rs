@@ -33,8 +33,17 @@ pub async fn readyz(State(state): State<AppState>) -> ApiResult<&'static str> {
     if state.stopping.begun() {
         return Err(ApiError::unavailable("This copy is stopping."));
     }
-    sqlx::query("select 1").execute(&state.db).await?;
-    Ok("ready")
+    match tokio::time::timeout(std::time::Duration::from_secs(3), crate::database::ready(&state.db)).await {
+        Ok(Ok(())) => Ok("ready"),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "not ready");
+            Err(ApiError::unavailable("The database isn't ready."))
+        }
+        Err(_) => {
+            tracing::warn!("not ready: the database didn't answer in time");
+            Err(ApiError::unavailable("The database isn't ready."))
+        }
+    }
 }
 
 /// Silicon Accounts tells us when an account's id, name or photo changes, or it's deleted.

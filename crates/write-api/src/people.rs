@@ -320,14 +320,21 @@ pub async fn save(
         ));
     }
     let account = accounts::by_public_id(&state, &input.id).await?;
-    let read = proof(&state, &c, "contacts.read").await?;
-    let mut tx = state.db.begin().await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("contact:{}:{}", c.uuid, account.uuid))
-        .execute(&mut *tx)
-        .await?;
+    // Looking and saving are two calls to Contacts, so one copy does both before another looks.
+    let name = format!("contact {} of {}", account.uuid, c.uuid);
+    let (lasts, wait) = (std::time::Duration::from_secs(150), std::time::Duration::from_secs(20));
+    let _lease = crate::timed::Lease::wait(&state, &name, lasts, wait).await?.ok_or_else(unavailable)?;
+    let saved = save_new(&state, &c, &account, input.name.trim(), input.trust).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({"person":saved.person(Some(&account.into()))})),
+    ))
+}
+
+async fn save_new(state: &AppState, c: &Caller, account: &Account, name: &str, trust: u8) -> ApiResult<Contact> {
+    let read = proof(state, c, "contacts.read").await?;
     let req = request(
-        &state,
+        state,
         &read,
         reqwest::Method::GET,
         &format!("contacts/{}", account.uuid),
@@ -341,18 +348,13 @@ pub async fn save(
         Err(e) if e.status == StatusCode::NOT_FOUND => (),
         Err(e) => return Err(e),
     }
-    let write = proof(&state, &c, "contacts.write").await?;
+    let write = proof(state, c, "contacts.write").await?;
     let res = receive(
-        request(&state, &write, reqwest::Method::POST, "contacts")
-            .json(&json!({"id":account.uuid,"name":input.name.trim(),"trust":input.trust})),
+        request(state, &write, reqwest::Method::POST, "contacts")
+            .json(&json!({"id":account.uuid,"name":name,"trust":trust})),
     )
     .await?;
-    let saved: Contact = res.json().await.map_err(|_| unavailable())?;
-    tx.commit().await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({"person":saved.person(Some(&account.into()))})),
-    ))
+    res.json().await.map_err(|_| unavailable())
 }
 
 pub async fn photo(

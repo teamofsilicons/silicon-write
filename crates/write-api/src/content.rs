@@ -363,22 +363,20 @@ async fn read_upload(mut multipart: Multipart) -> ApiResult<Upload> {
     Ok(Upload { filename, bytes, fields })
 }
 
-/// Stores an uploaded file for a doc; returns its id and the URL docs refer to it by.
-pub async fn store_asset(state: &AppState, doc_id: &str, owner: &str, filename: &str, content_type: &str, bytes: &[u8]) -> ApiResult<(String, String)> {
+/// Stores an uploaded file for a doc; returns its id and the URL docs refer to it by. The file comes
+/// first: if this copy stops in between, a file nobody knows is left over, never a row without its file.
+pub async fn store_asset(state: &AppState, doc_id: &str, owner: &str, filename: &str, content_type: &str, bytes: Vec<u8>) -> ApiResult<(String, String)> {
     let id = ids::new_id("a");
     let relative = format!("assets/{}/{}", &id[2..4], id);
-    let path = state.config.data_dir.join(&relative);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(ApiError::internal)?;
-    }
-    tokio::fs::write(&path, bytes).await.map_err(ApiError::internal)?;
+    let size = bytes.len() as i64;
+    state.files.save(&relative, content_type, bytes).await.map_err(crate::files::try_again)?;
     sqlx::query("insert into assets (id, doc_id, owner_uuid, content_type, filename, size, path) values ($1, $2, $3, $4, $5, $6, $7)")
         .bind(&id)
         .bind(doc_id)
         .bind(owner)
         .bind(content_type)
         .bind(filename)
-        .bind(bytes.len() as i64)
+        .bind(size)
         .bind(&relative)
         .execute(&state.db)
         .await?;
@@ -428,7 +426,7 @@ pub async fn get_asset(State(state): State<AppState>, MaybeAuth(caller): MaybeAu
     if !allowed {
         return Err(ApiError::not_found("This file"));
     }
-    let bytes = tokio::fs::read(state.config.data_dir.join(&row.0)).await.map_err(|_| ApiError::not_found("This file"))?;
+    let bytes = state.files.read(&row.0).await.map_err(crate::files::try_again)?.ok_or_else(|| ApiError::not_found("This file"))?;
     let mut response = Response::new(Body::from(bytes));
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_str(&row.1).unwrap_or(HeaderValue::from_static("application/octet-stream")));
     // Access can end, so only the viewer's own browser keeps it, and not for long.
@@ -446,7 +444,7 @@ pub async fn upload_asset(State(state): State<AppState>, Uploader(caller): Uploa
     let Some(content_type) = convert::image_type(&upload.bytes) else {
         return Err(ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_format", "Only images can be added to a doc.").hint("Use PNG, JPEG, GIF, WebP or SVG."));
     };
-    let (asset, url) = store_asset(&state, &id, &doc.owner_uuid, &upload.filename, content_type, &upload.bytes).await?;
+    let (asset, url) = store_asset(&state, &id, &doc.owner_uuid, &upload.filename, content_type, upload.bytes).await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": asset, "url": url }))))
 }
 
@@ -455,7 +453,7 @@ async fn adopt_images(state: &AppState, doc_id: &str, owner: &str, doc: &mut wri
     let mut map = std::collections::HashMap::new();
     for (src, bytes, content_type) in images {
         let name = std::path::Path::new(&src).file_name().and_then(|n| n.to_str()).unwrap_or("image").to_owned();
-        let (_, url) = store_asset(state, doc_id, owner, &name, &content_type, &bytes).await?;
+        let (_, url) = store_asset(state, doc_id, owner, &name, &content_type, bytes).await?;
         map.insert(src, url);
     }
     write_doc::pandoc::replace_images(doc, &|src| map.get(src).cloned());
@@ -475,7 +473,7 @@ pub async fn import_new(State(state): State<AppState>, Uploader(caller): Uploade
     let doc = match opened {
         Opened::Pdf => {
             let doc = library::create_doc(&state, &caller, &title, folder.as_deref(), None, "pdf", Origin::Import).await?;
-            let (asset, _) = store_asset(&state, &doc.id, &doc.owner_uuid, &upload.filename, "application/pdf", &upload.bytes).await?;
+            let (asset, _) = store_asset(&state, &doc.id, &doc.owner_uuid, &upload.filename, "application/pdf", upload.bytes).await?;
             sqlx::query("update docs set original_asset = $2 where id = $1").bind(&doc.id).bind(&asset).execute(&state.db).await?;
             access::load_doc(&state, &doc.id).await?
         }
@@ -537,7 +535,7 @@ pub(crate) async fn original_file(state: &AppState, doc: &DocRow) -> ApiResult<(
     let asset = doc.original_asset.clone().ok_or_else(|| ApiError::not_found("An original file for this doc"))?;
     let (path, content_type, filename): (String, String, String) =
         sqlx::query_as("select path, content_type, filename from assets where id = $1").bind(&asset).fetch_one(&state.db).await?;
-    let bytes = tokio::fs::read(state.config.data_dir.join(&path)).await.map_err(ApiError::internal)?;
+    let bytes = state.files.read(&path).await.map_err(crate::files::try_again)?.ok_or_else(|| ApiError::internal("an original file is missing"))?;
     Ok((bytes, content_type, filename))
 }
 
