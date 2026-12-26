@@ -86,7 +86,7 @@ pub async fn ask(state: &AppState, operation: &str, parcel: Parcel) -> Result<Pa
                 return Err(match error.pointer("/error/code").and_then(|c| c.as_str()) {
                     Some("unreadable") => Failure::Unreadable(message),
                     Some("too_long") => Failure::TooLong,
-                    Some("too_large") => Failure::Unreadable(message),
+                    Some("too_large") => Failure::TooLarge,
                     Some("off") => Failure::Off(message),
                     _ => Failure::Internal(format!("the converter answered {status}: {message}")),
                 });
@@ -110,6 +110,8 @@ fn told(failure: Failure) -> ApiError {
     match failure {
         Failure::Unreadable(why) => ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "unsupported_format", format!("The file couldn't be read: {why}"))
             .hint("It may be damaged, or be another kind of file with that name."),
+        Failure::TooLarge => ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That's too large to convert.")
+            .hint("Try .docx, which needs less memory, or split it into smaller parts."),
         Failure::TooLong => ApiError::unavailable("Converting the file took too long."),
         Failure::Busy => ApiError::unavailable("Many files are being converted right now. Try again in a minute."),
         Failure::Off(why) => {

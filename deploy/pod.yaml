@@ -61,8 +61,8 @@ workers:
     internet: false
     secrets: []
     health: true
-    # It converts one file at a time: at most 512 MB for that file and what is made from it, up to 256 MB more
-    # until the limit is noticed, and the file itself. /tmp counts as memory.
+    # It converts one file at a time: at most 2 GB for the program and what it starts, 512 MB for the file and what
+    # is made from it, and the file itself. The rest is for what is filled until a limit is noticed. /tmp counts as memory.
     size: { cpu: 250m, memory: 128Mi, memory_limit: 4Gi, tmp: 1Gi }
     scale: { min: 1, max: 1 }
 

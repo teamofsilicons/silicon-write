@@ -127,6 +127,10 @@ async fn convert(State(app): State<Arc<App>>, Path(operation): Path<String>, req
             tracing::info!(operation, size, ms, "the file couldn't be read");
             refused(StatusCode::UNPROCESSABLE_ENTITY, "unreadable", &why)
         }
+        Err(Failure::TooLarge) => {
+            tracing::warn!(operation, size, ms, "a file needs too much memory");
+            refused(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That is too large to convert.")
+        }
         Err(Failure::Busy) => refused(StatusCode::SERVICE_UNAVAILABLE, "busy", "Another file is being converted."),
         Err(Failure::TooLong) => {
             tracing::warn!(operation, size, ms, "a conversion took too long");

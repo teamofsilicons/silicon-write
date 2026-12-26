@@ -44,6 +44,8 @@ pub const OPERATIONS: [&str; 7] = ["web-page", "office", "picture", "pdf-pages",
 pub enum Failure {
     /// The file is the problem; the text says why.
     Unreadable(String),
+    /// Converting it needs more memory than there is for one file.
+    TooLarge,
     TooLong,
     /// Others are being converted; ask again later.
     Busy,
@@ -272,10 +274,9 @@ async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duratio
             // Threads share their memory. Otherwise each reserves 64 MB, which counts as used.
             ("MALLOC_ARENA_MAX".into(), "2".into()),
         ],
-        // LibreOffice can start several short-lived helpers for an office conversion. Seven processes at
-        // 448 MiB each fit alongside the converter's 512 MiB folder limit within its 4 GiB pod limit.
-        // The tests in crates/confine use the same numbers.
-        limits: confine::Limits { time, processes: if office { 7 } else { 1 }, memory: if office { 448 << 20 } else { 2 << 30 }, ..Default::default() },
+        // Whatever a program starts, one file never uses more than 2 GB of memory. The pod's limit allows for
+        // it (deploy/pod.yaml). Only LibreOffice starts other programs.
+        limits: if office { confine::Limits { time, ..confine::Limits::office() } } else { confine::Limits { time, processes: 1, ..Default::default() } },
     };
     let mut result = run.clone().run(None).await;
     // How LibreOffice asks to be started again. Its starter would do that.
@@ -287,6 +288,7 @@ async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duratio
         Err(confine::Error::TooLong) => Err(Failure::TooLong),
         // How many processes a program starts is up to the program, so a limit it hits is set wrong here.
         Err(confine::Error::TooMuch("processes")) => Err(Failure::Off(format!("{program} started more processes than it may"))),
+        Err(confine::Error::TooMuch("memory")) => Err(Failure::TooLarge),
         Err(confine::Error::TooMuch(what)) => Err(Failure::Unreadable(format!("converting it takes too much {what}"))),
         Err(confine::Error::NotInstalled) => Err(Failure::Off(format!("{program} isn't installed"))),
         Err(error @ confine::Error::NoBox(_)) => Err(Failure::Off(error.to_string())),

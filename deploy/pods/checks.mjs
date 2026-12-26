@@ -31,6 +31,15 @@ async function must(status, copy, method, path, options) {
   assert.equal(answer.status, status, `${method} ${path} at ${copy}: ${answer.status} ${answer.bytes.toString().slice(0, 400)}`);
   return answer;
 }
+/** About a hundred pages with headings, paragraphs and tables, much longer than the files in `fixtures`. */
+function longReport() {
+  const sections = 150;
+  const paragraph = `${"Some words that fill a line of this report, over and over again. ".repeat(8)}\\par `;
+  const table = [1, 2, 3, 4, 5].map(row => `\\trowd\\cellx3000\\cellx6000\\intbl Row ${row}\\cell\\intbl Value\\cell\\row `).join("");
+  const text = Array.from({ length: sections }, (_, n) => `{\\b\\fs32 Section ${n + 1}}\\par ${paragraph.repeat(4)}${table}\\pard `).join("");
+  return { sections, bytes: Buffer.from(`{\\rtf1\\ansi{\\fonttbl{\\f0 DejaVu Sans;}}\\f0\\fs22 ${text}}`) };
+}
+
 const standIn = (method, path, body) => call("stand-ins", method, path, { body }).then(answer => answer.body);
 
 async function until(what, check, seconds = 60) {
@@ -131,6 +140,20 @@ const steps = {
       const made = (await must(200, "copy-2", "GET", `/v1/docs/${doc.id}/export?format=${format}`, { token, timeout: 300_000 })).bytes;
       assert.ok(made.length > 20 && made.toString("latin1").startsWith(start), `${format}: ${made.subarray(0, 40)}`);
       ok(`downloaded as ${format} in ${Date.now() - begun} ms, ${made.length} bytes`);
+    }
+    // A long report: each format is written once from Write's doc, and read once.
+    const { sections, bytes } = longReport();
+    const long = (await must(201, "copy-1", "POST", "/v1/docs/import", { token, file: { bytes, name: "long.rtf" }, timeout: 300_000 })).body;
+    for (const format of ["odt", "doc", "rtf", "pdf"]) {
+      const begun = Date.now();
+      const made = (await must(200, "copy-2", "GET", `/v1/docs/${long.id}/export?format=${format}`, { token, timeout: 300_000 })).bytes;
+      const downloaded = Date.now() - begun;
+      const again = (await must(201, "copy-1", "POST", "/v1/docs/import", { token, file: { bytes: made, name: `long.${format}` }, timeout: 300_000 })).body;
+      if (format !== "pdf") {
+        const { markdown } = (await must(200, "copy-2", "GET", `/v1/docs/${again.id}/markdown`, { token })).body;
+        assert.ok(markdown.includes("Section 1") && markdown.includes(`Section ${sections}`), `${format}: the first or the last section is missing`);
+      }
+      ok(`a long report as ${format}: downloaded in ${downloaded} ms, ${made.length} bytes, opened again in ${Date.now() - begun - downloaded} ms`);
     }
     const broken = await call("copy-1", "POST", "/v1/docs/import", { token, file: { bytes: Buffer.from("PK\x03\x04 word/ and then nothing"), name: "broken.docx" }, timeout: 300_000 });
     assert.equal(broken.status, 422, broken.bytes.toString());

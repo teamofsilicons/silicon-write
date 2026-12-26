@@ -43,7 +43,7 @@ async fn normalize(state: &AppState, bytes: &[u8]) -> ApiResult<Vec<u8>> {
         Ok(_) | Err(Failure::Unreadable(_)) => {
             return Err(ApiError::invalid("This file doesn't contain a readable audio recording."));
         }
-        Err(Failure::TooLong) => {
+        Err(Failure::TooLong | Failure::TooLarge) => {
             return Err(ApiError::invalid("The recording took too long to read. Record a shorter comment."));
         }
         Err(Failure::Busy) => return Err(busy()),
