@@ -134,7 +134,7 @@ check "login status --json (Silicon)" $SI --json login status
 check "whoami" $SI whoami
 contains "whoami shows the si:id" "$SID"
 expect_exit 5 "login twice without --force (conflict)" $SI --json login --slt slt_x
-perm=$(stat -f %Lp "$WORK/silicon/.write/session.json" 2>/dev/null || stat -c %a "$WORK/silicon/.write/session.json")
+perm=$(stat -c %a "$WORK/silicon/.write/session.json" 2>/dev/null || stat -f %Lp "$WORK/silicon/.write/session.json")
 [ "$perm" = 600 ] && pass "session file is 0600" || fail "session file is 0600 (got $perm)"
 if grep -Fq -- "$(jq -r .access_token "$WORK/silicon/.write/session.json")" <<<"$LAST"; then fail "never prints tokens"; else pass "never prints tokens"; fi
 
@@ -147,7 +147,7 @@ edit_session '.expires_at = 0'
 check "an expired access token is refreshed before the call" $SI --json whoami
 rt_after=$(jq -r .refresh_token "$SESSION" | shasum)
 [ "$rt_before" != "$rt_after" ] && pass "the rotated refresh token was saved" || fail "the rotated refresh token was saved"
-perm=$(stat -f %Lp "$SESSION" 2>/dev/null || stat -c %a "$SESSION")
+perm=$(stat -c %a "$SESSION" 2>/dev/null || stat -f %Lp "$SESSION")
 [ "$perm" = 600 ] && pass "the refreshed session is still 0600" || fail "the refreshed session is still 0600 (got $perm)"
 edit_session '.access_token = "not-a-valid-token"'
 check "a refused access token is refreshed after the 401 and the call retried" $SI --json whoami

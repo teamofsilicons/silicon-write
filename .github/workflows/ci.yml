@@ -1,0 +1,244 @@
+# Write's tests. They start by hand only: nothing runs on a pull request or a push. The full run happens once, before
+# anything goes live. How to start it: README.md, "On GitHub".
+# Nothing here deploys or publishes, and no job needs a secret: the end-to-end job makes its own, which only work inside
+# that job.
+name: CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Which jobs to run
+        type: choice
+        options: [all, rust, web, python, e2e]
+        default: all
+      test_file:
+        description: "For e2e: only this file of e2e/api, for example cross-site.test.mjs. Empty runs everything"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_VERSION: 1.98.0
+  NODE_VERSION: 24
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  rust:
+    name: Rust
+    if: ${{ inputs.jobs == 'all' || inputs.jobs == 'rust' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - name: Install Pandoc, LibreOffice and pdftotext
+        run: .github/scripts/install-converters.sh
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast
+      # Clippy's warnings are shown and do not fail the job (there are some today); its errors do.
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --locked --all-targets
+
+  web:
+    name: Web
+    if: ${{ inputs.jobs == 'all' || inputs.jobs == 'web' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+        if: ${{ !cancelled() }}
+      - run: pnpm test
+        if: ${{ !cancelled() }}
+      - run: pnpm build
+        if: ${{ !cancelled() }}
+        env:
+          # Made-up values in the shape lib/server/env.ts asks for. The build calls none of these addresses.
+          APP_ID: write
+          APP_SECRET: sa_app_write_made-up-for-the-build-only
+          SESSION_SECRET: made-up-for-the-build-only-0123456789
+          PUBLIC_URL: https://write.example.test
+          ACCOUNTS_URL: https://accounts.example.test
+          APP_API_URL: https://api.write.example.test
+
+  python:
+    name: Python
+    if: ${{ inputs.jobs == 'all' || inputs.jobs == 'python' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The deploy scripts
+        run: python3 -m unittest discover -s deploy -p 'test_*.py' -v
+      - name: The list of routes in docs/openapi.json
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s e2e -v
+
+  e2e:
+    name: End to end
+    if: ${{ inputs.jobs == 'all' || inputs.jobs == 'e2e' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # The Silicon Accounts revision these tests are known to work with.
+      ACCOUNTS_REVISION: e55c5cf73e43999d262439f082284d1f50316c3a
+      # Where the runner keeps Postgres 16. The scripts and tests look in Homebrew's folder otherwise.
+      PG_BIN: /usr/lib/postgresql/16/bin
+      WRITE_PSQL: /usr/lib/postgresql/16/bin/psql
+      WRITE_TEST_PSQL: /usr/lib/postgresql/16/bin/psql
+      ACCOUNTS_CLI: ${{ github.workspace }}/.dev/silicon-accounts/target/integration/debug/silicon-accounts
+      WRITE: ${{ github.workspace }}/target/debug/write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out Silicon Accounts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: teamofsilicons/silicon-accounts
+          ref: ${{ env.ACCOUNTS_REVISION }}
+          path: .dev/silicon-accounts
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: |
+            web/pnpm-lock.yaml
+            .dev/silicon-accounts/web/pnpm-lock.yaml
+            .dev/silicon-accounts/testkit/pnpm-lock.yaml
+      - name: Install Pandoc, LibreOffice and pdftotext
+        run: .github/scripts/install-converters.sh
+
+      # Accounts stays at one revision, so its programs are built once and kept.
+      - name: Get the built Accounts programs
+        id: accounts-programs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &accounts-programs |
+            .dev/silicon-accounts/target/integration/debug/accounts-api
+            .dev/silicon-accounts/target/integration/debug/accounts-migrate
+            .dev/silicon-accounts/target/integration/debug/accounts-seed
+            .dev/silicon-accounts/target/integration/debug/silicon-accounts
+          key: accounts-programs-${{ runner.os }}-${{ runner.arch }}-${{ env.ACCOUNTS_REVISION }}
+      - name: Build Accounts
+        if: steps.accounts-programs.outputs.cache-hit != 'true'
+        working-directory: .dev/silicon-accounts
+        run: CARGO_TARGET_DIR=target/integration cargo build --locked -p silicon-accounts-server -p silicon-accounts-cli
+      - name: Keep the built Accounts programs
+        if: steps.accounts-programs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *accounts-programs
+          key: ${{ steps.accounts-programs.outputs.cache-primary-key }}
+
+      - name: Build Write
+        run: |
+          cargo build --locked -p write-api
+          cargo build --locked -p write-cli
+      - name: Install the website's packages
+        run: pnpm -C web install --frozen-lockfile
+
+      # The steps of "Running it locally" in README.md, on the same ports.
+      - name: Start Accounts and register Write and Ting there
+        working-directory: .dev/silicon-accounts
+        env:
+          ACCOUNTS_PORT: 9890
+          ACCOUNTS_API_PORT: 9889
+          MOCK_OIDC_PORT: 9891
+          MOCK_MESSAGING_PORT: 9892
+          FAKE_APPS_PORT: 9893
+          MOCK_IRIS_PORT: 9894
+          ACCOUNTS_PGPORT: 5471
+          ACCOUNTS_DB_NAME: silicon_accounts_write
+          CARGO_TARGET_DIR: target/integration
+        run: |
+          export ACCOUNTS_PGDATA="$HOME/.silicon-write-test/pg"
+          scripts/dev.sh --developer=off --detach --no-build
+          python3 "$GITHUB_WORKSPACE/scripts/test-apps.py" "$HOME/.silicon-write-test/apps.json"
+          set -a; . .dev/run/9890/accounts-api.env; set +a
+          target/integration/debug/accounts-seed --fake-apps "$HOME/.silicon-write-test/apps.json"
+      - name: Start the Ting stand-in, the backend and the website
+        id: stack
+        run: |
+          mkdir -p .dev
+          . scripts/dev-env.sh
+          nohup node e2e/ting-stub.mjs >.dev/ting-stub.log 2>&1 &
+          scripts/dev.sh --detach
+          # Tests that open or upload pictures read them back through the website.
+          cd web
+          APP_ID=write APP_SECRET="$WRITE_APP_SECRET" SESSION_SECRET="$(openssl rand -base64 48)" \
+            PUBLIC_URL=http://localhost:4370 ACCOUNTS_URL=http://localhost:9890 ACCOUNTS_API_URL=http://127.0.0.1:9889 \
+            APP_API_URL=http://127.0.0.1:4371 EXTRA_IMG_ORIGINS=http://127.0.0.1:9894 \
+            nohup pnpm dev >../.dev/website.log 2>&1 &
+          for address in http://127.0.0.1:4372/healthz http://localhost:4370/robots.txt; do
+            curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors "$address"
+            echo "$address answers"
+          done
+
+      - name: API tests
+        env:
+          TEST_FILE: ${{ inputs.test_file }}
+        run: |
+          . scripts/dev-env.sh
+          files=(e2e/api/*.test.mjs)
+          if [ -n "$TEST_FILE" ]; then files=("e2e/api/$TEST_FILE"); fi
+          node --test --test-reporter=spec "${files[@]}"
+      - name: Command line tests
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && inputs.test_file == '' }}
+        run: crates/write-cli/e2e/e2e.sh
+
+      - name: Show the logs of the stack
+        if: failure()
+        run: |
+          for log in .dev/write-api.log .dev/ting-stub.log .dev/website.log .dev/silicon-accounts/.dev/logs/9890/*.log; do
+            [ -f "$log" ] || continue
+            echo "::group::$log"
+            tail -n 80 "$log"
+            echo "::endgroup::"
+          done

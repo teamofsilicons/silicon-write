@@ -46,7 +46,7 @@ start both. Pandoc, LibreOffice, `pdftotext` and `ffmpeg` are only needed to con
 ```sh
 scripts/dev.sh                  # build and run on http://127.0.0.1:4371
 cargo test -p write-api         # unit tests
-. scripts/dev-env.sh && node --test e2e/api/   # end to end, see e2e/README.md
+. scripts/dev-env.sh && node --test e2e/api/*.test.mjs   # end to end, see e2e/README.md
 ```
 
 `GET /healthz` answers when the program runs, `GET /readyz` when it also reaches the database.
