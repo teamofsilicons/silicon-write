@@ -1,11 +1,18 @@
-# The system the converters run in. For now only for the tests of the box around them (deploy/pods/box-tests.sh).
-FROM rust:1.98-bookworm AS source
+# The program that converts files for Write, with the converters it uses. Build it from the repository's folder:
+#   docker build -t silicon-write-converter -f deploy/converter/Dockerfile .
+FROM rust:1-trixie AS source
 WORKDIR /src
 COPY . .
 
+FROM source AS build
+RUN --mount=type=cache,id=silicon-write-cargo,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=silicon-write-git,target=/usr/local/cargo/git \
+    --mount=type=cache,id=silicon-write-target,target=/src/target \
+    cargo build --release --locked -p write-converter && install -D target/release/write-converter /out/converter
+
 # LibreOffice without a screen, Poppler (pdftotext, pdfinfo), ffmpeg, a font, and the Pandoc production uses,
 # checked by its checksum. Debian's own Pandoc is years older.
-FROM debian:12-slim AS programs
+FROM debian:13-slim AS programs
 ARG PANDOC_VERSION=3.12.1
 RUN set -eu; export DEBIAN_FRONTEND=noninteractive; \
     apt-get update -qq; \
@@ -34,3 +41,9 @@ COPY --from=box-tests-build /out/box-tests /box-tests
 ENV CONFINE_TEST_PROGRAMS=1
 USER 65532
 ENTRYPOINT ["/box-tests"]
+
+FROM programs
+COPY --from=build /out/converter /converter
+USER 65532
+EXPOSE 8080
+ENTRYPOINT ["/converter"]

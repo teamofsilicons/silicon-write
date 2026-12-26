@@ -10,6 +10,8 @@ service's HTTP API is [`docs/api.md`](docs/api.md).
 | --- | --- | --- |
 | [`crates/write-doc`](crates/write-doc/README.md) | Rust library | The doc model (node for node the editor's schema), exact Markdown in and out, every other format through Pandoc's tree, the live Yjs form and minimal patching, history and per-account undo. |
 | [`crates/write-endpoints`](crates/write-endpoints/src/lib.rs) | Rust library | Every address the backend, the client and the command line use, in one file. |
+| [`crates/write-converter`](crates/write-converter/src/lib.rs) | Rust program | Converts files for the service with Pandoc, LibreOffice, Poppler and ffmpeg, away from its data and the network. |
+| [`crates/confine`](crates/confine/src/lib.rs) | Rust library | The box around each program that opens somebody's file. |
 | [`crates/write-api`](crates/write-api/README.md) | Rust service (`write-api`) | The API behind the web editor and the CLI: docs and folders, sharing, live editing over y-websocket, comments, suggestions, versions, formats, notifications through Silicon Ting. Postgres. |
 | [`crates/silicon-write-client`](crates/silicon-write-client/README.md) | Rust library | A typed client for every route of the API. |
 | [`crates/write-cli`](crates/write-cli/README.md) | Rust CLI (`write`) | Everything the web editor can do, for Silicons (and Carbons): Markdown reads, exact edits, pull/push of a folder of `.md` files, comments, suggestions, versions, sharing. `write docs` prints the guide. |
@@ -119,14 +121,13 @@ The same choices are on GitHub under Actions > CI > Run workflow. The four jobs 
 
 ## Configuration (the service)
 
-`WRITE_DATABASE_URL`, `WRITE_APP_SECRET`, `WRITE_TICKET_SECRET` (32+ characters) are required. Optional:
-`WRITE_BIND` (127.0.0.1:4371), `WRITE_APP_ID` (write), `WRITE_DATA_DIR` (uploaded files), `WRITE_TING_APP_ID`,
-`WRITE_POSTMARK_TOKEN`
-and `WRITE_MAIL_FROM` (invitation emails), `WRITE_ACCOUNTS_WEBHOOK_SECRET`, `WRITE_PANDOC`, `WRITE_SOFFICE`,
-`WRITE_PDFTOTEXT`, `WRITE_ENVIRONMENT=development` (only for local development: the outbox page, plain-HTTP backends).
+[`.env.example`](.env.example) lists every setting, and [the backend's guide](crates/write-api/README.md#settings-and-addresses)
+explains them. `WRITE_DATABASE_URL`, `WRITE_APP_SECRET` and `WRITE_TICKET_SECRET` (32+ characters) are always required; in
+production the two own addresses and a bucket for uploaded files (`WRITE_FILES_BUCKET`) too.
 
-In production, run Pandoc, LibreOffice and pdftotext where they have no network access: files people open can name
-outside resources.
+In production, files people open are converted by a program of its own without a network or secrets, because they can
+name outside resources: [`crates/write-converter`](crates/write-converter/src/lib.rs). How the backend runs in
+pods is in [`deploy/pods`](deploy/pods/README.md).
 
 ## Addresses
 

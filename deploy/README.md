@@ -17,7 +17,7 @@ Nothing here runs by itself: merging to `main` changes no server and no website.
 | `backup.py` | saves the database and the uploaded files as they were at one moment, and uploads them |
 | `dns.py` | shows, and with `--apply` makes, Write's DNS records. It keeps all other records. |
 | `stack.json` | the AWS template of the previous server. Its backup bucket is still in use. |
-| `Dockerfile` | builds the backend as a container; production does not use it |
+| `pod.yaml`, `pods/`, `converter/` | the backend in pods. Not live yet. Start with [pods/README.md](pods/README.md). |
 | `production.json`, `*-release-*.json`, `verification-*.json` | records of what was released and checked. Don't edit old ones. |
 | `CLI-RELEASE.md` | how the `write` command line is published in Silicon Apps |
 
@@ -93,7 +93,9 @@ The application service itself retains network access for Accounts, Ting and Pos
 
 ## Releasing the API
 
-These steps are for the previous server. They need changes before the next release to the shared one.
+These steps are for the previous server. They need changes before the next release to the shared one. Two are certain:
+`write-api` no longer changes the database at its start, so `write-api migrate` must run before it; and it keeps uploaded
+files in a bucket, so [their move](pods/README.md#moving-to-pods) comes first.
 
 1. Verify `aws sts get-caller-identity --profile silicon-production`; the deployment account is `234951665042`.
    Specify `--region us-east-2` for all infrastructure commands.

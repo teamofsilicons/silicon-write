@@ -1,26 +1,73 @@
-# Proves on ARM what running in pods needs, with the tests in deploy/pods. Only on the branch
-# next/pods. Nothing is uploaded or deployed, and no secret is used.
+# The checks before the backend goes live: its Rust tests, and all tests in deploy/pods against the finished images, on ARM
+# as on the servers. Runs when a change touches the backend; texts and the website alone start nothing. Nothing is
+# uploaded or deployed here, and no secret is used.
 name: Pod
 
 on:
+  pull_request:
+    paths: &backend
+      - Cargo.toml
+      - Cargo.lock
+      - Dockerfile
+      - .dockerignore
+      - crates/**
+      - '!crates/write-cli/**'
+      - '!crates/silicon-write-client/**'
+      - migrations/**
+      - deploy/pod.yaml
+      - deploy/converter/**
+      - deploy/pods/**
+      - e2e/api/fixtures/**
+      - .github/workflows/pod.yml
+      - '!**/*.md'
+      # The backend serves these two.
+      - docs/openapi.json
+      - docs/api.md
   push:
-    branches: [next/pods]
+    branches: [main, next/pods]   # next/pods only until it is merged
+    paths: *backend
 
 permissions:
   contents: read
 
 concurrency:
-  group: pod-${{ github.ref }}
+  group: pod-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - run: cargo test --locked --no-fail-fast -p write-api -p write-converter -p write-doc -p write-endpoints -p confine
+
   pod:
-    name: Pods
+    name: Images and pod tests
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
+    env:
+      SERVER_IMAGE: silicon-write:test
+      CONVERTER_IMAGE: silicon-write-converter:test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: The box around the converters
         run: deploy/pods/box-tests.sh
+      - name: Build both images
+        run: |
+          docker build -q -t "$CONVERTER_IMAGE" -f deploy/converter/Dockerfile .
+          docker build -q -t "$SERVER_IMAGE" .
+      - name: All tests of the pod
+        run: deploy/pods/test.sh "$SERVER_IMAGE"
