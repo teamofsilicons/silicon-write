@@ -239,11 +239,11 @@ impl Converter {
     }
 }
 
-/// Whether LibreOffice ended with this code because it can't work here, whatever the file is: 1 when it
-/// couldn't start, 77 when it couldn't make its profile, say, and 81 when it asks again to be started again.
-/// It ends with 0 when it can't read a file, and then there is no result.
+/// Whether LibreOffice ended with this code because it can't work here, whatever the file is: 77 when it
+/// couldn't make its profile, say, and 81 when it asks again to be started again. For a file it can't read
+/// it ends with 1, older versions with 0 and without a result.
 fn office_is_broken(code: i32) -> bool {
-    matches!(code, 1 | 77 | 81)
+    matches!(code, 77 | 81)
 }
 
 /// What the converters may read besides the system's programs: fonts, LibreOffice's own settings, and who
@@ -316,13 +316,21 @@ mod tests {
 
     #[tokio::test]
     async fn a_broken_libreoffice_is_not_the_files_fault() {
-        // `false` ends with 1, `true` with 0 and without a result.
-        let read = async |soffice: &str| {
-            let converter = Converter::new(Programs { soffice: soffice.into(), ..Programs::default() }, false, 1);
+        use std::os::unix::fs::PermissionsExt;
+        // Something that only ends with a code, in the place of LibreOffice.
+        let read = async |code: i32| {
+            let folder = Folder::new().unwrap();
+            let soffice = folder.path().join("soffice");
+            std::fs::write(&soffice, format!("#!/bin/sh\nexit {code}\n")).unwrap();
+            std::fs::set_permissions(&soffice, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let converter = Converter::new(Programs { soffice: soffice.display().to_string(), ..Programs::default() }, false, 1);
             converter.convert("office", Parcel::of("input.doc", b"some letter".to_vec())).await
         };
-        assert!(matches!(read("false").await, Err(Failure::Off(_))));
-        assert!(matches!(read("true").await, Err(Failure::Unreadable(_))));
-        assert!(office_is_broken(77) && !office_is_broken(79));
+        for code in [77, 81] {
+            assert!(matches!(read(code).await, Err(Failure::Off(_))), "{code}");
+        }
+        for code in [0, 1] {
+            assert!(matches!(read(code).await, Err(Failure::Unreadable(_))), "{code}");
+        }
     }
 }

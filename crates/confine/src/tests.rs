@@ -411,7 +411,7 @@ async fn a_broken_office_file_ends() {
         let Some((folder, result)) = office("pdf", name, bytes, Limits { time: Duration::from_secs(60), ..Limits::default() }).await else { return };
         let result = result.unwrap();
         assert!(!String::from_utf8_lossy(&result.stderr).contains("pipe"), "{result:?}");
-        assert!(!matches!(result.status.code(), Some(1 | 77 | 81)), "LibreOffice itself doesn't work here: {result:?}");
+        assert!(!matches!(result.status.code(), Some(77 | 81)), "LibreOffice itself doesn't work here: {result:?}");
         assert!(gone(&folder.path().display().to_string()).await);
         println!("{name}: {:?} after {:?}, made a PDF: {}, said {:?}", result.status, started.elapsed(), folder.path().join("broken.pdf").exists(), String::from_utf8_lossy(&result.stderr));
     }
