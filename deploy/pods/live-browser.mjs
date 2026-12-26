@@ -2,7 +2,7 @@
 // website's server are replaced: they go straight to Write with the person's token.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire, registerHooks } from "node:module";
+import { createRequire, register, registerHooks } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { request } from "./live-stack.mjs";
@@ -21,7 +21,7 @@ export async function prepare(folder) {
   execFileSync("npm", ["install", "--silent", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", ...packages], { cwd: at, stdio: "inherit" });
   const from = pathToFileURL(join(at, "from.mjs")).href;
   const ts = createRequire(from)("typescript");
-  registerHooks({
+  const hooks = {
     resolve(name, context, next) {
       const who = new URL(context.parentURL ?? "file:///").search;
       if (name === "@/lib/client/api") {
@@ -41,7 +41,36 @@ export async function prepare(folder) {
       const options = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, verbatimModuleSyntax: true };
       return { format: "module", source: ts.transpileModule(source, { compilerOptions: options }).outputText, shortCircuit: true };
     },
-  });
+  };
+  if (typeof registerHooks === "function") {
+    registerHooks(hooks);
+  } else {
+    // Node 22.11 has register, while registerHooks arrived later in the 22 line.
+    const loader = join(at, "loader.mjs");
+    const root = pathToFileURL(web).href;
+    writeFileSync(loader, `
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+const web = ${JSON.stringify(root)};
+const from = ${JSON.stringify(from)};
+const ts = createRequire(from)("typescript");
+export async function resolve(name, context, next) {
+  const who = new URL(context.parentURL ?? "file:///").search;
+  if (name === "@/lib/client/api") return { url: "data:text/javascript,export const api = globalThis.writeTestPeople[" + Number(who.slice(1)) + "]; export const seg = encodeURIComponent;", shortCircuit: true };
+  if (name.startsWith("./") && context.parentURL?.startsWith(web)) return { url: new URL(name, context.parentURL).href + ".ts" + who, shortCircuit: true };
+  if (/^(yjs|y-websocket|y-protocols|lib0)(\\/|$)/.test(name) && !context.parentURL?.includes("/node_modules/")) return next(name, { ...context, parentURL: from });
+  return next(name, context);
+}
+export async function load(url, context, next) {
+  if (!url.startsWith(web)) return next(url, context);
+  const source = readFileSync(fileURLToPath(url), "utf8");
+  const options = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, verbatimModuleSyntax: true };
+  return { format: "module", source: ts.transpileModule(source, { compilerOptions: options }).outputText, shortCircuit: true };
+}
+`);
+    register(pathToFileURL(loader).href, from);
+  }
   process.setMaxListeners(0); // each connection of y-websocket wants to know when the program ends
   return import("yjs");
 }
