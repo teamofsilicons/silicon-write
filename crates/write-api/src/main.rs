@@ -273,6 +273,13 @@ async fn serve(config: Config) {
         }
     });
     tokio::spawn(ting::sessions::worker(state.clone()));
+    tokio::spawn({
+        let state = state.clone();
+        async move {
+            database::wait(&state).await;
+            rooms::index_what_was_left(state).await;
+        }
+    });
     {
         let state = state.clone();
         tokio::spawn(async move {

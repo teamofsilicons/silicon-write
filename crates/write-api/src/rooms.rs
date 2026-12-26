@@ -266,6 +266,7 @@ impl Rooms {
             };
             if due && let Err(e) = index(state, room).await {
                 tracing::warn!(doc = %room.doc_id, error = %e.message, "indexing failed");
+                room.inner.lock().await.index_due.get_or_insert(Instant::now() + Duration::from_secs(30));
             }
         }
         let mut map = self.map.lock().await;
@@ -985,13 +986,14 @@ async fn index(state: &AppState, room: &Arc<Room>) -> ApiResult<()> {
             .await?;
     }
     sqlx::query(
-        "update docs set plain_text = $2, links = $3,
+        "update docs set plain_text = $2, links = $3, indexed_seq = $4,
             search = setweight(to_tsvector('simple', coalesce(title, '')), 'A') || setweight(to_tsvector('simple', $2), 'B')
-         where id = $1",
+         where id = $1 and indexed_seq <= $4",
     )
     .bind(&room.doc_id)
     .bind(&plain)
     .bind(&links)
+    .bind(seq)
     .execute(&state.db)
     .await?;
     // New suggestions are announced to the doc's owner.
@@ -1009,6 +1011,46 @@ async fn index(state: &AppState, room: &Arc<Room>) -> ApiResult<()> {
         }
     }
     Ok(())
+}
+
+/// Indexes the docs that were changed just before the service ended the last time. Runs once, at the start, one doc at
+/// a time and next to everything else.
+pub async fn index_what_was_left(state: AppState) {
+    let mut after = String::new();
+    let mut done = 0;
+    loop {
+        let docs: Vec<String> = match sqlx::query_scalar("select id from docs where seq > indexed_seq and id > $1 order by id limit 100")
+            .bind(&after)
+            .fetch_all(&state.db)
+            .await
+        {
+            Ok(docs) => docs,
+            Err(error) => {
+                tracing::warn!(%error, "couldn't look for docs that search doesn't know");
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                continue;
+            }
+        };
+        let Some(last) = docs.last() else { break };
+        after = last.clone();
+        for id in &docs {
+            if state.stopping.begun() {
+                return;
+            }
+            // Read for this only, and forgotten again: there can be many.
+            let indexed = match load(&state, id).await {
+                Ok(room) => index(&state, &Arc::new(room)).await,
+                Err(e) => Err(e),
+            };
+            match indexed {
+                Ok(()) => done += 1,
+                Err(e) => tracing::warn!(doc = %id, error = %e.message, "indexing failed"),
+            }
+        }
+    }
+    if done > 0 {
+        tracing::info!(docs = done, "search caught up");
+    }
 }
 
 // ------------------------------------------------------------------------------------------
