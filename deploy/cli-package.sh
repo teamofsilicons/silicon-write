@@ -12,9 +12,13 @@ exe=""; case "$target" in windows-*) exe=.exe;; esac
 # No folder name of the computer that builds it may end up in the program.
 flags="--remap-path-prefix=$PWD=/write --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$HOME=/home"
 if [ -n "$exe" ]; then
-  # Windows writes its folders another way, and the program must bring Microsoft's C library along.
+  # Windows writes its folders another way, and the program must bring Microsoft's C library along. The linker writes down
+  # where the file for debuggers lies (PDBALTPATH), and Microsoft's C compiler names the source files of the encryption
+  # library (d1trimfile cuts off the start). Git's shell must not take these settings for folders and translate them.
   here="$(cygpath -w "$PWD")" cargo="$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")" home="$(cygpath -w "$HOME")"
   flags="--remap-path-prefix=$here=/write --remap-path-prefix=$cargo=/cargo --remap-path-prefix=$home=/home -C target-feature=+crt-static"
+  flags="$flags -C link-arg=/PDBALTPATH:write.pdb"
+  export CFLAGS="-d1trimfile:$cargo\\" MSYS2_ENV_CONV_EXCL="RUSTFLAGS;CFLAGS"
 fi
 build=build; case "$target" in linux-*) build=zigbuild;; esac
 RUSTFLAGS="$flags" cargo "$build" --locked --release -p write-cli --bin write --target "$rust"
@@ -41,7 +45,8 @@ write --help | grep -q "Every command has --help"
 write accounts --json | grep -q '"app_id": *"write"'
 status="$(write login status --json || true)"
 grep -q '"authenticated": *false' <<< "$status"
-if grep -aqi -e "/Users/" -e "/home/runner" -e 'C:\\Users' -e 'D:\\a\\' "$program"; then echo "a folder name of this computer is in the program"; exit 1; fi
+folders="$(LC_ALL=C grep -aoiE '(/Users/|/home/runner|[cd]:[\\/]+(users|a)[\\/])[ -~]{0,160}' "$program" | sort -u || true)"
+if [ -n "$folders" ]; then echo "folder names of this computer are in the program:"; head -20 <<< "$folders"; exit 1; fi
 rm -rf "$home"
 
 if command -v sha256sum > /dev/null; then sum() { sha256sum "$1"; }; else sum() { shasum -a 256 "$1"; }; fi
