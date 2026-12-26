@@ -65,9 +65,13 @@ jobs:
           persist-credentials: false
       - name: The box around the converters
         run: deploy/pods/box-tests.sh
+      # Also after a red box test, so that one run shows everything.
       - name: Build both images
+        id: images
+        if: ${{ !cancelled() }}
         run: |
           docker build -q -t "$CONVERTER_IMAGE" -f deploy/converter/Dockerfile .
           docker build -q -t "$SERVER_IMAGE" .
       - name: All tests of the pod
+        if: ${{ !cancelled() && steps.images.outcome == 'success' }}
         run: deploy/pods/test.sh "$SERVER_IMAGE"
