@@ -6,8 +6,9 @@
 //                                              it administers that organization
 //   GET  /_seen                          everything that was sent, counted
 //   POST /_slow {ting?, email?}          how long Ting and Postmark take to answer, in milliseconds
+// Ting's live connection (/v1/ws) can do only what an open page of Write needs: it gets the tings for its session.
 import { createServer } from "node:http";
-import { generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
 
 const port = Number(process.env.PORT ?? 8080);
 const ISSUER = process.env.ISSUER ?? "http://stand-ins:8080";
@@ -19,6 +20,7 @@ const types = new Map();
 const contacts = new Map(); // "owner contact" -> contact
 const tings = []; // each request that arrived, repeats too
 const emails = [];
+const sessions = new Map(); // Ting's live connections: session -> what sends to it
 const slow = { ting: 0, email: 0 };
 
 const part = value => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -128,6 +130,12 @@ const server = createServer(async (req, res) => {
   if (on("POST", "/v1/tings")) {
     if (!proof?.scopes?.includes("tings.send")) return refuse(res, 401, "invalid_proof");
     const ting = json();
+    if (ting.session_id) {
+      const send = sessions.get(ting.session_id);
+      if (!send) return refuse(res, 404, "no_session");
+      send({ op: "tings", session_id: ting.session_id, tings: [ting] });
+      return reply(res, 202, { id: "ting_live", status: "accepted" });
+    }
     if (!subscriptions.has(ting.for)) return refuse(res, 409, "no_subscription");
     tings.push({ key: ting.key, type: ting.type, for: ting.for });
     await pause(slow.ting);
@@ -165,6 +173,40 @@ const server = createServer(async (req, res) => {
   // --- Deepgram
   if (on("POST", "/listen")) return reply(res, 200, { results: { channels: [{ alternatives: [{ transcript: "What was said." }] }] } });
   refuse(res, 404, "not_found");
+});
+/** A WebSocket for short messages: text is JSON, a ping gets its pong. */
+server.on("upgrade", (req, socket) => {
+  if (!req.url.startsWith("/v1/ws")) return socket.destroy();
+  const accept = createHash("sha1").update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: ${accept}\r\n\r\n`);
+  const frame = (kind, bytes) => socket.write(Buffer.concat([
+    bytes.length < 126 ? Buffer.from([0x80 | kind, bytes.length]) : Buffer.from([0x80 | kind, 126, bytes.length >> 8, bytes.length & 255]), bytes,
+  ]));
+  const send = value => frame(1, Buffer.from(JSON.stringify(value)));
+  const session = `recv_${randomUUID()}`;
+  sessions.set(session, send);
+  let left = Buffer.alloc(0);
+  socket.on("data", bytes => {
+    left = Buffer.concat([left, bytes]);
+    while (left.length >= 6) {
+      const long = (left[1] & 127) === 126;
+      const length = long ? left.readUInt16BE(2) : left[1] & 127;
+      const start = long ? 8 : 6;
+      if (left.length < start + length) return;
+      const kind = left[0] & 15;
+      const mask = left.subarray(start - 4, start);
+      const said = Buffer.from(left.subarray(start, start + length).map((byte, at) => byte ^ mask[at % 4]));
+      left = left.subarray(start + length);
+      if (kind === 8) return socket.end();
+      if (kind === 9) frame(10, said);
+      if (kind !== 1) continue;
+      const { op, request_id } = JSON.parse(said);
+      send({ op: op === "register" ? "registered" : "error", request_id });
+    }
+  });
+  socket.on("error", () => {});
+  socket.on("close", () => sessions.delete(session));
+  send({ op: "ready", protocol: "v1", session_id: session });
 });
 server.listen(port, () => console.log(`the stand-ins answer on ${port}`));
 process.on("SIGTERM", () => process.exit(0));

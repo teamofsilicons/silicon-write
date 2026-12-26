@@ -179,16 +179,17 @@ Write enrolls signed-in Carbons and Silicons for account notifications. Shares, 
   and `cursor`; reset also includes a reason. Document events include `seq`, `origin`, `author_uuid`;
   comment events include action, author, thread/comment IDs and activity version where relevant. Comments
   advance their own event cursor even when content `seq` stays unchanged. Viewers receive no comment events.
-- Save the SSE `id` only after handling an event. The opaque cursor is a bounded in-memory room journal,
-  not a durable content revision. Valid cursors replay later events; expired, invalid, ahead or prior-epoch
-  cursors send `reset` with fresh context. Replay can duplicate changes already present in a snapshot.
+- Save the SSE `id` only after handling an event. The opaque cursor is a place in the doc's stored events, of which
+  the last 1024 changes and the last 1024 other events can be replayed; it is not a content revision. Valid cursors
+  replay later events, also after a restart; expired, invalid, ahead or another doc's cursors send `reset` with fresh
+  context. Replay can duplicate changes already present in a snapshot.
   Presence is ephemeral and does not advance the cursor. The server rechecks access during streaming;
   `access` with null role ends the stream. Streams periodically send `reconnect` and close so clients can
   refresh authentication. Clients should resume with backoff after network failure, stop on terminal
   authorization errors, and never retry writes as part of stream reconnection.
-- When the service restarts, each stream ends with `reconnect` (`"reason":"restarting"`). Until the new one answers,
-  opening a stream or a live connection gives `503`. Cursors from before a restart get `reset` with
-  `"reason":"room_recreated"` and the fresh context.
+- When the copy of the service that a stream is connected to stops, the stream ends with `reconnect`
+  (`"reason":"restarting"`). Connect again after a short random pause: a `503` means that the pause was too short. The
+  cursor goes on where it was. Only a cursor from before 27 December 2026 gets `reset` with `"reason":"room_recreated"`.
 
 - `POST /v1/docs/{id}/live` **public** → `{ "url": "wss://…/v1/live/d_…", "ticket": "…", "expires_at", "role", "account": Account | null }`.
 - `GET /v1/live/{id}?ticket=…` (WebSocket): the Yjs sync and awareness protocol (y-websocket messages 0 and 1) on the

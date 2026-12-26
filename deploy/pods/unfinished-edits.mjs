@@ -1,5 +1,6 @@
 // An edit through the API ends in the middle of being saved, because its caller is gone. Whether it was saved or not:
 // everybody goes on with what is stored, and what others save next is there when the doc is loaded again.
+// And the connection to Postgres breaks while a change is committed: the change is there once, not twice and not never.
 //
 //   node deploy/pods/unfinished-edits.mjs IMAGE
 //   WRITE_API_BINARY=target/debug/write-api node deploy/pods/unfinished-edits.mjs
@@ -16,7 +17,7 @@ if (!image && !binary) {
   process.exit(2);
 }
 /** All checks of a complete run. */
-const CHECKS = 15;
+const CHECKS = 21;
 let [good, bad] = [0, 0];
 const check = (what, ok, found = "") => {
   if (ok) good++;
@@ -36,10 +37,10 @@ const between = {
   },
 };
 
-/** Holds a doc's row in another transaction, and returns what lets it go. */
-async function hold(doc, how) {
+/** Holds a doc's row in another transaction, as another copy does while it stores a change, and returns what lets it go. */
+async function hold(doc) {
   const child = spawn("docker", ["exec", "-i", stack.container, "psql", "-U", "postgres", "-d", "write", "-qAt"], { stdio: ["pipe", "pipe", "inherit"] });
-  child.stdin.write(`begin;\nselect 'held' from docs where id = '${doc}' for ${how};\n`);
+  child.stdin.write(`begin;\nselect 'held' from docs where id = '${doc}' for no key update;\n`);
   await new Promise(done => child.stdout.on("data", part => String(part).includes("held") && done()));
   return () => new Promise(done => { child.on("exit", done); child.stdin.end("rollback;\n"); });
 }
@@ -57,18 +58,15 @@ function edit(person, doc, old, next) {
 /** The moments at which the caller leaves. Each returns what makes it leave, once the edit is there. */
 const moments = {
   "before its transaction begins": async (person, doc) => {
-    const letGo = await hold(doc, "update");
-    const leave = edit(person, doc, "one", "one first");
-    await waits("insert into doc_clients");
     const { there } = await between.waitAt("BEGIN");
-    await letGo();
+    const leave = edit(person, doc, "one", "one first");
     await there;
     return leave;
   },
-  "before it is stored": async (person, doc) => {
-    const letGo = await hold(doc, "no key update");
+  "while another copy changes the doc": async (person, doc) => {
+    const letGo = await hold(doc);
     const leave = edit(person, doc, "one", "one first");
-    await waits("update docs set seq");
+    await waits("select seq, event_seq%for no key update");
     return Object.assign(leave, { letGo });
   },
   "after it is stored, before the answer": async (person, doc) => {
@@ -126,6 +124,23 @@ try {
     check(`${moment}: an open page shows what is stored`, same, same ? now.text : { page: text(page.ydoc), stored: now.text });
     page.destroy();
     docs.push({ moment, doc });
+  }
+
+  for (const [what, lost] of [["Postgres never got the COMMIT", "commit"], ["Postgres did the COMMIT, and its answer was lost", "answer"]]) {
+    const { id: doc } = await call(owner, "POST", "/v1/docs", { title: what, markdown: "start one" }, 201);
+    const page = await open(stack.address.url, owner, doc);
+    await until("the page", () => page.hasLoaded);
+    const times = async word => (await stored(doc)).text.split(word).length - 1;
+    await between.ask("POST", `/lose/${lost}`);
+    const answer = await request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: owner.token, body: { edits: [{ old: "one", new: "one edited" }] } });
+    check(`${what}: an edit is there once, and its caller hears so`, answer.status === 200 && (await times("edited")) === 1, { status: answer.status, times: await times("edited") });
+    await between.ask("POST", `/lose/${lost}`);
+    page.ydoc.getXmlFragment("default").get(0).get(0).insert(0, "typed ");
+    const saved = await until("the word to be saved", () => !page.hasPendingChanges(), 15_000).then(() => true, () => false);
+    check(`${what}: a typed word is there once`, saved && (await times("typed")) === 1, { saved, times: await times("typed") });
+    const now = await stored(doc);
+    check(`${what}: the page shows what is stored`, now.whole && text(page.ydoc) === now.text, now.text);
+    page.destroy();
   }
 
   await stack.end(copy, "SIGKILL");

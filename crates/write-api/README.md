@@ -15,12 +15,18 @@ line, and interfaces and apps made by others call it. The routes are in [`docs/a
 Accounts whether it is still active. `access.rs` decides the role on that doc (viewer, commenter, editor, owner). The
 handler then works on Postgres, or on the live doc for anything that touches text.
 
-**A doc's text.** An open doc is one Yjs document in memory, called a room (`rooms.rs`).
+**A doc's text.** The numbered list of changes in `doc_updates` is the doc. A copy of the program that has the doc open
+keeps it in memory as one Yjs document, called a room (`rooms.rs`).
 
 1. The browser asks `POST /v1/docs/{id}/live` for a ticket that lasts ten minutes (`live.rs`).
-2. It opens the WebSocket `/v1/live/{id}` with that ticket. The role is checked again.
-3. Each change is checked first: a viewer can't write, and a commenter can only suggest.
-4. The change is stored as one row in `doc_updates`, with its author, and sent to everyone in the room.
+2. It opens the WebSocket `/v1/live/{id}` with that ticket, on any copy. The role is checked again.
+3. Each change locks the doc's row in Postgres and takes over what other copies stored meanwhile. Then it is checked: a
+   viewer can't write, and a commenter can only suggest.
+4. The change is stored under the next number, with its author. After the commit the room moves on, and everyone in it
+   gets the change.
+5. A `NOTIFY` tells the other copies to look, and they read what is new (`rooms/shared.rs`). It carries only ids. Every
+   three seconds each copy also compares the numbers of its open docs with Postgres, so a lost message costs a moment and
+   no text.
 
 A Silicon's edit arrives as Markdown (`content.rs`), becomes the smallest possible Yjs change, and enters the same room.
 So both can work on a doc at once.
@@ -29,8 +35,8 @@ So both can work on a doc at once.
 sends the file straight here without holding a sign-in token (`live.rs`).
 
 **In the background:** `ting.rs` sends notifications, `mail.rs` sends invitation emails, `files.rs` deletes the files of
-docs that are gone for good, and `rooms.rs` updates search and closes rooms nobody used for ten minutes. Notifications,
-emails and files are done by one copy each, with a short lease (`timed.rs`).
+docs that are gone for good, and `rooms/shared.rs` updates search and closes rooms nobody used for ten minutes.
+Notifications, emails, files and search are done by one copy each, with a short lease (`timed.rs`, `doc_index_due`).
 
 **Converting files.** This program opens no file from a person itself. It sends them to the converter
 ([`crates/write-converter`](../write-converter/src/lib.rs)), a program without data, secrets or a network. In development
@@ -46,6 +52,8 @@ it may run the converters here instead.
 | `comments.rs`, `voice.rs` | comments and voice comments (written out by Deepgram) |
 | `versions.rs`, `activity.rs` | versions, comparing, restoring, suggestions, undo |
 | `events.rs` | the event stream that lets a Silicon follow a doc |
+| `rooms/draft.rs`, `rooms/people.rs`, `rooms/shared.rs` | a change before Postgres has it; who is in a doc; what the copies tell each other |
+| `sealed.rs` | sign-ins that wait in Postgres for a ticket: only the ticket opens them |
 | `people.rs`, `organizations.rs` | people from Contacts, and work accounts from Organizations |
 
 ## Run and test it
@@ -105,7 +113,12 @@ it holds every file its rows name.
 
 ## Things that surprise people
 
-- Run only **one** copy. Rooms live in memory, so two copies would split a doc's editors.
+- Several copies can run at once, and people in one doc may be on different ones. Postgres must be reached directly, not
+  through a pooler such as PgBouncer or RDS Proxy: `LISTEN` doesn't work through them, and each change would arrive up to
+  three seconds late on the other copies.
+- Each copy has one more connection to Postgres than `WRITE_DATABASE_CONNECTIONS`, only for `LISTEN`.
+- Who is there, tickets and page notifications are in unlogged tables. Postgres empties them when it breaks down, and the
+  copies fill them again within seconds.
 - A restart loses nothing that was saved. On SIGTERM the changes that arrived are stored, then live connections close
   with code 1012 and event streams end. Browsers keep what is typed meanwhile and send it when they are back.
 - No change is ever thinned out: `doc_updates` keeps all of them. A checkpoint every 200 changes only makes opening

@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 use crate::config::Database;
 use crate::state::AppState;
@@ -17,9 +17,14 @@ fn options(config: &Database) -> PgPoolOptions {
     PgPoolOptions::new().max_connections(config.connections).acquire_timeout(Duration::from_secs(10))
 }
 
+/// A change holds its doc's row until it is committed. If this copy freezes or its computer is gone in between, Postgres
+/// gives the row back after this long; by itself it would notice only after hours, and nobody could write in that doc.
+const HOLDS_A_DOC_AT_MOST: &str = "20s";
+
 /// The connections of a server. It starts without the database too, and says "not ready" until it answers.
 pub fn pool(config: &Database) -> sqlx::Result<PgPool> {
-    options(config).connect_lazy(&config.url)
+    let connect: PgConnectOptions = config.url.parse()?;
+    Ok(options(config).connect_lazy_with(connect.options([("idle_in_transaction_session_timeout", HOLDS_A_DOC_AT_MOST)])))
 }
 
 /// Brings the database to the version this program needs. Safe to run again, and at the same time.
