@@ -275,11 +275,9 @@ async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duratio
         limits: confine::Limits { time, processes: 1, ..Default::default() },
     };
     let mut result = run.clone().run(None).await;
-    show(folder, program, &result);
     // How LibreOffice asks to be started again. Its starter would do that.
     if matches!(&result, Ok(output) if output.status.code() == Some(81)) {
         result = run.run(None).await;
-        show(folder, program, &result);
     }
     match result {
         Ok(output) => Ok((output.status, output.stdout, output.stderr)),
@@ -289,23 +287,6 @@ async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duratio
         Err(error @ confine::Error::NoBox(_)) => Err(Failure::Off(error.to_string())),
         Err(error) => Err(Failure::Internal(error.to_string())),
     }
-}
-
-/// For our own tests only (`CONVERTER_SHOW_FAILURES=1`, set in deploy/pods/lib.sh): everything about a
-/// program that didn't end well. It quotes the file, so never set it where people's files are converted.
-#[cfg(target_os = "linux")]
-fn show(folder: &Folder, program: &str, result: &Result<confine::Output, confine::Error>) {
-    if std::env::var("CONVERTER_SHOW_FAILURES").as_deref() != Ok("1") {
-        return;
-    }
-    let (how, stdout, stderr) = match result {
-        Ok(output) if output.status.success() => return,
-        Ok(output) => (output.status.to_string(), String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned()),
-        Err(error) => (format!("{error:?}"), String::new(), String::new()),
-    };
-    let list = std::process::Command::new("ls").arg("-laR").arg(folder.path()).output();
-    let left = list.map_or_else(|error| error.to_string(), |list| String::from_utf8_lossy(&list.stdout).into_owned());
-    tracing::warn!(program, how, stdout, stderr, left, "shown for the test");
 }
 
 #[cfg(not(target_os = "linux"))]
