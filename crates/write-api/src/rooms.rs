@@ -106,6 +106,10 @@ fn before_commit(error: sqlx::Error) -> ApiError {
             raced()
         }
         sqlx::Error::PoolTimedOut => ApiError::unavailable("Silicon Write is busy.").hint("Try again in a moment."),
+        // This copy stood still or needed too long, and Postgres gave the doc back (`database.rs`).
+        sqlx::Error::Database(e) if e.code().as_deref() == Some("25P03") => {
+            ApiError::unavailable("Saving this change took too long.").hint("Nothing was saved. Try again, with a smaller change if you can.")
+        }
         error => error.into(),
     }
 }
@@ -127,6 +131,22 @@ async fn once_more(error: &ApiError, tries: &mut u32) -> bool {
 /// Somewhere between the two, so that not everybody does something in the same moment.
 fn some_ms(from: u64, to: u64) -> Duration {
     Duration::from_millis(rand::random_range(from..to))
+}
+
+/// The doc's number for who may open it, as a caller finds it who was just allowed to change the doc.
+async fn access_now(state: &AppState, doc_id: &str) -> ApiResult<i64> {
+    let mut tries = 0;
+    loop {
+        match sqlx::query_scalar("select access_version from docs where id = $1").bind(doc_id).fetch_optional(&state.db).await {
+            Ok(access) => return access.ok_or_else(|| ApiError::not_found("This doc")),
+            Err(error) => {
+                let error = before_commit(error);
+                if !once_more(&error, &mut tries).await {
+                    return Err(settled(error));
+                }
+            }
+        }
+    }
 }
 
 /// `raced` is only for in here.
@@ -165,6 +185,8 @@ struct Signals {
     marks: AtomicBool,
     /// This copy's people or their cursors changed.
     publish: Notify,
+    /// The table may have lost this copy's people: all of them are written again.
+    publish_all: AtomicBool,
     /// Another copy's did.
     look: Notify,
     /// What is in memory no longer matches what's stored: the room is loaded again on next use, and everyone
@@ -258,8 +280,6 @@ pub struct RoomState {
     others: HashMap<u64, people::Other>,
     /// What the other copies were told about this copy's people.
     published: HashMap<u64, people::Shown>,
-    /// The table may have lost this copy's people: write them all again.
-    publish_all: bool,
     /// Wakes the event streams.
     changed: Arc<Notify>,
     /// Stored, but not sent yet: nothing is sent while a database connection is held.
@@ -380,7 +400,10 @@ impl Rooms {
             }
             Err(error) => {
                 let mut map = self.map.lock().unwrap();
-                if map.get(doc_id).is_some_and(|c| Arc::ptr_eq(c, &cell) && c.get().is_none()) {
+                // Whoever waited for the same cell loads the doc now. Their room must stay in the map, or nobody would
+                // tell it about changes. Two holders are the map and this call.
+                let alone = Arc::strong_count(&cell) == 2;
+                if alone && map.get(doc_id).is_some_and(|c| Arc::ptr_eq(c, &cell) && c.get().is_none()) {
                     map.remove(doc_id);
                 }
                 Err(error)
@@ -572,7 +595,6 @@ impl RoomState {
             joined: HashMap::new(),
             others: HashMap::new(),
             published: HashMap::new(),
-            publish_all: false,
             changed: Arc::new(Notify::new()),
             outbox: vec![],
             authors_due: false,
@@ -920,7 +942,8 @@ impl RoomState {
         Draft::new(&self.full_state(), self.seq)
     }
 
-    /// Stores a change, and moves this room on once Postgres has it.
+    /// Stores a change, and moves this room on once Postgres has it. Returns the doc's number with this change: the
+    /// room may already have a later one, from another copy.
     async fn commit(
         &mut self,
         state: &AppState,
@@ -929,7 +952,7 @@ impl RoomState {
         draft: Draft,
         author: &str,
         skip_conn: Option<u64>,
-    ) -> ApiResult<()> {
+    ) -> ApiResult<i64> {
         for row in &draft.rows {
             sqlx::query("insert into doc_updates (doc_id, seq, author_uuid, origin, update) values ($1, $2, $3, $4, $5)")
                 .bind(doc_id)
@@ -976,7 +999,7 @@ impl RoomState {
         if finite {
             state.rooms.shared.hint(state, doc_id, "document");
         }
-        Ok(())
+        Ok(seq)
     }
 
     /// The connection broke while Postgres was committing, so nobody knows whether it did. Taking the doc's row again
@@ -1052,10 +1075,11 @@ pub async fn edit_expecting<T>(
     mut f: impl FnMut(&yrs::Doc) -> ApiResult<T>,
 ) -> ApiResult<(T, i64)> {
     let mut tries = 0;
+    let access = access_now(state, doc_id).await?;
     let (room, result, before) = loop {
         let room = state.rooms.open(state, doc_id).await?;
         let mut inner = room.inner.lock().await;
-        let made = inner.edit(state, doc_id, author, origin, base_seq, expect_seq, &mut f).await;
+        let made = inner.edit(state, doc_id, author, origin, access, base_seq, expect_seq, &mut f).await;
         inner.flush(state).await;
         drop(inner);
         match made {
@@ -1096,10 +1120,11 @@ pub async fn write_version(
     check: impl Fn(&write_doc::Doc, &write_doc::Doc) -> ApiResult<()>,
 ) -> ApiResult<Written> {
     let mut tries = 0;
+    let access = access_now(state, doc_id).await?;
     let (room, written, changed) = loop {
         let room = state.rooms.open(state, doc_id).await?;
         let mut inner = room.inner.lock().await;
-        let made = inner.write_version(state, doc_id, author, base_seq, new, mode, &check).await;
+        let made = inner.write_version(state, doc_id, author, access, base_seq, new, mode, &check).await;
         inner.flush(state).await;
         drop(inner);
         match made {
@@ -1139,13 +1164,14 @@ impl RoomState {
         doc_id: &str,
         author: &str,
         origin: Origin,
+        access: i64,
         base_seq: Option<i64>,
         expect_seq: Option<i64>,
         f: &mut impl FnMut(&yrs::Doc) -> ApiResult<T>,
     ) -> ApiResult<((T, i64), i64)> {
         self.loaded()?;
         let mut tx = self.begin(state, doc_id).await?;
-        self.editable(expect_seq)?;
+        self.editable(access, expect_seq)?;
         let before = self.seq;
         let copy = self.copy(&mut tx, doc_id, &self.ydoc, base_seq, &[]).await?;
         let result = f(&copy.doc)?;
@@ -1154,8 +1180,8 @@ impl RoomState {
         }
         let mut draft = self.draft()?;
         self.take(&mut tx, doc_id, author, &copy, &mut draft, origin).await?;
-        self.commit(state, doc_id, tx, draft, author, None).await?;
-        Ok(((result, self.seq), before))
+        let seq = self.commit(state, doc_id, tx, draft, author, None).await?;
+        Ok(((result, seq), before))
     }
 
     /// One try of [`write_version`], and whether it changed the doc.
@@ -1165,6 +1191,7 @@ impl RoomState {
         state: &AppState,
         doc_id: &str,
         author: &str,
+        access: i64,
         base_seq: Option<i64>,
         new: &write_doc::Doc,
         mode: &ydoc::EditMode,
@@ -1174,7 +1201,7 @@ impl RoomState {
         let normal = |doc: &write_doc::Doc| write_doc::from_markdown(&write_doc::to_markdown(doc));
         self.loaded()?;
         let mut tx = self.begin(state, doc_id).await?;
-        self.editable(None)?;
+        self.editable(access, None)?;
         // The doc as it is, when it changed since the version the new one was written from.
         let theirs = base_seq
             .filter(|seq| *seq < self.seq)
@@ -1233,10 +1260,8 @@ impl RoomState {
             }
         }
         let changed = !draft.rows.is_empty();
-        if changed {
-            self.commit(state, doc_id, tx, draft, author, None).await?;
-        }
-        Ok((Written { seq: self.seq, conflicts }, changed))
+        let seq = if changed { self.commit(state, doc_id, tx, draft, author, None).await? } else { self.seq };
+        Ok((Written { seq, conflicts }, changed))
     }
 
     /// Whether this room is still in use. Someone who waited for it can find that it was given up meanwhile.
@@ -1256,10 +1281,14 @@ impl RoomState {
         Ok(())
     }
 
-    /// Refuses changes to a doc in the trash, or (with `expect_seq`) one that changed meanwhile.
-    fn editable(&self, expect_seq: Option<i64>) -> ApiResult<()> {
+    /// Refuses changes to a doc in the trash, one whose access changed since the author was allowed to change it
+    /// (they may have waited here for long), or (with `expect_seq`) one that changed meanwhile.
+    fn editable(&self, access: i64, expect_seq: Option<i64>) -> ApiResult<()> {
         if self.deleted {
             return Err(ApiError::conflict("This doc is in the trash.").hint("Restore it first."));
+        }
+        if access != self.access {
+            return Err(ApiError::unavailable("This doc's sharing just changed.").hint("Send the change again."));
         }
         if expect_seq.is_some_and(|seq| seq != self.seq) {
             return Err(ApiError::conflict("The doc changed meanwhile."));
@@ -1516,6 +1545,7 @@ pub async fn serve(
                 continue;
             }
             _ = recheck.tick() => {
+                let access = room.inner.lock().await.access;
                 let allowed = async {
                     if let Some(c) = caller.as_mut() {
                         c.organizations = Default::default();
@@ -1528,7 +1558,8 @@ pub async fn serve(
                         let mut inner = room.inner.lock().await;
                         // What waits was sorted by the roles from before.
                         inner.flush(&state).await;
-                        if let Some(conn) = inner.conns.get_mut(&conn_id) && conn.role != current {
+                        // If access changed while this was asked, everyone's role was decided again, with the newer answer.
+                        if inner.access == access && let Some(conn) = inner.conns.get_mut(&conn_id) && conn.role != current {
                             conn.role = current;
                             let _ = tx.send(WsMessage::Binary(event_message(&json!({"type":"role","role":current})).into()));
                         }
@@ -1827,7 +1858,8 @@ impl RoomState {
         if draft.rows.is_empty() {
             return Ok(());
         }
-        self.commit(state, doc_id, tx, draft, &account.uuid, Some(conn_id)).await
+        self.commit(state, doc_id, tx, draft, &account.uuid, Some(conn_id)).await?;
+        Ok(())
     }
 }
 

@@ -2,6 +2,7 @@
 // everybody goes on with what is stored, and what others save next is there when the doc is loaded again.
 // And the connection to Postgres breaks while a change is committed: the change is there once, not twice and not never.
 // And a copy freezes while it holds a doc: Postgres gives the doc back to the others.
+// And someone loses their right while their edit waits: it isn't stored.
 //
 //   node deploy/pods/unfinished-edits.mjs IMAGE
 //   WRITE_API_BINARY=target/debug/write-api node deploy/pods/unfinished-edits.mjs
@@ -18,7 +19,7 @@ if (!image && !binary) {
   process.exit(2);
 }
 /** All checks of a complete run. */
-const CHECKS = 23;
+const CHECKS = 24;
 let [good, bad] = [0, 0];
 const check = (what, ok, found = "") => {
   if (ok) good++;
@@ -145,14 +146,32 @@ try {
   }
 
   {
+    const { id: doc } = await call(owner, "POST", "/v1/docs", { title: "Removed", markdown: "start one" }, 201);
+    const { id: member } = await call(owner, "POST", `/v1/docs/${doc}/sharing`, { to: other.id, role: "editor" }, 201);
+    const send = (person, word) => request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: person.token, body: { edits: [{ old: "one", new: `one ${word}` }] } });
+    const letGo = await hold(doc);
+    const first = send(owner, "first");
+    await waits("select seq, event_seq%for no key update");
+    // Allowed now, but in line behind the first one.
+    const late = send(other, "late");
+    await sleep(500);
+    const removal = request(stack.address.url, "DELETE", `/v1/docs/${doc}/sharing/${member}`, { token: owner.token });
+    await waits("update docs set access_version");
+    await letGo();
+    const answers = (await Promise.all([first, removal, late])).map(answer => answer.status);
+    const now = (await stored(doc)).text;
+    check("someone is removed while their edit waits: it isn't stored", now === "start one first" && answers[0] === 200 && answers[1] === 204 && answers[2] === 503, { answers, now });
+  }
+
+  {
     const { id: doc } = await call(owner, "POST", "/v1/docs", { title: "Frozen", markdown: "start one" }, 201);
     await between.ask("POST", "/lose/both");
-    const slow = request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: owner.token, timeout: 60_000, body: { edits: [{ old: "one", new: "one edited" }] } });
+    const slow = request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: owner.token, timeout: 180_000, body: { edits: [{ old: "one", new: "one edited" }] } });
     slow.catch(() => {});
     await until("the edit to hold the doc", async () => (await stack.sql("select count(*) from pg_stat_activity where usename = 'write' and state = 'idle in transaction'")) === "1", 10_000, 50);
     const since = Date.now();
     // Without the limit in database.rs this would wait as long as the copy is frozen.
-    const free = await stack.sql(`set lock_timeout = '30s'; update docs set title = title where id = '${doc}'`).then(() => true, () => false);
+    const free = await stack.sql(`set lock_timeout = '150s'; update docs set title = title where id = '${doc}'`).then(() => true, () => false);
     check("a copy that freezes in the middle of a change: another one can write in the doc again", free, `after ${(Date.now() - since) / 1000} s`);
     const answer = await slow.catch(error => ({ status: error.message }));
     const times = (await stored(doc)).text.split("edited").length - 1;

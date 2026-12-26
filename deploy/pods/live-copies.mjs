@@ -25,7 +25,7 @@ if (!image && !binary) {
 const WRITING = 12_000;
 /** How long Postgres says nothing. Longer than Write waits for a connection to it. */
 const PAUSED = 15_000;
-/** How long a copy is frozen: longer than Postgres waits for it, and longer than the others believe that it is there. */
+/** How long a copy is frozen: longer than the others believe that it is there. */
 const FROZEN = 45_000;
 /** All checks of a complete run. Fewer means that something was left out. */
 const CHECKS = 43;
@@ -63,6 +63,8 @@ class Follower {
       this.streams++;
       const stream = events(this.person, this.doc, this.list.findLast(event => event.id)?.id, balancer.url(side));
       this.stop = () => { this.ended = true; stream.request.destroy(); };
+      /** Goes on with the other copy. */
+      this.change = () => stream.request.destroy();
       const had = this.list;
       Object.defineProperty(this, "list", { configurable: true, get: () => [...had, ...stream.list] });
       await stream.done.catch(() => {});
@@ -324,6 +326,7 @@ async function main() {
   await nothingLost("Postgres away");
 
   console.log("--- Postgres breaks down");
+  follower.change();
   since = Date.now();
   // One of its processes is killed: Postgres ends all connections, repairs itself, and empties the unlogged tables.
   await docker(["exec", stack.container, "sh", "-c", `kill -9 "$(psql -U postgres -d write -qAtc "select pid from pg_stat_activity where usename = 'write' limit 1")"`]);

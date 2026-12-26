@@ -359,7 +359,7 @@ impl RoomState {
 pub(super) async fn publish(state: &AppState, room: &Arc<Room>) -> sqlx::Result<()> {
     let (wanted, write, delete) = {
         let mut inner = room.inner.lock().await;
-        if std::mem::take(&mut inner.publish_all) {
+        if room.signals.publish_all.swap(false, std::sync::atomic::Ordering::Relaxed) {
             inner.published.clear();
         }
         let wanted = inner.wanted();

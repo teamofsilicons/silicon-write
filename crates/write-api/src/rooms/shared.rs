@@ -133,9 +133,7 @@ impl Shared {
                 .execute(&state.db)
                 .await?;
             for room in state.rooms.all() {
-                if let Ok(mut inner) = room.inner.try_lock() {
-                    inner.publish_all = true;
-                }
+                room.signals.publish_all.store(true, Ordering::Relaxed);
                 room.signals.publish.notify_one();
             }
         }
