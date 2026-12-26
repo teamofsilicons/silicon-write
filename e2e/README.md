@@ -23,8 +23,8 @@ calls the backend with their tokens and checks the answers.
 
 ## Run it
 
-GitHub runs all of this on every pull request, in the jobs "End to end" and "Python" of
-[`ci.yml`](../.github/workflows/ci.yml).
+GitHub can run all of this, in the jobs "End to end" and "Python" of [`ci.yml`](../.github/workflows/ci.yml). You start
+that by hand ([how](../README.md#on-github)); the full run happens once, before anything goes live.
 
 On your own computer, start the local Accounts stack, the Ting stand-in, the backend and the website first
 ([main README](../README.md#running-it-locally)). Then, from the repo folder:

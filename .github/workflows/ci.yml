@@ -1,20 +1,24 @@
-# Write's tests, on every pull request to main and every push to main. Nothing here deploys or publishes,
-# and no job needs a secret: the end-to-end job makes its own, which only work inside that job.
+# Write's tests. They start by hand only: nothing runs on a pull request or a push. The full run happens once, before
+# anything goes live. How to start it: README.md, "On GitHub".
+# Nothing here deploys or publishes, and no job needs a secret: the end-to-end job makes its own, which only work inside
+# that job.
 name: CI
 
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Which jobs to run
+        type: choice
+        options: [all, rust, web, python, e2e]
+        default: all
+      test_file:
+        description: "For e2e: only this file of e2e/api, for example cross-site.test.mjs. Empty runs everything"
+        type: string
+        default: ""
 
 permissions:
   contents: read
-
-concurrency:
-  # A new push to a pull request stops the older run. Every push to main runs to its end.
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
 
 defaults:
   run:
@@ -30,6 +34,7 @@ env:
 jobs:
   rust:
     name: Rust
+    if: ${{ inputs.jobs == 'all' || inputs.jobs == 'rust' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -54,6 +59,7 @@ jobs:
 
   web:
     name: Web
+    if: ${{ inputs.jobs == 'all' || inputs.jobs == 'web' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -90,6 +96,7 @@ jobs:
 
   python:
     name: Python
+    if: ${{ inputs.jobs == 'all' || inputs.jobs == 'python' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -104,6 +111,7 @@ jobs:
 
   e2e:
     name: End to end
+    if: ${{ inputs.jobs == 'all' || inputs.jobs == 'e2e' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -214,11 +222,15 @@ jobs:
           done
 
       - name: API tests
+        env:
+          TEST_FILE: ${{ inputs.test_file }}
         run: |
           . scripts/dev-env.sh
-          node --test --test-reporter=spec e2e/api/*.test.mjs
+          files=(e2e/api/*.test.mjs)
+          if [ -n "$TEST_FILE" ]; then files=("e2e/api/$TEST_FILE"); fi
+          node --test --test-reporter=spec "${files[@]}"
       - name: Command line tests
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && inputs.test_file == '' }}
         run: crates/write-cli/e2e/e2e.sh
 
       - name: Show the logs of the stack

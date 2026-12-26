@@ -88,8 +88,18 @@ Silicon Accounts' own sign-in, Silicons created by them, real proofs checked by 
 
 ### On GitHub
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the tests on every pull request to `main` and every push to
-`main`. It deploys nothing and needs no secrets. Four jobs run side by side:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs these tests, all but Playwright. **It starts by hand only**:
+nothing runs on a pull request or a push. The full run happens once, before anything goes live. For a smaller change,
+run only the tests of the part it touches. It deploys nothing and needs no secrets.
+
+```sh
+gh workflow run ci.yml                                                    # everything, on main
+gh workflow run ci.yml --ref my-branch -f jobs=web                        # one job: rust, web, python or e2e
+gh workflow run ci.yml -f jobs=e2e -f test_file=cross-site.test.mjs       # one file of e2e/api, without e2e.sh
+gh run list --workflow ci.yml                                             # the runs and their ids
+```
+
+The same choices are on GitHub under Actions > CI > Run workflow. The four jobs run side by side:
 
 | Job | What it runs |
 | --- | --- |
@@ -98,7 +108,6 @@ Silicon Accounts' own sign-in, Silicons created by them, real proofs checked by 
 | Python | the deploy scripts' tests and the check of `docs/openapi.json` |
 | End to end | starts the whole local stack, then runs `e2e/api/` and `e2e.sh` |
 
-- The browser tests (Playwright) don't run there yet.
 - Pandoc is the version production uses, checked by its checksum
   ([`install-converters.sh`](.github/scripts/install-converters.sh)). When production gets a new version, change it there
   too.

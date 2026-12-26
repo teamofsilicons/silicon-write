@@ -47,8 +47,9 @@ pnpm exec playwright test                     # in Chromium, on its own server a
 
 The browser tests sign in through the real pages of the local Accounts stack and use the real backend.
 
-GitHub runs the third line on every pull request, in the job "Web" of [`ci.yml`](../.github/workflows/ci.yml). It doesn't
-run the browser tests yet. The build reads no settings; the ones in the workflow are made up.
+GitHub can run the third line, in the job "Web" of [`ci.yml`](../.github/workflows/ci.yml). You start it by hand
+([how](../README.md#on-github)). It doesn't run the browser tests yet. The build needs no real settings; the ones in the
+workflow are made up.
 
 ## Settings and addresses
 
