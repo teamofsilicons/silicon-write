@@ -18,6 +18,7 @@ use crate::access::{self, DocRow, Role};
 use crate::accounts;
 use crate::auth::{Auth, Caller, MaybeAuth};
 use crate::error::{ApiError, ApiResult};
+use crate::sealed::{self, Use};
 use crate::state::AppState;
 
 const TICKET_TTL: i64 = 600;
@@ -69,13 +70,29 @@ fn check(state: &AppState, token: &str) -> ApiResult<Ticket> {
     Ok(ticket)
 }
 
-/// Keeps who asked for a ticket until it expires; the ticket carries only the key.
-fn remember(state: &AppState, caller: &Caller, expires: i64) -> String {
-    let key = crate::ids::new_id("live");
-    let mut sessions = state.live_sessions.lock().unwrap();
-    sessions.retain(|_, (end, _)| *end > OffsetDateTime::now_utc().unix_timestamp());
-    sessions.insert(key.clone(), (expires, caller.clone()));
-    key
+/// Keeps who asked for a ticket until it expires, for whichever copy it comes back to. Only the ticket has the secret
+/// that finds and opens it.
+async fn remember(state: &AppState, caller: &Caller, expires: i64) -> ApiResult<String> {
+    let secret = sealed::secret()?;
+    sqlx::query("insert into live_tickets (id, caller, expires_at) values ($1, $2, to_timestamp($3))")
+        .bind(sealed::hash(&secret, Use::Ticket))
+        .bind(sealed::seal(&secret, Use::Ticket, caller)?)
+        .bind(expires as f64)
+        .execute(&state.db)
+        .await?;
+    Ok(secret)
+}
+
+/// Who a ticket's secret was made for. With `once`, nobody can use it again.
+async fn remembered(state: &AppState, secret: Option<&String>, once: bool) -> ApiResult<Option<Caller>> {
+    let Some(secret) = secret else { return Ok(None) };
+    let sql = if once {
+        "delete from live_tickets where id = $1 and expires_at > now() returning caller"
+    } else {
+        "select caller from live_tickets where id = $1 and expires_at > now()"
+    };
+    let kept: Option<Vec<u8>> = sqlx::query_scalar(sql).bind(sealed::hash(secret, Use::Ticket)).fetch_optional(&state.db).await?;
+    Ok(kept.and_then(|kept| sealed::open(secret, Use::Ticket, &kept)))
 }
 
 /// The doc a ticket names and the caller it was issued to, with their access as it is now.
@@ -83,7 +100,7 @@ async fn redeem(state: &AppState, ticket: &Ticket) -> ApiResult<(Option<Caller>,
     let doc = access::load_doc(state, &ticket.d).await?;
     let caller = match &ticket.a {
         Some(uuid) => {
-            let mut c = ticket.session.as_ref().and_then(|key| state.live_sessions.lock().unwrap().get(key).map(|(_, c)| c.clone()))
+            let mut c = remembered(state, ticket.session.as_ref(), false).await?
                 .filter(|c| c.uuid == *uuid).ok_or_else(ApiError::unauthorized)?;
             crate::auth::active(state, &c.token, uuid).await?;
             c.organizations = Default::default();
@@ -99,10 +116,13 @@ async fn redeem(state: &AppState, ticket: &Ticket) -> ApiResult<(Option<Caller>,
 }
 
 /// A ticket for the site to read this doc once more, as `caller`, and draw its PDF.
-pub fn pdf_ticket(state: &AppState, caller: Option<&Caller>, doc: &DocRow) -> String {
+pub async fn pdf_ticket(state: &AppState, caller: Option<&Caller>, doc: &DocRow) -> ApiResult<String> {
     let e = OffsetDateTime::now_utc().unix_timestamp() + ONE_CALL_TTL;
-    let session = caller.map(|c| remember(state, c, e));
-    issue(state, &Ticket { d: doc.id.clone(), a: caller.map(|c| c.uuid.clone()), r: Role::Viewer, e, g: doc.email_gate_version, session, p: Some(PDF.into()) })
+    let session = match caller {
+        Some(c) => Some(remember(state, c, e).await?),
+        None => None,
+    };
+    Ok(issue(state, &Ticket { d: doc.id.clone(), a: caller.map(|c| c.uuid.clone()), r: Role::Viewer, e, g: doc.email_gate_version, session, p: Some(PDF.into()) }))
 }
 
 /// Who a ticket from [`pdf_ticket`] stands for, if it is for this doc and they can still open it.
@@ -133,7 +153,7 @@ pub async fn upload_ticket(State(state): State<AppState>, Auth(caller): Auth, he
     }
     crate::visitors::guard(&state, Some(&caller), &to.path, &headers, &axum::http::Method::POST).await?;
     let e = OffsetDateTime::now_utc().unix_timestamp() + ONE_CALL_TTL;
-    let session = Some(remember(&state, &caller, e));
+    let session = Some(remember(&state, &caller, e).await?);
     let ticket = issue(&state, &Ticket { d: to.path.clone(), a: Some(caller.uuid), r: Role::Viewer, e, g: 0, session, p: Some(UPLOAD.into()) });
     Ok(Json(json!({ "url": format!("{}{}?ticket={ticket}", state.config.api_url.trim_end_matches('/'), to.path), "expires_in": ONE_CALL_TTL })))
 }
@@ -145,7 +165,7 @@ pub async fn upload_caller(state: &AppState, path: &str, token: &str) -> ApiResu
         return Err(ApiError::forbidden("That ticket is for something else."));
     }
     let used = || ApiError::unauthorized().hint("That upload address was already used; ask for a new one.");
-    let (_, caller) = ticket.session.as_ref().and_then(|key| state.live_sessions.lock().unwrap().remove(key)).ok_or_else(used)?;
+    let caller = remembered(state, ticket.session.as_ref(), true).await?.ok_or_else(used)?;
     crate::auth::active(state, &caller.token, &caller.uuid).await?;
     Ok(Caller { organizations: Default::default(), ..caller })
 }
@@ -157,7 +177,10 @@ pub async fn ticket(State(state): State<AppState>, MaybeAuth(caller): MaybeAuth,
         return Err(ApiError::conflict("A PDF shown as it is has no live text.").hint("Turn it into a doc to edit it."));
     }
     let expires = OffsetDateTime::now_utc().unix_timestamp() + TICKET_TTL;
-    let session = caller.as_ref().map(|c| remember(&state, c, expires));
+    let session = match &caller {
+        Some(c) => Some(remember(&state, c, expires).await?),
+        None => None,
+    };
     let token = issue(&state, &Ticket { d: id.clone(), a: caller.as_ref().map(|c| c.uuid.clone()), r: role, e: expires, g: doc.email_gate_version, session, p: None });
     let base = state.config.api_url.trim_end_matches('/').replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
     let account = match &caller {
@@ -179,6 +202,7 @@ pub struct LiveQuery {
 }
 
 pub async fn connect(State(state): State<AppState>, Path(id): Path<String>, Query(q): Query<LiveQuery>, ws: WebSocketUpgrade) -> ApiResult<Response> {
+    // Before anything is looked at: the ticket stays good for the next try, which reaches another copy.
     state.stopping.refuse()?;
     let ticket = check(&state, &q.ticket)?;
     if ticket.d != id {
@@ -192,9 +216,9 @@ pub async fn connect(State(state): State<AppState>, Path(id): Path<String>, Quer
         None => None,
     };
     // The role may have changed since the ticket was issued.
-    let (caller, role) = redeem(&state, &ticket).await?;
+    let (caller, _) = redeem(&state, &ticket).await?;
     let _ = ticket.r;
     Ok(ws
         .max_message_size(32 * 1024 * 1024)
-        .on_upgrade(move |socket| crate::rooms::serve(state, id, account, caller, role, socket)))
+        .on_upgrade(move |socket| crate::rooms::serve(state, id, account, caller, ticket.g, socket)))
 }

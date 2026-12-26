@@ -297,8 +297,14 @@ pub async fn snapshot(state: &AppState, doc_id: &str, viewer: &str) -> ApiResult
     thread_views(state, threads, Some(viewer)).await
 }
 
-async fn publish_change(state: &AppState, doc_id: &str, thread_id: &str, comment_id: Option<&str>, actor: &str, action: &str, version: i64) {
-    state.rooms.notify(doc_id, json!({"type":"threads", "action":action, "thread_id":thread_id, "comment_id":comment_id, "author_uuid":actor, "activity_version":version})).await;
+/// Commits a visible change together with the event that tells whoever follows the doc, then wakes them on every copy.
+/// The event comes last in the transaction: it locks the doc's row, which every other change to the doc needs.
+async fn publish_change(state: &AppState, mut tx: sqlx::Transaction<'_, sqlx::Postgres>, doc_id: &str, thread_id: &str, comment_id: Option<&str>, actor: &str, action: &str, version: i64) -> ApiResult<()> {
+    let event = json!({"type":"comments", "action":action, "thread_id":thread_id, "comment_id":comment_id, "author_uuid":actor, "activity_version":version});
+    crate::events::journal::record(&mut tx, doc_id, &event).await?;
+    tx.commit().await?;
+    state.rooms.announce(state, doc_id, "threads").await;
+    Ok(())
 }
 
 /// Open threads as Markdown notes placed after the blocks they're on (for reading with comments).
@@ -548,8 +554,7 @@ async fn create_thread(state: &AppState, caller: &Caller, doc: &access::DocRow, 
         .bind(&thread_id).bind(&caller.uuid).execute(&mut *tx).await?;
     sqlx::query("insert into thread_reads (thread_id, account_uuid, read_version) values ($1, $2, 1)")
         .bind(&thread_id).bind(&caller.uuid).execute(&mut *tx).await?;
-    tx.commit().await?;
-    publish_change(&state, id, &thread_id, Some(&comment_id), &caller.uuid, "created", 1).await;
+    publish_change(&state, tx, id, &thread_id, Some(&comment_id), &caller.uuid, "created", 1).await?;
     let author = accounts::one(&state, &caller.uuid).await?;
     notify::comment(&state, doc, &thread_id, &comment_id, &author, &text, &quote, false, false).await?;
     Ok((StatusCode::CREATED, Json(one_thread(&state, &thread_id, Some(&caller.uuid)).await?)))
@@ -598,8 +603,7 @@ pub async fn reply(State(state): State<AppState>, Auth(caller): Auth, Path(threa
         .execute(&mut *tx)
         .await?;
     let version = record_activity(&mut tx, &thread_id, &caller.uuid).await?;
-    tx.commit().await?;
-    publish_change(&state, &thread.doc_id, &thread_id, Some(&comment_id), &caller.uuid, "replied", version).await;
+    publish_change(&state, tx, &thread.doc_id, &thread_id, Some(&comment_id), &caller.uuid, "replied", version).await?;
     let author = accounts::one(&state, &caller.uuid).await?;
     notify::comment(&state, &doc, &thread_id, &comment_id, &author, &text, &thread.quote, true, false).await?;
     Ok((StatusCode::CREATED, Json(comment_view(&state, &comment_id).await?)))
@@ -652,8 +656,7 @@ pub async fn edit(State(state): State<AppState>, Auth(caller): Auth, Path(commen
     sqlx::query("insert into activity (doc_id, actor_uuid, kind, data) values ($1, $2, 'comment.edited', $3)")
         .bind(&thread.doc_id).bind(&caller.uuid).bind(json!({ "thread": thread.id, "comment": comment_id, "before": previous, "after": text })).execute(&mut *tx).await?;
     let version = record_activity(&mut tx, &thread.id, &caller.uuid).await?;
-    tx.commit().await?;
-    publish_change(&state, &thread.doc_id, &thread.id, Some(&comment_id), &caller.uuid, "edited", version).await;
+    publish_change(&state, tx, &thread.doc_id, &thread.id, Some(&comment_id), &caller.uuid, "edited", version).await?;
     // Newly mentioned people hear about it (the others were told already).
     let author = accounts::one(&state, &caller.uuid).await?;
     notify::comment(&state, &doc, &thread.id, &comment_id, &author, &text, &thread.quote, false, true).await?;
@@ -675,9 +678,9 @@ pub async fn delete(State(state): State<AppState>, Auth(caller): Auth, Path(comm
             .bind(&thread.doc_id).bind(&caller.uuid).bind(json!({ "thread": thread.id, "comment": comment_id, "body": body, "author": comment.author_uuid })).execute(&mut *tx).await?;
         activity_version = Some(record_activity(&mut tx, &thread.id, &caller.uuid).await?);
     }
-    tx.commit().await?;
-    if let Some(version) = activity_version {
-        publish_change(&state, &thread.doc_id, &thread.id, Some(&comment_id), &caller.uuid, "deleted", version).await;
+    match activity_version {
+        Some(version) => publish_change(&state, tx, &thread.doc_id, &thread.id, Some(&comment_id), &caller.uuid, "deleted", version).await?,
+        None => tx.commit().await?,
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -726,8 +729,7 @@ pub async fn react(State(state): State<AppState>, Auth(caller): Auth, Path(comme
             .await?;
     }
     let version = record_activity(&mut tx, &thread.id, &caller.uuid).await?;
-    tx.commit().await?;
-    publish_change(&state, &thread.doc_id, &thread.id, Some(&comment_id), &caller.uuid, "reacted", version).await;
+    publish_change(&state, tx, &thread.doc_id, &thread.id, Some(&comment_id), &caller.uuid, "reacted", version).await?;
     Ok(Json(comment_view(&state, &comment_id).await?))
 }
 
@@ -742,9 +744,9 @@ pub async fn resolve(State(state): State<AppState>, Auth(caller): Auth, Path(thr
             .bind(&thread.doc_id).bind(&caller.uuid).bind(json!({ "thread": thread_id, "quote": thread.quote })).execute(&mut *tx).await?;
         activity_version = Some(record_activity(&mut tx, &thread_id, &caller.uuid).await?);
     }
-    tx.commit().await?;
-    if let Some(version) = activity_version {
-        publish_change(&state, &thread.doc_id, &thread.id, None, &caller.uuid, "resolved", version).await;
+    match activity_version {
+        Some(version) => publish_change(&state, tx, &thread.doc_id, &thread.id, None, &caller.uuid, "resolved", version).await?,
+        None => tx.commit().await?,
     }
     if changed {
         let resolver = accounts::one(&state, &caller.uuid).await?;
@@ -763,9 +765,9 @@ pub async fn reopen(State(state): State<AppState>, Auth(caller): Auth, Path(thre
             .bind(&thread.doc_id).bind(&caller.uuid).bind(json!({ "thread": thread_id })).execute(&mut *tx).await?;
         activity_version = Some(record_activity(&mut tx, &thread_id, &caller.uuid).await?);
     }
-    tx.commit().await?;
-    if let Some(version) = activity_version {
-        publish_change(&state, &thread.doc_id, &thread.id, None, &caller.uuid, "reopened", version).await;
+    match activity_version {
+        Some(version) => publish_change(&state, tx, &thread.doc_id, &thread.id, None, &caller.uuid, "reopened", version).await?,
+        None => tx.commit().await?,
     }
     Ok(Json(one_thread(&state, &thread_id, Some(&caller.uuid)).await?))
 }
@@ -799,7 +801,7 @@ pub async fn mark_read(
         // cursor or reading activity is sent to the other people in the room.
         state
             .rooms
-            .notify(&thread.doc_id, json!({ "type": "threads" }))
+            .notify(&state, &thread.doc_id, json!({ "type": "threads" }))
             .await;
     }
     Ok(Json(

@@ -400,7 +400,7 @@ pub async fn rename_doc(state: &AppState, caller: &Caller, id: &str, title: Stri
     }
     let data = json!({ "doc": id, "from": doc.title, "to": title });
     activity::record_change(state, About::Doc(id), &[(Some(id), doc.folder_id.as_deref())], &caller.uuid, "doc.renamed", data).await?;
-    state.rooms.notify(id, json!({ "type": "meta" })).await;
+    state.rooms.notify(state, id, json!({ "type": "meta" })).await;
     Ok(())
 }
 
@@ -464,7 +464,7 @@ pub async fn move_doc(state: &AppState, caller: &Caller, id: &str, target: Optio
     activity::record_change(state, About::Doc(id), &histories, &caller.uuid, "doc.moved", data).await?;
     // Moving changes who can open the doc.
     state.rooms.recheck(state, id).await;
-    state.rooms.notify(id, json!({ "type": "meta" })).await;
+    state.rooms.notify(state, id, json!({ "type": "meta" })).await;
     Ok(())
 }
 
@@ -1294,7 +1294,7 @@ async fn accept_transfer(state: &AppState, t: &TransferRow) -> ApiResult<()> {
     activity::record_change(state, about, &histories, &t.to_uuid, "transfer.accepted", data).await?;
     for doc in touched_docs {
         state.rooms.recheck(state, &doc).await;
-        state.rooms.notify(&doc, json!({ "type": "meta" })).await;
+        state.rooms.notify(state, &doc, json!({ "type": "meta" })).await;
     }
     Ok(())
 }
