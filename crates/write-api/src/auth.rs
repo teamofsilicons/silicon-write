@@ -105,3 +105,61 @@ where
         Ok(MaybeAuth(caller))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ed25519_dalek::{Signer as _, SigningKey};
+    use serde_json::{Value, json};
+    use silicon_accounts_client::AccountsClient;
+    use silicon_accounts_client::types::Jwks;
+
+    const ACCOUNTS: &str = "https://accounts.example.test";
+
+    fn token(key: &SigningKey, claims: &Value) -> String {
+        let part = |v: &Value| URL_SAFE_NO_PAD.encode(v.to_string());
+        let input = format!("{}.{}", part(&json!({"alg": "EdDSA", "kid": "k1", "typ": "JWT"})), part(claims));
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(key.sign(input.as_bytes()).to_bytes()))
+    }
+
+    /// Accounts signs ID tokens with the same key and for the same app. Only an access token, which names its
+    /// sign-in (`fid`) and membership (`mid`), may reach the API.
+    #[test]
+    fn only_access_tokens_for_write_are_accepted() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let jwks: Jwks = serde_json::from_value(json!({"keys": [{
+            "kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig", "kid": "k1",
+            "x": URL_SAFE_NO_PAD.encode(key.verifying_key().as_bytes()),
+        }]})).unwrap();
+        let accounts = AccountsClient::builder().base_url(ACCOUNTS).build().unwrap();
+        let app = accounts.as_app("write", "unused");
+        let check = |claims: &Value| app.verify_access_token_locally(&jwks, &token(&key, claims));
+
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let access = json!({
+            "iss": ACCOUNTS, "sub": "11111111-1111-4111-8111-111111111111", "aud": "write",
+            "iat": now, "nbf": now, "exp": now + 600, "jti": "j1", "fid": "f1", "mid": "write:m1",
+        });
+        assert!(check(&access).is_ok());
+
+        let with = |name: &str, value: Value| {
+            let mut claims = access.clone();
+            claims[name] = value;
+            claims
+        };
+        let without = |name: &str| {
+            let mut claims = access.clone();
+            claims.as_object_mut().unwrap().remove(name);
+            claims
+        };
+        for name in ["fid", "mid"] {
+            assert_eq!(check(&without(name)).unwrap_err().code(), "token_missing_claim", "{name}");
+        }
+        let id_token = json!({"iss": ACCOUNTS, "sub": access["sub"], "aud": "write", "iat": now, "exp": now + 600, "nonce": "n1"});
+        assert!(check(&id_token).is_err());
+        assert!(check(&with("aud", json!("remind"))).is_err());
+        assert!(check(&with("exp", json!(now - 600))).is_err());
+        let other = SigningKey::from_bytes(&[8; 32]);
+        assert!(app.verify_access_token_locally(&jwks, &token(&other, &access)).is_err());
+    }
+}

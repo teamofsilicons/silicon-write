@@ -96,6 +96,7 @@ run only the tests of the part it touches. It deploys nothing and needs no secre
 gh workflow run ci.yml                                                    # everything, on main
 gh workflow run ci.yml --ref my-branch -f jobs=web                        # one job: rust, web, python or e2e
 gh workflow run ci.yml -f jobs=e2e -f test_file=cross-site.test.mjs       # one file of e2e/api, without e2e.sh
+gh workflow run ci.yml -f jobs=rust -f rust_tests='token session'          # only Rust tests with these words in their name
 gh run list --workflow ci.yml                                             # the runs and their ids
 ```
 

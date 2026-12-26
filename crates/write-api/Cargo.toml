@@ -39,3 +39,6 @@ tempfile = "3"
 similar = "3"
 unicode-properties = "0.1.4"
 unicode-segmentation = "1.13.3"
+
+[dev-dependencies]
+ed25519-dalek = "3"
