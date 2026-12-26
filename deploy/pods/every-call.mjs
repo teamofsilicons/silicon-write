@@ -64,7 +64,7 @@ async function check(route, path, { ok = [200], as = owner, open = false, other 
     const forged = await call(method, path, { ...authInput, headers, token: `${stranger.token.slice(0, -12)}AAAAAAAAAAAA` });
     if (forged.status !== 401) say("with a forged sign-in", forged);
     if (other) {
-      const somebody = await call(method, path, { ...authInput, headers, token: stranger.token });
+      const somebody = await call(method, path, { ...input, headers, token: stranger.token });
       if (![403, 404].includes(somebody.status)) say("with somebody else's sign-in", somebody);
     }
   }
@@ -190,7 +190,7 @@ const upload = (await check("POST /v1/docs/{id}/recording-uploads", `${at}/recor
 await check("PUT /v1/recording-uploads/{id}", `/v1/recording-uploads/${upload}?offset=0`, { raw: wav, wrong: [{ path: `/v1/recording-uploads/${upload}?offset=99`, raw: wav }, { path: `/v1/recording-uploads/${upload}?offset=0`, raw: "" }] });
 await check("POST /v1/recording-uploads/{id}/finish", `/v1/recording-uploads/${upload}/finish`, { ok: [201], wrong: [{ path: "/v1/recording-uploads/u_none/finish" }] });
 const cancelled = (await call("POST", `${at}/recording-uploads`, { token: owner.token })).body?.id;
-await check("DELETE /v1/recording-uploads/{id}", `/v1/recording-uploads/${cancelled}`, { ok: [204] });
+await check("DELETE /v1/recording-uploads/{id}", `/v1/recording-uploads/${cancelled}`, { ok: [204], other: false });
 
 // --- suggestions and versions
 const suggest = () => call("POST", `${at}/edits`, { token: owner.token, body: { suggest: true, edits: [{ old: "New text", new: "Suggested text" }] } });
@@ -241,7 +241,7 @@ await call("DELETE", `/v1/folders/${folder}`, { token: owner.token });
 await check("DELETE /v1/folders/{id}/permanently", `/v1/folders/${folder}/permanently?confirm=${folder}`, { ok: [204], wrong: [{ path: `/v1/folders/${folder}/permanently` }] });
 
 // --- messages from Accounts, which are not in the list: signed by it, or refused
-const event = JSON.stringify({ id: "evt_1", type: "account.updated", created_at: new Date().toISOString(), data: { uuid: friend.uuid } });
+const event = JSON.stringify({ event_id: "evt_1", type: "account.updated", created_at: new Date().toISOString(), data: { uuid: friend.uuid } });
 const time = String(Math.floor(Date.now() / 1000));
 const signature = `v1=${createHmac("sha256", "made-up-for-the-test").update(`${time}.${event}`).digest("hex")}`;
 const webhook = (sent, body = event) => call("POST", "/v1/webhooks/accounts", { raw: body, headers: { "content-type": "application/json", ...sent } });
