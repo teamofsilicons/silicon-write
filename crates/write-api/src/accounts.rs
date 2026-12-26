@@ -41,9 +41,27 @@ struct Row {
     emails_checked_at: Option<OffsetDateTime>,
 }
 
-impl From<&Row> for Account {
-    fn from(r: &Row) -> Account {
-        Account { uuid: r.uuid.clone(), id: r.public_id.clone(), kind: r.kind.clone(), display_name: r.display_name.clone(), pfp_url: r.pfp_url.clone() }
+impl Row {
+    fn account(&self, state: &AppState) -> Account {
+        Account {
+            uuid: self.uuid.clone(),
+            id: self.public_id.clone(),
+            kind: self.kind.clone(),
+            display_name: self.display_name.clone(),
+            pfp_url: photo_address(&self.pfp_url, &state.config.accounts_url),
+        }
+    }
+}
+
+/// Where uploaded profile photos were served until December 2026.
+const OLD_PHOTOS: &str = "https://accounts.teamofsilicons.com/v1/photos/";
+
+/// A saved photo link as it works today. Uploaded photos moved with Silicon Accounts' service to its own
+/// address, and saved links stay as they were saved. Every other link is given out unchanged.
+fn photo_address(saved: &str, accounts: &str) -> String {
+    match saved.strip_prefix(OLD_PHOTOS) {
+        Some(photo) => format!("{}/v1/photos/{photo}", accounts.trim_end_matches('/')),
+        None => saved.to_owned(),
     }
 }
 
@@ -134,7 +152,7 @@ pub async fn refresh(state: &AppState, uuid: &str) -> ApiResult<Account> {
     .execute(&state.db)
     .await?;
     let row: (String, String) = sqlx::query_as("select display_name, pfp_url from accounts where uuid = $1").bind(uuid).fetch_one(&state.db).await?;
-    Ok(Account { uuid: uuid.to_owned(), id: summary.id, kind: kind.into(), display_name: row.0, pfp_url: row.1 })
+    Ok(Account { uuid: uuid.to_owned(), id: summary.id, kind: kind.into(), display_name: row.0, pfp_url: photo_address(&row.1, &state.config.accounts_url) })
 }
 
 /// Whether this is written like a c:id or an si:id.
@@ -161,7 +179,7 @@ pub async fn by_public_id(state: &AppState, id: &str) -> ApiResult<Account> {
     .fetch_optional(&state.db)
     .await?;
     if let Some(row) = cached {
-        return Ok(Account::from(&row));
+        return Ok(row.account(state));
     }
     let summary = state.app().lookup_by_id(&id).await.map_err(|e| match e.status() {
         Some(404) => ApiError::not_found(&format!("The account {id}")).hint("Check the c: or si: id."),
@@ -203,7 +221,7 @@ pub async fn many(state: &AppState, uuids: &[String]) -> ApiResult<HashMap<Strin
     .bind(&unique)
     .fetch_all(&state.db)
     .await?;
-    let mut map: HashMap<String, Account> = rows.iter().map(|r| (r.uuid.clone(), Account::from(r))).collect();
+    let mut map: HashMap<String, Account> = rows.iter().map(|r| (r.uuid.clone(), r.account(state))).collect();
     for uuid in unique {
         let missing = map.get(&uuid).is_none_or(|a| a.id.is_empty());
         if missing {
@@ -315,4 +333,25 @@ async fn claim_once(state: &AppState, caller: &Caller) -> ApiResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_photo_links_get_the_address_of_today() {
+        let now = |saved: &str| photo_address(saved, "https://backend.accounts.example.test/");
+        assert_eq!(now("https://accounts.teamofsilicons.com/v1/photos/p_1?v=2"), "https://backend.accounts.example.test/v1/photos/p_1?v=2");
+        for same in [
+            "",
+            "https://accounts.teamofsilicons.com/v1/users/p_1",
+            "https://accounts.teamofsilicons.com.example.com/v1/photos/p_1",
+            "http://accounts.teamofsilicons.com/v1/photos/p_1",
+            "https://lh3.example.com/https://accounts.teamofsilicons.com/v1/photos/p_1",
+            "https://backend.accounts.teamofsilicons.com/v1/photos/p_1",
+        ] {
+            assert_eq!(now(same), same);
+        }
+    }
 }
