@@ -2,7 +2,7 @@
 // website's server are replaced: they go straight to Write with the person's token.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire, register, registerHooks } from "node:module";
+import * as nodeModule from "node:module";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { request } from "./live-stack.mjs";
@@ -20,7 +20,7 @@ export async function prepare(folder) {
   writeFileSync(join(at, "package.json"), '{"private":true}');
   execFileSync("npm", ["install", "--silent", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", ...packages], { cwd: at, stdio: "inherit" });
   const from = pathToFileURL(join(at, "from.mjs")).href;
-  const ts = createRequire(from)("typescript");
+  const ts = nodeModule.createRequire(from)("typescript");
   const hooks = {
     resolve(name, context, next) {
       const who = new URL(context.parentURL ?? "file:///").search;
@@ -42,8 +42,8 @@ export async function prepare(folder) {
       return { format: "module", source: ts.transpileModule(source, { compilerOptions: options }).outputText, shortCircuit: true };
     },
   };
-  if (typeof registerHooks === "function") {
-    registerHooks(hooks);
+  if (typeof nodeModule.registerHooks === "function") {
+    nodeModule.registerHooks(hooks);
   } else {
     // Node 22.11 has register, while registerHooks arrived later in the 22 line.
     const loader = join(at, "loader.mjs");
@@ -69,7 +69,7 @@ export async function load(url, context, next) {
   return { format: "module", source: ts.transpileModule(source, { compilerOptions: options }).outputText, shortCircuit: true };
 }
 `);
-    register(pathToFileURL(loader).href, from);
+    nodeModule.register(pathToFileURL(loader).href, from);
   }
   process.setMaxListeners(0); // each connection of y-websocket wants to know when the program ends
   return import("yjs");
