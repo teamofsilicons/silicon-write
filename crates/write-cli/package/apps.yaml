@@ -1,6 +1,6 @@
 schema_version: 1
 app_id: write
-version: 0.2.1
+version: 0.3.0
 command: write
 targets:
   linux-x86_64:

@@ -1,0 +1,69 @@
+# Builds the `write` command for every system and tries it there without a sign-in. Nothing is published: the programs
+# are kept with the run for 30 days. Starts with a push to a branch named build/cli-*. How a release goes on from here:
+# deploy/CLI-RELEASE.md.
+name: Command line
+
+on:
+  push:
+    branches: ["build/cli-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_VERSION: 1.98.0
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64, os: ubuntu-24.04, rust: x86_64-unknown-linux-musl }
+          - { target: linux-i686, os: ubuntu-24.04, rust: i686-unknown-linux-musl }
+          - { target: linux-aarch64, os: ubuntu-24.04-arm, rust: aarch64-unknown-linux-musl }
+          - { target: linux-armv7hf, os: ubuntu-24.04, rust: armv7-unknown-linux-musleabihf, run: qemu-arm-static }
+          - { target: macos-aarch64, os: macos-15, rust: aarch64-apple-darwin }
+          - { target: windows-x86_64, os: windows-2022, rust: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          rustup target add ${{ matrix.rust }}
+      - name: Install the compiler for Linux programs that need no system library
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig" && "$RUNNER_TEMP/zig/bin/pip" install -q cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+      - name: Install a stand-in for the ARMv7 processor
+        if: matrix.run
+        run: sudo apt-get update -q && sudo apt-get install -qy qemu-user-static
+      - name: Build it and try it
+        run: deploy/cli-package.sh ${{ matrix.target }} ${{ matrix.rust }} programs ${{ matrix.run }}
+      - name: Try it on other Linux systems
+        if: matrix.target == 'linux-x86_64' || matrix.target == 'linux-aarch64'
+        run: |
+          for system in debian:11-slim alpine:3.23 amazonlinux:2023; do
+            docker run --rm -v "$PWD/programs/${{ matrix.target }}/bin:/p:ro" "$system" /p/write --version
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: write-${{ matrix.target }}
+          path: programs/${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 30
