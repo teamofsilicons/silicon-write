@@ -1,5 +1,5 @@
-// The surroundings of live-restart.mjs: Postgres 18, the stand-ins for the other services, and a copy of Write that can
-// be stopped, killed and replaced behind the same address. Everything is called silicon-write-live-… and is removed at the
+// The surroundings of the live tests: Postgres 18, the stand-ins for the other services, and copies of Write that can be
+// stopped, killed and replaced behind the same address. Everything is called silicon-write-live-… and is removed at the
 // end, also after a failure.
 //
 // A copy is a container of an image, or, with WRITE_API_BINARY, a process of a program that was just built.
@@ -70,6 +70,9 @@ export function request(base, method, path, { token, body, headers = {}, timeout
   });
 }
 
+/** Containers of one run can start this many copies: each has its own port in the network they share. */
+const PORTS = Array.from({ length: 12 }, (_, at) => 8081 + at);
+
 /** The one address people know. It passes each connection to the copy that runs; while there is none, it hangs up. */
 class Address {
   copy = null;
@@ -95,6 +98,65 @@ class Address {
 
   stop() {
     this.server.close();
+    for (const socket of this.sockets) socket.destroy();
+  }
+}
+
+/**
+ * Stands in front of several copies, with one address for each side: "one" and "two" lead to the copy of that side while it
+ * looks healthy, and to another one otherwise. Like a real load balancer it asks only now and then, needs a few bad
+ * answers in a row to believe that a copy is gone, and sends people there until then.
+ */
+export class Balancer {
+  copies = [];
+  sockets = new Set();
+  servers = [];
+  ports = {};
+
+  async start() {
+    for (const side of ["one", "two"]) {
+      const server = net.createServer(socket => this.pass(socket, side));
+      await new Promise(done => server.listen(0, "127.0.0.1", done));
+      this.servers.push(server);
+      this.ports[side] = server.address().port;
+    }
+    this.timer = setInterval(() => this.ask(), 1000);
+  }
+
+  add(copy, side) {
+    this.copies.push(Object.assign(copy, { side, wrong: 0 }));
+    return copy;
+  }
+
+  ask() {
+    for (const copy of this.copies) {
+      request(copy.url, "GET", "/readyz", { timeout: 900 })
+        .then(({ status }) => { copy.wrong = status === 200 ? 0 : copy.wrong + 1; }, () => { copy.wrong++; });
+    }
+  }
+
+  pass(socket, side) {
+    const healthy = this.copies.filter(copy => copy.wrong < 3);
+    // When all of them look bad, any is as good as another.
+    const copy = healthy.find(copy => copy.side === side) ?? healthy[0] ?? this.copies.findLast(copy => !copy.gone);
+    socket.on("error", () => {});
+    if (!copy) return socket.destroy();
+    const there = net.connect(Number(new URL(copy.url).port), "127.0.0.1");
+    for (const [from, to] of [[socket, there], [there, socket]]) {
+      this.sockets.add(from);
+      from.on("error", () => to.destroy());
+      from.on("close", () => { this.sockets.delete(from); to.destroy(); });
+      from.pipe(to);
+    }
+  }
+
+  url(side) {
+    return `http://127.0.0.1:${this.ports[side]}`;
+  }
+
+  stop() {
+    clearInterval(this.timer);
+    for (const server of this.servers) server.close();
     for (const socket of this.sockets) socket.destroy();
   }
 }
@@ -135,8 +197,10 @@ export class Stack {
     } else {
       const container = `${name}-stand-ins`;
       this.tidy.push(() => docker("rm", "-f", container));
-      this.services = `http://${container}:8080`;
-      await docker("create", "--name", container, "--network", name, "-p", "127.0.0.1::8080", "-e", `ISSUER=${this.services}`, "node:22-alpine", "node", "/stand-ins.mjs");
+      // The copies share this container's network: Ting's client wants HTTPS, or an address on its own computer.
+      this.network = container;
+      this.services = "http://127.0.0.1:8080";
+      await docker("create", "--name", container, "--network", name, ...[8080, ...PORTS].flatMap(port => ["-p", `127.0.0.1::${port}`]), "-e", `ISSUER=${this.services}`, "node:22-alpine", "node", "/stand-ins.mjs");
       await docker("cp", join(here, "stand-ins.mjs"), `${container}:/stand-ins.mjs`);
       await docker("start", container);
       this.asked = `http://${(await docker("port", container, "8080")).split("\n")[0]}`;
@@ -199,8 +263,8 @@ export class Stack {
     await until("between.mjs", async () => (await request(this.between, "GET", "/")).status === 200);
   }
 
-  settings() {
-    return Object.entries({ ...this.env("0.0.0.0:8080"), WRITE_DATA_DIR: "/tmp/data" }).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
+  settings(port) {
+    return Object.entries({ ...this.env(`0.0.0.0:${port}`), WRITE_DATA_DIR: "/tmp/data" }).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
   }
 
   /** Starts a new copy, with nothing kept from the one before, and puts it behind the address. */
@@ -220,9 +284,10 @@ export class Stack {
     } else {
       const container = `${name}-copy-${number}`;
       this.tidy.push(() => docker("rm", "-f", "-v", container));
-      await docker("run", "-d", "--name", container, "--network", name, "-p", "127.0.0.1::8080", "--read-only", "--tmpfs", "/tmp:size=16m", "--memory", "1g",
-        "--cap-drop", "ALL", "--security-opt", "no-new-privileges", ...this.settings(), image, "serve");
-      copy.url = `http://${(await docker("port", container, "8080")).split("\n")[0]}`;
+      const port = PORTS[number - 1];
+      await docker("run", "-d", "--name", container, "--network", `container:${this.network}`, "--read-only", "--tmpfs", "/tmp:size=16m", "--memory", "1g",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges", ...this.settings(port), image, "serve");
+      copy.url = `http://${(await docker("port", this.network, String(port))).split("\n")[0]}`;
       copy.ended = docker("wait", container).then(code => { copy.gone = true; return Number(code); }, () => null);
       copy.signal = signal => docker("kill", "-s", signal, container);
       copy.log = async () => { const { stdout, stderr } = await run("docker", ["logs", container], { maxBuffer: 1 << 28 }); return stdout + stderr; };

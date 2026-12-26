@@ -19,6 +19,7 @@ silicon-accounts-client.workspace = true
 silicon-ting-client = "0.4.0"
 aws-config = { version = "1.12", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-s3 = { version = "1.152", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio"] }
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 axum = { workspace = true, features = ["multipart"] }
 sqlx.workspace = true

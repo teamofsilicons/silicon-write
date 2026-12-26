@@ -4300,6 +4300,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "aws-config",
+ "aws-lc-rs",
  "aws-sdk-s3",
  "axum",
  "base64 0.23.1",

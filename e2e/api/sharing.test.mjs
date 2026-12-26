@@ -4,7 +4,7 @@
 // Silicons, real sign-ins), the Ting stand-in and the service's development outbox. Every test makes its own
 // accounts, docs and folders, so the tests are independent and can run again and again.
 //
-//   node --test /Users/codanium/Documents/silicon/silicon-write/e2e/api/sharing.test.mjs
+//   node --test e2e/api/sharing.test.mjs
 //
 // What is covered:
 // - inviting Carbons and Silicons by c:id, si:id and email, and what is refused;
@@ -28,7 +28,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import { signUpCarbon, carbonTokens, createSilicon, siliconTokens, writeApi, env, unique } from "../lib/stack.mjs";
 
-const requireFromWeb = createRequire("/Users/codanium/Documents/silicon/silicon-write/web/package.json");
+const requireFromWeb = createRequire(new URL("../../web/package.json", import.meta.url));
 const Y = requireFromWeb("yjs");
 const { WebsocketProvider } = requireFromWeb("y-websocket");
 const decoding = requireFromWeb("lib0/decoding");

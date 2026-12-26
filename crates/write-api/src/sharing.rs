@@ -464,7 +464,7 @@ pub async fn set_public(State(state): State<AppState>, Auth(caller): Auth, Path(
         if require_email && access_level != "none" { state.rooms.require_email(&state, &id).await; }
         activity::record(&state, Some(&id), doc.folder_id.as_deref(), &caller.uuid, "doc.public", json!({ "from": doc.public_access, "to": access_level, "require_email_from": doc.require_email, "require_email_to": require_email })).await?;
         state.rooms.recheck(&state, &id).await;
-        state.rooms.notify(&id, json!({ "type": "meta" })).await;
+        state.rooms.notify(&state, &id, json!({ "type": "meta" })).await;
     }
     let (doc, role) = access::require_doc(&state, Some(&caller), &id, Role::Viewer).await?;
     Ok(Json(serde_json::to_value(views::doc_view(&state, &doc, role, Some(&caller)).await?).unwrap()))
@@ -484,7 +484,7 @@ async fn after_change(state: &AppState, target: Target, id: &str) -> ApiResult<(
     };
     for doc in docs {
         state.rooms.recheck(state, &doc).await;
-        state.rooms.notify(&doc, json!({ "type": "meta" })).await;
+        state.rooms.notify(state, &doc, json!({ "type": "meta" })).await;
     }
     Ok(())
 }
