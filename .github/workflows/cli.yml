@@ -1,6 +1,6 @@
-# Builds the `write` command for every system and tries it there without a sign-in. Nothing is published: the programs
-# are kept with the run for 30 days. Starts with a push to a branch named build/cli-*. How a release goes on from here:
-# deploy/CLI-RELEASE.md.
+# Builds the `write` command for Linux and Windows and tries it there without a sign-in. Nothing is published: the
+# programs are kept with the run for 30 days. Starts with a push to a branch named build/cli-*. The program for Macs is
+# built on a Mac, because GitHub often has none free. How a release goes on from here: deploy/CLI-RELEASE.md.
 name: Command line
 
 on:
@@ -31,7 +31,6 @@ jobs:
           - { target: linux-i686, os: ubuntu-24.04, rust: i686-unknown-linux-musl }
           - { target: linux-aarch64, os: ubuntu-24.04-arm, rust: aarch64-unknown-linux-musl }
           - { target: linux-armv7hf, os: ubuntu-24.04, rust: armv7-unknown-linux-musleabihf, run: qemu-arm-static }
-          - { target: macos-aarch64, os: macos-15, rust: aarch64-apple-darwin }
           - { target: windows-x86_64, os: windows-2022, rust: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

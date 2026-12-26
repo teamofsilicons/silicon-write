@@ -17,10 +17,11 @@ use them, and without them their installation gets no update.
 
 ## 2. Build
 
-Push the commit to a branch named `build/cli-VERSION`. [`cli.yml`](../.github/workflows/cli.yml) builds all six programs,
-tries each on its own system, and keeps them with the run for 30 days. It publishes nothing.
+Push the commit to a branch named `build/cli-VERSION`. [`cli.yml`](../.github/workflows/cli.yml) builds the four Linux
+programs and the Windows one, tries each on its own system, and keeps them with the run for 30 days. It publishes nothing.
 
-[`cli-package.sh`](cli-package.sh) does the same for one system, for example when GitHub has no free Mac:
+GitHub often has no free Mac, so build that program on a Mac with an Apple chip, from the same commit.
+[`cli-package.sh`](cli-package.sh) is what the workflow runs too:
 
 ```sh
 WRITE_COMMIT=$(git rev-parse HEAD) deploy/cli-package.sh macos-aarch64 aarch64-apple-darwin programs
