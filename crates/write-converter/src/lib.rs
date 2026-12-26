@@ -282,6 +282,8 @@ async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duratio
     match result {
         Ok(output) => Ok((output.status, output.stdout, output.stderr)),
         Err(confine::Error::TooLong) => Err(Failure::TooLong),
+        // How many processes a program starts is up to the program, so a limit it hits is set wrong here.
+        Err(confine::Error::TooMuch("processes")) => Err(Failure::Off(format!("{program} started more processes than it may"))),
         Err(confine::Error::TooMuch(what)) => Err(Failure::Unreadable(format!("converting it takes too much {what}"))),
         Err(confine::Error::NotInstalled) => Err(Failure::Off(format!("{program} isn't installed"))),
         Err(error @ confine::Error::NoBox(_)) => Err(Failure::Off(error.to_string())),
