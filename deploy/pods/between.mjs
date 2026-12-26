@@ -14,24 +14,28 @@ let arrived, there;
 
 net.createServer(app => {
   const db = net.connect(Number(port), host);
-  let kept = null;
+  // What waits, in its order: a connection never changes the order of messages.
+  let toDatabase = null;
+  let toWrite = null;
   for (const [from, other] of [[app, db], [db, app]]) {
     from.on("error", () => other.destroy());
     from.on("close", () => other.destroy());
   }
   app.on("data", part => {
+    if (toDatabase) return toDatabase.push(part);
     if (!at || !part.includes(`${at}\0`)) return db.write(part);
     if (at === "BEGIN") {
-      goOn = () => db.write(part);
+      toDatabase = [part];
+      goOn = () => { const parts = toDatabase; toDatabase = null; for (const one of parts) db.write(one); };
     } else {
-      kept = [];
-      goOn = () => { const parts = kept; kept = null; for (const one of parts) app.write(one); };
+      toWrite = [];
+      goOn = () => { const parts = toWrite; toWrite = null; for (const one of parts) app.write(one); };
       db.write(part);
     }
     at = null;
     arrived();
   });
-  db.on("data", part => (kept ? kept.push(part) : app.write(part)));
+  db.on("data", part => (toWrite ? toWrite.push(part) : app.write(part)));
 }).listen(Number(process.env.PORT));
 
 http.createServer(async (request, response) => {

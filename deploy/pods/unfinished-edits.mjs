@@ -16,7 +16,7 @@ if (!image && !binary) {
   process.exit(2);
 }
 /** All checks of a complete run. */
-const CHECKS = 12;
+const CHECKS = 15;
 let [good, bad] = [0, 0];
 const check = (what, ok, found = "") => {
   if (ok) good++;
@@ -112,6 +112,11 @@ try {
     leave();
     await sleep(700);
     await (leave.letGo?.() ?? between.ask("POST", "/on"));
+    // Or the next one to get that connection would save into a transaction that nobody ends.
+    await sleep(500);
+    const unended = () => stack.sql("select count(*) from pg_stat_activity where usename = 'write' and state like 'idle in transaction%'");
+    const none = await until("no open transaction", async () => (await unended()) === "0", 5_000, 100).then(() => true, () => false);
+    check(`${moment}: no connection keeps an open transaction`, none);
     // Somebody else goes on, right beside it.
     await until("the next edit", async () =>
       (await request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: other.token, body: { edits: [{ old: "one", new: "one second" }] } })).status === 200, 15_000, 200);

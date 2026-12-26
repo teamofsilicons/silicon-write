@@ -3,8 +3,9 @@
 FROM rust:1-trixie AS build
 WORKDIR /src
 COPY . .
-RUN --mount=type=cache,id=silicon-write-cargo,target=/usr/local/cargo/registry \
-    --mount=type=cache,id=silicon-write-git,target=/usr/local/cargo/git \
+# One build at a time uses these folders: Cargo's own lock is outside them, and both images are built at once.
+RUN --mount=type=cache,id=silicon-write-cargo,sharing=locked,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=silicon-write-git,sharing=locked,target=/usr/local/cargo/git \
     --mount=type=cache,id=silicon-write-target,target=/src/target \
     cargo build --release --locked -p write-api && install -D target/release/write-api /out/write-api
 

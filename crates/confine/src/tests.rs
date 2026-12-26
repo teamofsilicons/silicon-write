@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -119,9 +119,14 @@ fn outside() -> Outside {
     let path = folder.path().join("secret");
     std::fs::write(&path, "a secret of the server").unwrap();
     let file = std::fs::File::open(&path).unwrap();
-    // As if some library had opened it without care: it would stay open in a started program.
-    // SAFETY: a plain system call on our own descriptor.
-    unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFD, 0) };
+    // As if some library had opened it without care: it would stay open in a started program. Its number is so high
+    // that nothing the probe opens itself gets the same one: reading from its own empty socket would never end.
+    // SAFETY: plain system calls; the new descriptor belongs to nobody else.
+    let file = unsafe {
+        let copy = libc::fcntl(file.as_raw_fd(), libc::F_DUPFD, 500);
+        assert!(copy >= 500, "error {}", errno());
+        std::fs::File::from_raw_fd(copy)
+    };
     Outside { file, path, _folder: folder }
 }
 

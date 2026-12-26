@@ -20,7 +20,7 @@ This is being changed on the branch `next/live-copies`. Everything else works wi
 | `test.sh` | runs everything that must pass before the backend goes live |
 | `restart.sh` | one copy, stopped in the middle of work, gently and hard; messages; every API call; `migrate`; a start with production's settings |
 | `live-restart.mjs` | live writing through a restart: several people type while the backend is stopped and then killed |
-| `unfinished-edits.mjs` | an edit whose caller is gone before it is saved: everybody goes on with what is stored |
+| `unfinished-edits.mjs` | an edit whose caller is gone before it is saved: everybody goes on with what is stored, and no connection to Postgres keeps an open transaction |
 | `check-docs.mjs` | `write-api check-docs`, which checks that every doc loads completely from its stored changes |
 | `move-data-test.sh` | tests the command that copies the old server's files into the bucket |
 | `every-call.mjs` | makes every call of `docs/openapi.json`: the normal case, without a sign-in, with somebody else's, with wrong input |

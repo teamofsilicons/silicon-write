@@ -5,8 +5,8 @@ WORKDIR /src
 COPY . .
 
 FROM source AS build
-RUN --mount=type=cache,id=silicon-write-cargo,target=/usr/local/cargo/registry \
-    --mount=type=cache,id=silicon-write-git,target=/usr/local/cargo/git \
+RUN --mount=type=cache,id=silicon-write-cargo,sharing=locked,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=silicon-write-git,sharing=locked,target=/usr/local/cargo/git \
     --mount=type=cache,id=silicon-write-target,target=/src/target \
     cargo build --release --locked -p write-converter && install -D target/release/write-converter /out/converter
 
@@ -34,8 +34,8 @@ RUN echo 'converter:x:65532:65532::/nonexistent:/usr/sbin/nologin' >> /etc/passw
 
 # Only for tests (deploy/pods/box-tests.sh): the tests of the box around the converters, in the same system.
 FROM source AS box-tests-build
-RUN --mount=type=cache,id=silicon-write-cargo,target=/usr/local/cargo/registry \
-    --mount=type=cache,id=silicon-write-git,target=/usr/local/cargo/git \
+RUN --mount=type=cache,id=silicon-write-cargo,sharing=locked,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=silicon-write-git,sharing=locked,target=/usr/local/cargo/git \
     --mount=type=cache,id=silicon-write-target,target=/src/target \
     program="$(cargo test --locked -p confine --no-run --message-format=json | grep -o '"executable":"[^"]*confine-[^"]*"' | tail -1 | cut -d'"' -f4)" \
  && install -D "$program" /out/box-tests
