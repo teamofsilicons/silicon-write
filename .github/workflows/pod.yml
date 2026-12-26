@@ -19,6 +19,7 @@ on:
       - deploy/pods/**
       - e2e/api/fixtures/**
       - .github/workflows/pod.yml
+      - .github/scripts/install-converters.sh
       - '!**/*.md'
       # The backend serves these two.
       - docs/openapi.json
@@ -50,6 +51,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
+      # The tests of write-doc use Pandoc.
+      - run: .github/scripts/install-converters.sh
       - run: deploy/pods/why.sh 3 cargo test --locked --no-fail-fast --message-format short -p write-api -p write-converter -p write-doc -p write-endpoints -p confine
 
   pod:
