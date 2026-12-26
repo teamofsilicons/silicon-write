@@ -61,8 +61,8 @@ seconds, then the running ones and the message being sent are finished, 25 secon
 
 ## Run it
 
-Docker and openssl are needed. Node is only needed to start one of the live tests by itself. The scripts use no port of your computer and remove everything they started. Without
-an image they build it.
+Docker and openssl are needed. Node is only needed to start one of the live tests by itself. The scripts use no port of
+your computer and remove everything they started. Without an image they build it.
 
 ```sh
 docker build -t silicon-write:test . && deploy/pods/test.sh silicon-write:test   # everything; takes the converter from CONVERTER_IMAGE
@@ -90,7 +90,11 @@ The order matters, because rows name files:
 | 4 | Copy Postgres into the empty database. Not after `migrate`, or the tables exist already | from the old one into the new one |
 | 5 | `write-api migrate` | the **new** one |
 | 6 | `write-api move-data` again: it copies what came since step 2, and compares everything | the **new** one |
-| 7 | Start the pods | the **new** one |
+| 7 | `write-api check-docs`: every doc loads completely from its stored changes. It only reads, and prints only numbers | the **new** one |
+| 8 | Start the pods | the **new** one |
+
+When step 7 ends with 1, look at the docs it found (`--list` names their ids) **before people come back**: search may still know
+words that such a doc no longer shows, and the next change of the doc replaces them. `check-docs.mjs` tests the command.
 
 `move-data` only reads the old folder and the database, and never replaces a file in the bucket, so it can run as often
 as you like. It stops with an error at the first difference, when the database names no files at all, and when files

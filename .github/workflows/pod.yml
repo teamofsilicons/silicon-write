@@ -25,7 +25,7 @@ on:
       - docs/openapi.json
       - docs/api.md
   push:
-    branches: [main, next/pods, next/office-memory]   # the next/ ones only until they are merged
+    branches: [main]
     paths: *backend
 
 permissions:
