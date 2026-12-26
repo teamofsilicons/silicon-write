@@ -48,10 +48,17 @@ impl Draft {
 
     /// Merges an update in. What it really changed becomes the next row; an update with nothing new adds none.
     pub fn merge(&mut self, update: &[u8], origin: Origin) -> ApiResult<()> {
-        self.doc
-            .transact_mut()
-            .apply_update(Update::decode_v1(update).map_err(ApiError::internal)?)
-            .map_err(ApiError::internal)?;
+        self.merge_all(&[update], origin)
+    }
+
+    /// Merges updates in that came one after the other, as one row.
+    pub fn merge_all(&mut self, updates: &[impl AsRef<[u8]>], origin: Origin) -> ApiResult<()> {
+        {
+            let mut txn = self.doc.transact_mut();
+            for update in updates {
+                txn.apply_update(Update::decode_v1(update.as_ref()).map_err(ApiError::internal)?).map_err(ApiError::internal)?;
+            }
+        }
         for update in std::mem::take(&mut *self.captured.lock().unwrap()) {
             let seq = self.seq() + 1;
             self.rows.push(Row { seq, origin, update });
@@ -116,6 +123,33 @@ mod tests {
         }
         assert_eq!(text(&again), "one two ");
         assert_eq!(text(&again), text(&draft.doc));
+    }
+
+    /// Letters that waited together are one row, and it holds all of them.
+    #[test]
+    fn updates_that_waited_together_become_one_row() {
+        let author = ydoc::new_ydoc(5);
+        let shared = author.get_or_insert_text("t");
+        let sent = Arc::new(Mutex::new(vec![]));
+        let sink = sent.clone();
+        author.observe_update_v1("test", move |_: &yrs::TransactionMut, e: &yrs::UpdateEvent| sink.lock().unwrap().push(e.update.clone())).unwrap();
+        for letter in ["o", "n", "e", " ", "t", "w", "o"] {
+            shared.push(&mut author.transact_mut(), letter);
+        }
+        shared.remove_range(&mut author.transact_mut(), 0, 2);
+        let sent = sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 8);
+        let mut draft = Draft::new(&empty(), 7).unwrap();
+        draft.merge_all(&sent, Origin::Live).unwrap();
+        assert_eq!(draft.rows.len(), 1);
+        assert_eq!(draft.seq(), 8);
+        let again = ydoc::new_ydoc(1);
+        again.transact_mut().apply_update(Update::decode_v1(&draft.rows[0].update).unwrap()).unwrap();
+        assert_eq!(text(&again), "e two");
+        // Sent again after a lost connection, partly new.
+        let mut next = Draft::new(&draft.state(), draft.seq()).unwrap();
+        next.merge_all(&sent[3..], Origin::Live).unwrap();
+        assert!(next.rows.is_empty());
     }
 
     /// Browsers send again what they aren't sure about. Only what is new may be stored.

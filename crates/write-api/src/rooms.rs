@@ -25,14 +25,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message as WsMessage, WebSocket};
-use futures::{SinkExt, StreamExt};
+use futures::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Transaction};
 use tokio::sync::{Mutex, Notify, OnceCell, mpsc};
 use write_doc::ydoc;
 use yrs::encoding::read::Cursor;
-use yrs::sync::{Message, MessageReader, SyncMessage};
+use yrs::sync::{AwarenessUpdate, Message, MessageReader, SyncMessage};
 use yrs::updates::decoder::{Decode, DecoderV1};
 use yrs::updates::encoder::{Encode, Encoder, EncoderV1};
 use yrs::{ReadTxn, StateVector, Transact, Update};
@@ -53,6 +54,9 @@ const IDLE: Duration = Duration::from_secs(600);
 const SIGN_OF_LIFE: Duration = Duration::from_secs(20);
 /// A browser that hasn't even answered pings for this long is gone.
 const GONE: Duration = Duration::from_secs(65);
+/// At most this many messages of one connection are saved together, and no more once they have this many bytes.
+const TOGETHER: usize = 500;
+const TOGETHER_BYTES: usize = 1024 * 1024;
 /// Search follows this long after a change, so that it isn't done for every key pressed.
 const INDEX_AFTER: Duration = Duration::from_millis(1500);
 /// The code of an [`ApiError`] that means: nothing was stored, make the same change again.
@@ -1572,17 +1576,33 @@ pub async fn serve(
         heard = Instant::now();
         match message {
             WsMessage::Binary(bytes) => {
-                if let Err(e) = handle(&state, &room, conn_id, &bytes).await {
-                    if e.status.is_server_error() {
-                        // Nothing after this may be answered: an answer says that everything before it is saved.
-                        // The browser connects again and sends what isn't.
-                        tracing::warn!(doc = %doc_id, error = %e.message, "a live message couldn't be handled");
-                        break Some(try_again());
+                // What arrived while the last change was being saved is saved together. So a slow database or a large
+                // doc makes changes bigger, and doesn't let more and more of them wait.
+                let mut size = bytes.len();
+                let mut waiting = vec![bytes];
+                let mut ended = false;
+                while waiting.len() < TOGETHER && size < TOGETHER_BYTES {
+                    match stream.next().now_or_never() {
+                        None => break,
+                        Some(Some(Ok(WsMessage::Binary(more)))) => {
+                            size += more.len();
+                            waiting.push(more);
+                        }
+                        Some(Some(Ok(WsMessage::Close(_)) | Err(_)) | None) => {
+                            ended = true;
+                            break;
+                        }
+                        Some(Some(Ok(_))) => {}
                     }
-                    tracing::warn!(doc = %doc_id, error = %e.message, "live message refused");
-                    let _ = tx.send(WsMessage::Binary(
-                        event_message(&json!({ "type": "rejected", "reason": e.message })).into(),
-                    ));
+                }
+                if let Err(e) = handle(&state, &room, conn_id, &waiting, &tx).await {
+                    // Nothing after this may be answered: an answer says that everything before it is saved.
+                    // The browser connects again and sends what isn't.
+                    tracing::warn!(doc = %doc_id, error = %e.message, "a live message couldn't be handled");
+                    break Some(try_again());
+                }
+                if ended {
+                    break None;
                 }
             }
             WsMessage::Close(_) => break None,
@@ -1690,14 +1710,22 @@ impl RoomState {
     }
 }
 
-async fn handle(state: &AppState, room: &Arc<Room>, conn_id: u64, bytes: &[u8]) -> ApiResult<()> {
-    let mut decoder = DecoderV1::new(Cursor::new(bytes));
-    let messages: Vec<Message> = MessageReader::new(&mut decoder)
-        .filter_map(Result::ok)
+async fn handle(state: &AppState, room: &Arc<Room>, conn_id: u64, waiting: &[Bytes], tx: &mpsc::UnboundedSender<WsMessage>) -> ApiResult<()> {
+    let messages: Vec<Message> = waiting
+        .iter()
+        .flat_map(|bytes| {
+            let mut decoder = DecoderV1::new(Cursor::new(bytes.as_ref()));
+            MessageReader::new(&mut decoder).filter_map(Result::ok).collect::<Vec<_>>()
+        })
         .collect();
+    let (mut updates, mut announced) = (vec![], vec![]);
     for message in messages {
         match message {
+            Message::Sync(SyncMessage::SyncStep2(update)) | Message::Sync(SyncMessage::Update(update)) => updates.push(update),
+            Message::Awareness(update) => announced.push(update),
             Message::Sync(SyncMessage::SyncStep1(sv)) => {
+                // The answer says that everything before the question is saved.
+                take_in(state, room, conn_id, &mut updates, &mut announced, tx).await?;
                 let inner = room.inner.lock().await;
                 // The history (the text of everything deleted) is for editors, like versions: anyone else
                 // syncs from a copy without it.
@@ -1722,12 +1750,8 @@ async fn handle(state: &AppState, room: &Arc<Room>, conn_id: u64, bytes: &[u8]) 
                     ));
                 }
             }
-            Message::Sync(SyncMessage::SyncStep2(update))
-            | Message::Sync(SyncMessage::Update(update)) => {
-                apply_client_update(state, room, conn_id, &update).await?;
-            }
-            Message::Awareness(update) => room.inner.lock().await.announced(conn_id, update),
             Message::AwarenessQuery => {
+                take_in(state, room, conn_id, &mut updates, &mut announced, tx).await?;
                 let inner = room.inner.lock().await;
                 if let Some(conn) = inner.conns.get(&conn_id) {
                     let _ = conn.tx.send(WsMessage::Binary(inner.everyones_awareness().into()));
@@ -1736,19 +1760,57 @@ async fn handle(state: &AppState, room: &Arc<Room>, conn_id: u64, bytes: &[u8]) 
             _ => {}
         }
     }
-    Ok(())
+    take_in(state, room, conn_id, &mut updates, &mut announced, tx).await
 }
 
-async fn apply_client_update(
+/// Saves the changes that came until now as one, and then shows where their author is. A refused change is told to the
+/// browser; an error is only what may go well the next time.
+async fn take_in(
     state: &AppState,
     room: &Arc<Room>,
     conn_id: u64,
-    bytes: &[u8],
+    updates: &mut Vec<Vec<u8>>,
+    announced: &mut Vec<AwarenessUpdate>,
+    tx: &mpsc::UnboundedSender<WsMessage>,
 ) -> ApiResult<()> {
+    let updates = std::mem::take(updates);
+    let mut refused = vec![];
+    if !updates.is_empty() {
+        match apply_client_updates(state, room, conn_id, &updates).await {
+            Ok(()) => {}
+            Err(error) if error.status.is_server_error() => return Err(error),
+            Err(error) if updates.len() == 1 => refused.push(error),
+            // One of them can't be accepted. The others can.
+            Err(_) => {
+                for update in &updates {
+                    match apply_client_updates(state, room, conn_id, std::slice::from_ref(update)).await {
+                        Ok(()) => {}
+                        Err(error) if error.status.is_server_error() => return Err(error),
+                        Err(error) => refused.push(error),
+                    }
+                }
+            }
+        }
+    }
+    for error in refused {
+        tracing::warn!(doc = %room.doc_id, error = %error.message, "live message refused");
+        let _ = tx.send(WsMessage::Binary(event_message(&json!({ "type": "rejected", "reason": error.message })).into()));
+    }
+    let announced = std::mem::take(announced);
+    if !announced.is_empty() {
+        let mut inner = room.inner.lock().await;
+        for update in announced {
+            inner.announced(conn_id, update);
+        }
+    }
+    Ok(())
+}
+
+async fn apply_client_updates(state: &AppState, room: &Arc<Room>, conn_id: u64, updates: &[Vec<u8>]) -> ApiResult<()> {
     let mut tries = 0;
     loop {
         let mut inner = room.inner.lock().await;
-        let stored = inner.client_update(state, &room.doc_id, conn_id, bytes).await;
+        let stored = inner.client_updates(state, &room.doc_id, conn_id, updates).await;
         inner.flush(state).await;
         drop(inner);
         match stored {
@@ -1771,15 +1833,17 @@ fn news(doc: &yrs::Doc, update: &Update) -> (Vec<u64>, bool) {
 }
 
 impl RoomState {
-    async fn client_update(&mut self, state: &AppState, doc_id: &str, conn_id: u64, bytes: &[u8]) -> ApiResult<()> {
+    async fn client_updates(&mut self, state: &AppState, doc_id: &str, conn_id: u64, updates: &[Vec<u8>]) -> ApiResult<()> {
         self.usable()?;
         if !self.conns.contains_key(&conn_id) {
             return Ok(());
         }
-        let update =
-            Update::decode_v1(bytes).map_err(|_| ApiError::invalid("That change couldn't be read."))?;
+        let read = updates
+            .iter()
+            .map(|bytes| Update::decode_v1(bytes).map_err(|_| ApiError::invalid("That change couldn't be read.")))
+            .collect::<ApiResult<Vec<Update>>>()?;
         // What this room has is stored, so nothing new here means nothing to store.
-        if news(&self.ydoc, &update) == (vec![], false) {
+        if read.iter().all(|update| news(&self.ydoc, update) == (vec![], false)) {
             return Ok(());
         }
         let mut tx = self.begin(state, doc_id).await?;
@@ -1788,7 +1852,14 @@ impl RoomState {
             Some(c) => (c.role, c.account.clone()),
             None => return Ok(()),
         };
-        let (new_clients, deletes) = news(&self.ydoc, &update);
+        let (mut new_clients, mut deletes) = (vec![], false);
+        for update in &read {
+            let (clients, more) = news(&self.ydoc, update);
+            new_clients.extend(clients);
+            deletes |= more;
+        }
+        new_clients.sort_unstable();
+        new_clients.dedup();
         if new_clients.is_empty() && !deletes {
             return Ok(());
         }
@@ -1806,21 +1877,24 @@ impl RoomState {
         // dependencies are refused on a scratch document, never left pending in the live room.
         {
             let known = self.ydoc.transact().state_vector();
-            for (client, ranges) in update.insertions(true).iter() {
-                let mut next = known.get(client);
-                for range in ranges.iter() {
-                    if range.start > next {
-                        return Err(ApiError::conflict(
-                            "An earlier change is missing. Reconnect to sync your changes first.",
-                        ));
+            let mut reached = HashMap::new();
+            for update in &read {
+                for (client, ranges) in update.insertions(true).iter() {
+                    let next = reached.entry(*client).or_insert_with(|| known.get(client));
+                    for range in ranges.iter() {
+                        if range.start > *next {
+                            return Err(ApiError::conflict(
+                                "An earlier change is missing. Reconnect to sync your changes first.",
+                            ));
+                        }
+                        *next = (*next).max(range.end);
                     }
-                    next = next.max(range.end);
                 }
             }
         }
         let before = self.read();
         let mut draft = self.draft()?;
-        draft.merge(bytes, Origin::Live)?;
+        draft.merge_all(updates, Origin::Live)?;
         if draft.doc.transact().has_missing_updates() {
             return Err(ApiError::conflict(
                 "An earlier change is missing. Reconnect to sync your changes first.",
