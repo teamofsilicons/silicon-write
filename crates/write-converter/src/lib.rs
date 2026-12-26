@@ -272,10 +272,10 @@ async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duratio
             // Threads share their memory. Otherwise each reserves 64 MB, which counts as used.
             ("MALLOC_ARENA_MAX".into(), "2".into()),
         ],
-        // LibreOffice can start several short-lived helpers for an office conversion. Six processes at
-        // 448 MiB each fit alongside the converter's 512 MiB folder limit within its 3 GiB pod limit.
+        // LibreOffice can start several short-lived helpers for an office conversion. Seven processes at
+        // 448 MiB each fit alongside the converter's 512 MiB folder limit within its 4 GiB pod limit.
         // The tests in crates/confine use the same numbers.
-        limits: confine::Limits { time, processes: if office { 6 } else { 1 }, memory: if office { 448 << 20 } else { 2 << 30 }, ..Default::default() },
+        limits: confine::Limits { time, processes: if office { 7 } else { 1 }, memory: if office { 448 << 20 } else { 2 << 30 }, ..Default::default() },
     };
     let mut result = run.clone().run(None).await;
     // How LibreOffice asks to be started again. Its starter would do that.

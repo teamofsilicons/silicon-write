@@ -81,7 +81,7 @@ queue() { # how many tings and emails, and a word that makes their names new
        insert into email_outbox (to_email, subject, text_body) select 'somebody@example.test', '$2-' || n, 'Hello' from generate_series(1, $1) n"
 }
 program() { docker run --rm --name "$(name "once-$RANDOM")" --network "$net" "${as_pod[@]}" --tmpfs /tmp:size=16m "${settings[@]}" -e WRITE_DATABASE_URL="${address:-$(database_url write)}" "${extra[@]+"${extra[@]}"}" "$SERVER_IMAGE" "$@"; }
-converter() { start converter --network-alias write-converter "${as_pod[@]}" --tmpfs /tmp:size=1g --memory 3g "$CONVERTER_IMAGE"; }
+converter() { start converter --network-alias write-converter "${as_pod[@]}" --tmpfs /tmp:size=1g --memory 4g "$CONVERTER_IMAGE"; }
 
 # An image that was named must be there or be loaded; it is never built here, so that the test is about that one.
 SERVER_IMAGE="${1:-${SERVER_IMAGE:-}}"

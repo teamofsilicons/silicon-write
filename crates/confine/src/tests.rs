@@ -408,7 +408,7 @@ async fn office_files_and_pdfs() {
 /// With the limits the converter gives it (crates/write-converter), and saying what it really needs.
 #[tokio::test]
 async fn office_keeps_to_the_converters_limits() {
-    let limits = Limits { processes: 6, memory: 448 << 20, ..Limits::default() };
+    let limits = Limits { processes: 7, memory: 448 << 20, ..Limits::default() };
     let Some(run) = converter(OFFICE, &["--headless", "--norestore", "--convert-to", "docx", "--outdir", ".", "rich.odt"], limits) else { return };
     let folder = run.folder.clone();
     std::fs::write(folder.path().join("rich.odt"), ODT).unwrap();
