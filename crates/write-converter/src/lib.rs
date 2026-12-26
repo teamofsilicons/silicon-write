@@ -225,7 +225,7 @@ impl Converter {
 
     async fn run(&self, folder: &Folder, program: &str, args: &[&str], time: Duration) -> Result<Vec<u8>, Failure> {
         let begun = std::time::Instant::now();
-        let (status, stdout, stderr) = if self.boxed { in_the_box(folder, program, args, time).await? } else { openly(folder, program, args, time).await? };
+        let (status, stdout, stderr) = if self.boxed { in_the_box(folder, program, args, time, program == self.programs.soffice).await? } else { openly(folder, program, args, time).await? };
         if !status.success() {
             // Nothing here may quote the file.
             tracing::warn!(program, ended = %status, ms = begun.elapsed().as_millis() as u64, "a program didn't end well");
@@ -252,7 +252,7 @@ fn office_is_broken(code: i32) -> bool {
 const SETTINGS: [&str; 7] = ["/etc/fonts", "/etc/alternatives", "/etc/libreoffice", "/etc/passwd", "/etc/group", "/etc/nsswitch.conf", "/var/cache/fontconfig"];
 
 #[cfg(target_os = "linux")]
-async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duration) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), Failure> {
+async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duration, office: bool) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), Failure> {
     let home = folder.path().as_os_str().to_owned();
     let mut read = confine::system_files();
     read.extend(SETTINGS.map(Into::into));
@@ -269,10 +269,13 @@ async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duratio
             ("TMPDIR".into(), home.clone()),
             // It talks to itself through a socket here, because the box doesn't allow one in /tmp.
             ("OSL_SOCKET_PATH".into(), home),
+            // Threads share their memory. Otherwise each reserves 64 MB, which counts as used.
+            ("MALLOC_ARENA_MAX".into(), "2".into()),
         ],
-        // None of the converters starts another program. So one file can never use more memory than one
-        // process may, which the pod's limit allows for (deploy/pod.yaml).
-        limits: confine::Limits { time, processes: 1, ..Default::default() },
+        // LibreOffice asks for printers, each time through a shell. The others start nothing. So one file
+        // can never use more than 2 GB of memory, which the pod's limit allows for (deploy/pod.yaml).
+        // The tests in crates/confine use the same numbers.
+        limits: confine::Limits { time, processes: if office { 2 } else { 1 }, memory: if office { 1 << 30 } else { 2 << 30 }, ..Default::default() },
     };
     let mut result = run.clone().run(None).await;
     // How LibreOffice asks to be started again. Its starter would do that.
@@ -292,7 +295,7 @@ async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duratio
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn in_the_box(_: &Folder, _: &str, _: &[&str], _: Duration) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), Failure> {
+async fn in_the_box(_: &Folder, _: &str, _: &[&str], _: Duration, _: bool) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), Failure> {
     Err(Failure::Off("the box around the converters is for Linux only".into()))
 }
 

@@ -364,7 +364,7 @@ fn converter(program: &str, args: &[&str], limits: Limits) -> Option<Confined> {
     run.read.extend(["/etc/fonts", "/etc/libreoffice", "/etc/passwd", "/etc/group", "/etc/nsswitch.conf", "/var/cache/fontconfig"].map(Into::into));
     let home = run.folder.path().as_os_str().to_owned();
     // LibreOffice puts the socket it talks to itself through here, because the filter says /tmp isn't writable.
-    run.env.extend([("HOME".into(), home.clone()), ("TMPDIR".into(), home.clone()), ("OSL_SOCKET_PATH".into(), home), ("LANG".into(), "C.UTF-8".into())]);
+    run.env.extend([("HOME".into(), home.clone()), ("TMPDIR".into(), home.clone()), ("OSL_SOCKET_PATH".into(), home), ("LANG".into(), "C.UTF-8".into()), ("MALLOC_ARENA_MAX".into(), "2".into())]);
     Some(run)
 }
 
@@ -402,6 +402,48 @@ async fn office_files_and_pdfs() {
     let Some(run) = converter("pdfinfo", &["letter.pdf"], Limits::default()) else { return };
     std::fs::write(run.folder.path().join("letter.pdf"), &pdf).unwrap();
     assert!(String::from_utf8_lossy(&run.run(None).await.unwrap().stdout).contains("Pages:"));
+}
+
+/// With the limits the converter gives it (crates/write-converter), and saying what it really needs.
+#[tokio::test]
+async fn office_keeps_to_the_converters_limits() {
+    let limits = Limits { processes: 2, memory: 1 << 30, ..Limits::default() };
+    let Some(run) = converter(OFFICE, &["--headless", "--norestore", "--convert-to", "docx", "--outdir", ".", "letter.rtf"], limits) else { return };
+    let folder = run.folder.clone();
+    std::fs::write(folder.path().join("letter.rtf"), RTF).unwrap();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let look = std::thread::spawn({
+        let (done, folder) = (done.clone(), folder.clone());
+        move || {
+            let (mut most, mut seen) = (0, BTreeMap::<String, u64>::new());
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                let mut now = 0;
+                for process in std::fs::read_dir("/proc").unwrap().flatten().map(|e| e.path()) {
+                    // Its processes are those that work in its folder.
+                    if !std::fs::read_link(process.join("cwd")).is_ok_and(|at| at == folder.path()) {
+                        continue;
+                    }
+                    now += 1;
+                    let line = String::from_utf8_lossy(&std::fs::read(process.join("cmdline")).unwrap_or_default()).replace('\0', " ");
+                    let status = std::fs::read_to_string(process.join("status")).unwrap_or_default();
+                    let space = status.lines().find_map(|l| l.strip_prefix("VmPeak:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok()).unwrap_or(0) / 1024;
+                    let most = seen.entry(line.chars().take(100).collect()).or_default();
+                    *most = space.max(*most);
+                }
+                most = now.max(most);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            (most, seen)
+        }
+    });
+    let mut result = run.clone().run(None).await;
+    if matches!(&result, Ok(output) if output.status.code() == Some(81)) {
+        result = run.run(None).await;
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    let (most, seen) = look.join().unwrap();
+    println!("LibreOffice: at most {most} processes at once; the most address space of each, in MB: {seen:?}");
+    assert!(folder.path().join("letter.docx").exists(), "{result:?}, {most} processes: {seen:?}");
 }
 
 #[tokio::test]
