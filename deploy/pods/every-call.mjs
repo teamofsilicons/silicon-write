@@ -57,12 +57,14 @@ async function check(route, path, { ok = [200], as = owner, open = false, other 
   made.add(route);
   const say = (what, answer) => problems.push(`${route} ${what}: ${answer.status} ${answer.text.slice(0, 200)}`);
   if (!open) {
-    const nobody = await call(method, path, { ...input, headers });
+    // A rejected upload may close before reading its body; these checks only need the auth headers.
+    const authInput = { ...input, file: undefined };
+    const nobody = await call(method, path, { ...authInput, headers });
     if (![401, 403, 404].includes(nobody.status)) say("without a sign-in", nobody);
-    const forged = await call(method, path, { ...input, headers, token: `${stranger.token.slice(0, -12)}AAAAAAAAAAAA` });
+    const forged = await call(method, path, { ...authInput, headers, token: `${stranger.token.slice(0, -12)}AAAAAAAAAAAA` });
     if (forged.status !== 401) say("with a forged sign-in", forged);
     if (other) {
-      const somebody = await call(method, path, { ...input, headers, token: stranger.token });
+      const somebody = await call(method, path, { ...authInput, headers, token: stranger.token });
       if (![403, 404].includes(somebody.status)) say("with somebody else's sign-in", somebody);
     }
   }
