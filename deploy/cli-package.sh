@@ -9,8 +9,8 @@ cd "$(dirname "$0")/.."
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/write-cli/Cargo.toml)"
 exe=""; case "$target" in windows-*) exe=.exe;; esac
 
-# No folder name of the computer that builds it may end up in the program.
-flags="--remap-path-prefix=$PWD=/write --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$HOME=/home"
+# No folder name of the computer that builds it may end up in the program. When two of these fit, Rust takes the last one.
+flags="--remap-path-prefix=$HOME=/home --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$PWD=/write"
 if [ -n "$exe" ]; then
   # Windows writes its folders another way, and the program must bring Microsoft's C library along. The linker writes down
   # where the file for debuggers lies (PDBALTPATH), and Microsoft's C compiler names the source files of the encryption
@@ -18,7 +18,7 @@ if [ -n "$exe" ]; then
   # for folders and translate them.
   mkdir -p "${CARGO_HOME:-$HOME/.cargo}"; short="$(cygpath -d "${CARGO_HOME:-$HOME/.cargo}")"
   here="$(cygpath -w "$PWD")" cargo="$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")" home="$(cygpath -w "$HOME")"
-  flags="--remap-path-prefix=$here=/write --remap-path-prefix=$cargo=/cargo --remap-path-prefix=$home=/home -C target-feature=+crt-static"
+  flags="--remap-path-prefix=$home=/home --remap-path-prefix=$cargo=/cargo --remap-path-prefix=$here=/write -C target-feature=+crt-static"
   flags="$flags -C link-arg=/PDBALTPATH:write.pdb"
   export CFLAGS="-d1trimfile:$short\\" MSYS2_ENV_CONV_EXCL="RUSTFLAGS;CFLAGS"
 fi

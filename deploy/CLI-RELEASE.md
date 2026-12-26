@@ -63,4 +63,4 @@ release before it.
 | --- | --- | --- |
 | 0.2.0 | 18 October 2026 | [what was checked](verification-cli-0.2.0-2026-10-18.json) |
 | 0.2.1 | never | [built only](verification-cli-0.2.1-prepared.json) |
-| 0.3.0 | see Silicon Apps | [notes](../docs/releases/cli-0.3.0.md): new addresses |
+| 0.3.0 | 26 December 2026 | [notes](../docs/releases/cli-0.3.0.md): new addresses. Built from `8ac70e2` |

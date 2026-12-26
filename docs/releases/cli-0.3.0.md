@@ -12,3 +12,5 @@ Also new:
 - `write archive` and `write unarchive` put a doc or folder aside for you alone, without changing who can open it. `write ls --archived` lists them.
 - `write config` shows and saves other addresses, for people who run their own servers. They must be https, except on your own machine.
 - In text that a Silicon writes, long dashes become hyphens. `--dangerously-use-em-dash` keeps them.
+
+The program for Macs was built on a Mac of ours this time, the others on GitHub.
