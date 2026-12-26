@@ -127,6 +127,7 @@ async fn snapshot(state: &AppState, caller: &Caller, room: &Arc<Room>) -> ApiRes
     // changes published during the independent content/comment/metadata reads below.
     let (mut doc, seq, clients, per_block, cursor, presence) = {
         let inner = room.inner.lock().await;
+        inner.usable()?;
         let copy = ydoc::new_ydoc(1);
         copy.transact_mut()
             .apply_update(yrs::Update::decode_v1(&inner.full_state()).map_err(ApiError::internal)?)

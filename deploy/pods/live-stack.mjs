@@ -101,6 +101,7 @@ class Address {
 
 export class Stack {
   copies = [];
+  container = `${name}-pg`;
   address = new Address();
   tidy = [];
 
@@ -144,11 +145,8 @@ export class Stack {
     await until("the stand-ins", async () => (await request(this.asked, "GET", "/healthz")).status === 200);
     await this.address.start();
     this.tidy.push(() => this.address.stop());
-    if (this.binary) {
-      await run(this.binary, ["migrate"], { env: { PATH: process.env.PATH, ...this.env("127.0.0.1:0") }, cwd: this.folder });
-    } else {
-      await docker("run", "--rm", "--name", `${name}-migrate`, "--network", name, ...this.settings(), this.image, "migrate");
-    }
+    const { code, said } = await this.program("migrate");
+    if (code !== 0) throw new Error(`migrate ended with ${code}: ${said.slice(-2000)}`);
   }
 
   env(bind) {
@@ -168,6 +166,37 @@ export class Stack {
       WRITE_KEEP_SERVING_SECONDS: "5",
       WRITE_LOG: process.env.WRITE_LOG ?? "info,sqlx=warn,tower_http=warn",
     };
+  }
+
+  /** Runs one of the program's commands, with nothing but the database, and gives what it said. */
+  async program(...args) {
+    const url = this.env("").WRITE_DATABASE_URL;
+    const command = this.binary
+      ? [this.binary, args, { env: { PATH: process.env.PATH, WRITE_DATABASE_URL: url }, cwd: this.folder }]
+      : ["docker", ["run", "--rm", "--name", `${name}-program`, "--network", name, "-e", `WRITE_DATABASE_URL=${url}`, this.image, ...args]];
+    return run(...command).then(({ stdout, stderr }) => ({ code: 0, out: stdout, said: stdout + stderr }),
+      error => ({ code: error.code, out: error.stdout ?? "", said: `${error.stdout ?? ""}${error.stderr ?? error.message}` }));
+  }
+
+  /** Puts between.mjs between the copies that start from now on and Postgres. The test asks it at `this.between`. */
+  async standBetween() {
+    const file = join(here, "between.mjs");
+    if (this.binary) {
+      const [port, ask] = [await freePort(), await freePort()];
+      const child = spawn(process.execPath, [file], { env: { PATH: process.env.PATH, DATABASE: this.postgres, PORT: port, ASK: ask }, stdio: ["ignore", "ignore", "inherit"] });
+      this.tidy.push(() => { child.kill("SIGKILL"); });
+      this.postgres = `127.0.0.1:${port}`;
+      this.between = `http://127.0.0.1:${ask}`;
+    } else {
+      const container = `${name}-between`;
+      this.tidy.push(() => docker("rm", "-f", container));
+      await docker("create", "--name", container, "--network", name, "-p", "127.0.0.1::8080", "-e", `DATABASE=${this.postgres}`, "-e", "PORT=5432", "-e", "ASK=8080", "node:22-alpine", "node", "/between.mjs");
+      await docker("cp", file, `${container}:/between.mjs`);
+      await docker("start", container);
+      this.postgres = `${container}:5432`;
+      this.between = `http://${(await docker("port", container, "8080")).split("\n")[0]}`;
+    }
+    await until("between.mjs", async () => (await request(this.between, "GET", "/")).status === 200);
   }
 
   settings() {

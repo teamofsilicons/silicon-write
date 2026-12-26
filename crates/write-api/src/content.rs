@@ -635,6 +635,7 @@ pub async fn authorship(State(state): State<AppState>, Auth(caller): Auth, Path(
     let room = state.rooms.get(&state, &id).await?;
     let (per_block, clients) = {
         let inner = room.inner.lock().await;
+        inner.usable()?;
         // Authorship splits items, so it reads a copy.
         let copy = ydoc::new_ydoc(1);
         let full = yrs::Transact::transact(&inner.ydoc).encode_state_as_update_v1(&yrs::StateVector::default());

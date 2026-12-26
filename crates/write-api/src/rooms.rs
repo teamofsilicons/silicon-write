@@ -361,6 +361,9 @@ async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
             .bind(doc_id)
             .fetch_all(&state.db)
             .await?;
+    // The room before this one may have ended before it told search about its last changes.
+    let search_is_behind: bool =
+        sqlx::query_scalar("select seq > indexed_seq from docs where id = $1").bind(doc_id).fetch_one(&state.db).await?;
     let captured = Arc::new(std::sync::Mutex::new(vec![]));
     let sink = captured.clone();
     ydoc.observe_update_v1(
@@ -385,7 +388,7 @@ async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
             events: crate::events::journal::Journal::default(),
             last_used: Instant::now(),
             deleted: doc.deleted_at.is_some(),
-            index_due: None,
+            index_due: search_is_behind.then(Instant::now),
             poisoned: false,
         }),
     })
@@ -492,30 +495,6 @@ impl RoomState {
         self.ydoc
             .transact()
             .encode_state_as_update_v1(&StateVector::default())
-    }
-
-    /// Stores what the last transactions changed and sends it to everyone else.
-    async fn commit(
-        &mut self,
-        state: &AppState,
-        doc_id: &str,
-        author: &str,
-        origin: Origin,
-        skip_conn: Option<u64>,
-    ) -> ApiResult<Vec<i64>> {
-        let seq_before = self.seq;
-        match self.store(state, doc_id, author, origin, skip_conn).await {
-            Ok(seqs) => Ok(seqs),
-            Err(error) => {
-                // What's in memory now differs from what's stored: start again from storage.
-                self.seq = seq_before;
-                self.poisoned = true;
-                for conn in self.conns.values() {
-                    let _ = conn.tx.send(WsMessage::Close(None));
-                }
-                Err(error)
-            }
-        }
     }
 
     async fn store(
@@ -687,10 +666,11 @@ pub async fn edit_expecting<T>(
     if !copy.changed() {
         return Ok((result, inner.seq));
     }
-    inner.take(state, doc_id, author, &copy).await?;
+    let mut ahead = Ahead::of(&mut inner);
+    ahead.take(state, doc_id, author, &copy).await?;
     // The browser attributes an update as it arrives, so publish its new client id first.
-    inner.broadcast_authors(state).await;
-    inner.commit(state, doc_id, author, origin, None).await?;
+    ahead.broadcast_authors(state).await;
+    ahead.commit(state, doc_id, author, origin, None).await?;
     let seq = inner.seq;
     drop(inner);
     // Changes made through the API (a Silicon's edit, a restore) are searchable as soon as the call returns.
@@ -749,9 +729,10 @@ pub async fn write_version(
     check(&before, &ydoc::read_doc(&copy.doc))?;
     let mut last: Option<Copy> = None;
     if copy.changed() {
-        inner.take(state, doc_id, author, &copy).await?;
-        inner.broadcast_authors(state).await;
-        inner
+        let mut ahead = Ahead::of(&mut inner);
+        ahead.take(state, doc_id, author, &copy).await?;
+        ahead.broadcast_authors(state).await;
+        ahead
             .commit(
                 state,
                 doc_id,
@@ -791,12 +772,13 @@ pub async fn write_version(
             }
             conflicts.push((conflict, made.then_some(id)));
         }
-        for copy in &copies {
-            inner.take(state, doc_id, author, copy).await?;
-        }
         if !copies.is_empty() {
-            inner.broadcast_authors(state).await;
-            inner
+            let mut ahead = Ahead::of(&mut inner);
+            for copy in &copies {
+                ahead.take(state, doc_id, author, copy).await?;
+            }
+            ahead.broadcast_authors(state).await;
+            ahead
                 .commit(state, doc_id, author, Origin::Suggestion, None)
                 .await?;
         }
@@ -823,6 +805,54 @@ fn colour_for(uuid: &str) -> &'static str {
     COLOURS[hash as usize % COLOURS.len()]
 }
 
+/// The room while its memory is ahead of what is stored: from before a change is merged into the live doc until it is
+/// committed. When that isn't reached, for whatever reason, this memory isn't used any further: everyone connects again,
+/// and the doc is loaded anew.
+struct Ahead<'a> {
+    room: &'a mut RoomState,
+    stored: bool,
+}
+
+impl<'a> Ahead<'a> {
+    fn of(room: &'a mut RoomState) -> Self {
+        Ahead { room, stored: false }
+    }
+
+    /// Stores what the last transactions changed and sends it to everyone else.
+    async fn commit(mut self, state: &AppState, doc_id: &str, author: &str, origin: Origin, skip_conn: Option<u64>) -> ApiResult<Vec<i64>> {
+        let seqs = self.room.store(state, doc_id, author, origin, skip_conn).await?;
+        self.stored = true;
+        Ok(seqs)
+    }
+}
+
+impl std::ops::Deref for Ahead<'_> {
+    type Target = RoomState;
+    fn deref(&self) -> &RoomState {
+        self.room
+    }
+}
+
+impl std::ops::DerefMut for Ahead<'_> {
+    fn deref_mut(&mut self) -> &mut RoomState {
+        self.room
+    }
+}
+
+impl Drop for Ahead<'_> {
+    fn drop(&mut self) {
+        if self.stored {
+            return;
+        }
+        self.room.poisoned = true;
+        self.room.index_due = None;
+        for conn in self.room.conns.values() {
+            let _ = conn.tx.send(try_again());
+        }
+        self.room.events.wake();
+    }
+}
+
 /// A copy of the doc a change is made on, before what it changed is merged into the live doc.
 struct Copy {
     /// The copy's own client id, which becomes the author's.
@@ -840,14 +870,20 @@ impl Copy {
 }
 
 impl RoomState {
-    /// Refuses changes to a doc being reloaded or in the trash, or (with `expect_seq`) one that
-    /// changed meanwhile.
-    fn editable(&self, expect_seq: Option<i64>) -> ApiResult<()> {
+    /// Whether memory still is what's stored. Someone who waited for the room can find that it was given up meanwhile.
+    pub(crate) fn usable(&self) -> ApiResult<()> {
         if self.poisoned {
             return Err(
                 ApiError::unavailable("This doc is being reloaded.").hint("Try again in a moment.")
             );
         }
+        Ok(())
+    }
+
+    /// Refuses changes to a doc being reloaded or in the trash, or (with `expect_seq`) one that
+    /// changed meanwhile.
+    fn editable(&self, expect_seq: Option<i64>) -> ApiResult<()> {
+        self.usable()?;
         if self.deleted {
             return Err(ApiError::conflict("This doc is in the trash.").hint("Restore it first."));
         }
@@ -944,6 +980,7 @@ impl RoomState {
 pub async fn read(state: &AppState, doc_id: &str) -> ApiResult<(write_doc::Doc, i64)> {
     let room = state.rooms.get(state, doc_id).await?;
     let inner = room.inner.lock().await;
+    inner.usable()?;
     Ok((inner.read(), inner.seq))
 }
 
@@ -955,6 +992,7 @@ pub async fn with_ydoc<T>(
 ) -> ApiResult<T> {
     let room = state.rooms.get(state, doc_id).await?;
     let inner = room.inner.lock().await;
+    inner.usable()?;
     Ok(f(&inner.ydoc, inner.seq))
 }
 
@@ -963,6 +1001,7 @@ async fn index(state: &AppState, room: &Arc<Room>) -> ApiResult<()> {
     let (doc, seq) = {
         let mut inner = room.inner.lock().await;
         inner.index_due = None;
+        inner.usable()?;
         (inner.read(), inner.seq)
     };
     // Postgres text can't hold NUL: it never reaches the index.
@@ -1074,6 +1113,11 @@ pub async fn serve(
     let conn_id = ids::new_client_id();
     {
         let mut inner = room.inner.lock().await;
+        if inner.usable().is_err() {
+            drop(inner);
+            let _ = sink.send(try_again()).await;
+            return;
+        }
         // Hello: start syncing, then who wrote what, then who's here.
         let sv = inner.ydoc.transact().state_vector();
         let _ = tx.send(WsMessage::Binary(
@@ -1461,12 +1505,13 @@ async fn apply_client_update(
     if claimed {
         inner.broadcast_authors(state).await;
     }
-    inner
+    let ahead = Ahead::of(&mut inner);
+    ahead
         .ydoc
         .transact_mut()
         .apply_update(update)
         .map_err(ApiError::internal)?;
-    inner
+    ahead
         .commit(
             state,
             &room.doc_id,
