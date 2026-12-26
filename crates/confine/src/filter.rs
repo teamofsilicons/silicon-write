@@ -1,5 +1,6 @@
 //! The seccomp filter: the kernel asks it about every system call of the locked-in program and of
-//! everything it starts. What is not refused here is allowed.
+//! everything it starts. Of the calls up to [`LAST_REVIEWED`], what is not refused here is allowed. Newer ones
+//! answer as on an older kernel that doesn't have them.
 //!
 //! - **Sockets:** only `AF_UNIX` (LibreOffice talks to itself through one). io_uring can open sockets
 //!   past this rule, so it is refused as a whole.
@@ -20,7 +21,6 @@ use libc::c_long;
 const LOAD: u16 = 0x20;
 const IF_EQUAL: u16 = 0x15;
 const IF_ANY_BIT: u16 = 0x45;
-#[cfg(target_arch = "x86_64")]
 const IF_AT_LEAST: u16 = 0x35;
 const ANSWER: u16 = 0x06;
 
@@ -30,6 +30,10 @@ const REFUSE: u32 = 0x0005_0000 | libc::EPERM as u32;
 const NOT_ALLOWED: u32 = 0x0005_0000 | libc::EACCES as u32;
 /// As if the kernel didn't know the call: programs then use an older one, which this filter can judge.
 const UNKNOWN: u32 = 0x0005_0000 | libc::ENOSYS as u32;
+
+/// The newest call somebody has looked at for this filter: `fchmodat2`. New kernels bring new calls, with the
+/// same numbers on both machines. Before raising this, decide about each one in between.
+const LAST_REVIEWED: u32 = 452;
 
 const CALL: u32 = 0;
 const MACHINE: u32 = 4;
@@ -102,6 +106,7 @@ const REFUSED: &[c_long] = &[
     libc::SYS_request_key,
     libc::SYS_syslog,
     libc::SYS_quotactl,
+    libc::SYS_quotactl_fd,
     libc::SYS_acct,
     libc::SYS_swapon,
     libc::SYS_swapoff,
@@ -120,6 +125,7 @@ const NOT_KNOWN: &[c_long] = &[
     libc::SYS_clone3,
     // Files in memory only, which no limit on the folder would see.
     libc::SYS_memfd_create,
+    libc::SYS_memfd_secret,
 ];
 
 const NEW_NAMESPACES: i32 = libc::CLONE_NEWNS
@@ -153,6 +159,7 @@ impl Filter {
         // x86-64 has a second set of numbers for the same calls.
         #[cfg(target_arch = "x86_64")]
         steps.extend([step(IF_AT_LEAST, 0x4000_0000, 0, 1), step(ANSWER, KILL, 0, 0)]);
+        steps.extend([step(IF_AT_LEAST, LAST_REVIEWED + 1, 0, 1), step(ANSWER, UNKNOWN, 0, 0)]);
         for (calls, answer) in [(REFUSED, REFUSE), (NOT_KNOWN, UNKNOWN)] {
             for call in calls {
                 steps.extend([step(IF_EQUAL, *call as u32, 0, 1), step(ANSWER, answer, 0, 0)]);

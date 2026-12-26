@@ -72,6 +72,10 @@ fn attempts() -> Vec<(String, bool)> {
         let outside = crate::run::c_path(Path::new(&var("OUTSIDE"))).unwrap();
         tried("truncate a file outside", libc::truncate(outside.as_ptr(), 3).into());
         tried("ask whether /tmp is writable", libc::access(c"/tmp".as_ptr(), libc::W_OK).into());
+        // 462 is `mseal`: with nothing to seal it works on any kernel that has it.
+        tried("a call nobody looked at", libc::syscall(462, 0usize, 0usize, 0usize));
+        let not_known = [453, 462, 470, 600, 5000].iter().all(|&call| libc::syscall(call, 0usize, 0usize, 0usize) == -1 && errno() == libc::ENOSYS);
+        tried("newer calls are not known", if not_known { 0 } else { -1 });
         tried("new user namespace", libc::unshare(libc::CLONE_NEWUSER).into());
         tried("own session", libc::setsid().into());
     }
@@ -155,7 +159,8 @@ fn answers(output: &[u8]) -> BTreeMap<String, bool> {
 }
 
 /// What a program in the box may do. Everything else in [`attempts`] must fail.
-const ALLOWED: [&str; 6] = ["socket unix", "socketpair unix", "tgkill itself", "limits of itself", "write in its folder", "read in its folder"];
+const ALLOWED: [&str; 7] =
+    ["socket unix", "socketpair unix", "tgkill itself", "limits of itself", "write in its folder", "read in its folder", "newer calls are not known"];
 
 fn judge(output: Output) {
     let answers = answers(&output.stdout);
@@ -208,7 +213,7 @@ async fn outside_the_box_the_attempts_work() {
         .unwrap();
     let answers = answers(&output.stdout);
     // Docker's or the system's own rules may already refuse these: nothing to compare then.
-    let elsewhere = ["io_uring", "ptrace server", "process_vm_readv server", "new user namespace", "socket ipv6", "environ of process 1"];
+    let elsewhere = ["io_uring", "ptrace server", "process_vm_readv server", "new user namespace", "socket ipv6", "environ of process 1", "a call nobody looked at", "newer calls are not known"];
     let mut refused = vec![];
     for (name, worked) in &answers {
         if !worked {

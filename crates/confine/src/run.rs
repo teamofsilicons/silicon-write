@@ -4,6 +4,8 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
@@ -106,7 +108,8 @@ impl Confined {
         let child = command.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { Error::NotInstalled } else { Error::NoBox(e) })?;
         drop(command);
         let group = child.id().map(|id| id as i32).ok_or_else(|| Error::Io(std::io::Error::other("the program has no number")))?;
-        let mut running = Running { child: Some(child), group, folder: Some(self.folder.clone()) };
+        let ended = Arc::new(AtomicBool::new(false));
+        let mut running = Running { child: Some(child), group, folder: Some(self.folder.clone()), ended: ended.clone() };
         let child = running.child.as_mut().unwrap();
         let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
 
@@ -121,7 +124,7 @@ impl Confined {
             let status = child.wait().await.map_err(Error::Io)?;
             // Nothing it started outlives it, or its output would never end.
             kill_group(group);
-            collect(group).await;
+            ended.store(collect(group).await, Ordering::Relaxed);
             Ok(status)
         };
         let work = async { tokio::try_join!(feed, read(stdout, self.limits.output), read(stderr, 1024 * 1024), end) };
@@ -147,17 +150,19 @@ fn kill_group(group: i32) {
 
 /// Waits until nothing of a killed group is left. In a pod the server is process 1, so what the program
 /// left behind is ours to collect. Asking for this group only never takes another child's result away.
-async fn collect(group: i32) {
+/// Says whether the group is gone.
+async fn collect(group: i32) -> bool {
     for _ in 0..1000 {
         // SAFETY: plain system calls; the first accepts that nobody wants the status.
         unsafe {
             while libc::waitpid(-group, std::ptr::null_mut(), libc::WNOHANG) > 0 {}
             if libc::kill(-group, 0) < 0 {
-                return;
+                return true;
             }
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+    false
 }
 
 /// Ends the whole group when a run is over, whatever way it ended, and only then lets the folder go.
@@ -165,10 +170,15 @@ struct Running {
     child: Option<Child>,
     group: i32,
     folder: Option<Folder>,
+    /// The group is gone. Its number may belong to somebody else already, so it gets no signal any more.
+    ended: Arc<AtomicBool>,
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
+        if self.ended.load(Ordering::Relaxed) {
+            return;
+        }
         kill_group(self.group);
         let (child, folder, group) = (self.child.take(), self.folder.take(), self.group);
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
