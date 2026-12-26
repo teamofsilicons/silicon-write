@@ -1,0 +1,18 @@
+# Only what the image is built from: no history, no build files, no settings of somebody's computer.
+.git
+.github
+**/target
+**/node_modules
+**/.next*
+**/.env*
+!**/.env.example
+.dev
+.claude
+web
+e2e
+understanding
+deploy/*.json
+*.log
+**/__pycache__
+**/*.pem
+**/*.key

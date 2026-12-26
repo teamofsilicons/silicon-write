@@ -1,0 +1,26 @@
+# Proves on ARM what running in pods needs, with the tests in deploy/pods. Only on the branch
+# next/pods. Nothing is uploaded or deployed, and no secret is used.
+name: Pod
+
+on:
+  push:
+    branches: [next/pods]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pod-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pod:
+    name: Pods
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The box around the converters
+        run: deploy/pods/box-tests.sh

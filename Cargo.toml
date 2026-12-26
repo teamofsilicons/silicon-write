@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/write-doc", "crates/write-endpoints", "crates/write-api", "crates/silicon-write-client", "crates/write-cli"]
+members = ["crates/write-doc", "crates/write-endpoints", "crates/confine", "crates/write-api", "crates/silicon-write-client", "crates/write-cli"]
 
 [workspace.package]
 version = "0.2.0"
