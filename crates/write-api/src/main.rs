@@ -234,9 +234,9 @@ async fn main() {
             }
         }
         Some("check-docs") => {
-            let list = check_docs::asked(std::env::args().skip(2)).unwrap_or_else(|problem| stop([problem, check_docs::USAGE.into()]));
+            let asked = check_docs::asked(std::env::args().skip(2)).unwrap_or_else(|problem| stop([problem, check_docs::USAGE.into()]));
             let config = config::Database::from_env().unwrap_or_else(|problems| stop(problems));
-            match check_docs::run(&config, list).await {
+            match check_docs::run(&config, &asked).await {
                 Ok(true) => {}
                 Ok(false) => std::process::exit(1),
                 Err(e) => stop([format!("checking the docs stopped: {e:#}")]),

@@ -44,7 +44,7 @@ fi
 part "One copy: restarts, every API call, messages, migrate" deploy/pods/restart.sh 30
 part "Live writing through a restart" deploy/pods/live-restart.mjs 31
 part "Edits that end while they are saved" deploy/pods/unfinished-edits.mjs 12
-part "check-docs" deploy/pods/check-docs.mjs 10
+part "check-docs" deploy/pods/check-docs.mjs 13
 part "Moving the old server's files" deploy/pods/move-data-test.sh 10
 
 echo; echo "######## Result"
