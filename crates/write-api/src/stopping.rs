@@ -41,6 +41,14 @@ impl Stopping {
         self.0.send_replace(true);
     }
 
+    /// Refuses what would stay open longer than a request, once this copy was asked to stop.
+    pub fn refuse(&self) -> Result<(), crate::error::ApiError> {
+        if self.begun() {
+            return Err(crate::error::ApiError::unavailable("Silicon Write is restarting.").hint("Connect again in a moment."));
+        }
+        Ok(())
+    }
+
     /// Ends when this copy is asked to stop; at once if it already was.
     pub async fn wait(&self) {
         let _ = self.0.subscribe().wait_for(|stopping| *stopping).await;

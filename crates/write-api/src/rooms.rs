@@ -34,6 +34,9 @@ use crate::state::AppState;
 
 /// Server-to-client JSON messages travel as y-websocket message type 100.
 pub const MSG_EVENT: u8 = 100;
+/// Something is sent on every live connection this often: a load balancer closes a silent one, and so does y-websocket
+/// after 30 seconds.
+const SIGN_OF_LIFE: Duration = Duration::from_secs(20);
 const CHECKPOINT_EVERY: i64 = 200;
 
 mod validation;
@@ -57,6 +60,22 @@ pub struct Room {
     /// When the room was last asked for (milliseconds), so an idle room is never dropped while a request is about to
     /// use it.
     touched: std::sync::atomic::AtomicU64,
+}
+
+/// This copy is stopping. The browser connects again once there is a new one.
+fn restarting() -> WsMessage {
+    WsMessage::Close(Some(CloseFrame {
+        code: 1012,
+        reason: "Restarting. Connect again.".into(),
+    }))
+}
+
+/// Something went wrong here, not with what the browser sent. It connects again and sends what isn't saved.
+fn try_again() -> WsMessage {
+    WsMessage::Close(Some(CloseFrame {
+        code: 1013,
+        reason: "Connect again in a moment.".into(),
+    }))
 }
 
 fn now_ms() -> u64 {
@@ -1058,7 +1077,7 @@ pub async fn serve(
         inner.events.wake();
     }
 
-    let writer = tokio::spawn(async move {
+    let mut writer = tokio::spawn(async move {
         while let Some(message) = rx.recv().await {
             let closing = matches!(message, WsMessage::Close(_));
             if sink.send(message).await.is_err() || closing {
@@ -1069,9 +1088,19 @@ pub async fn serve(
 
     let mut recheck = tokio::time::interval(Duration::from_secs(30));
     recheck.tick().await;
-    loop {
+    let mut sign_of_life = tokio::time::interval(SIGN_OF_LIFE);
+    sign_of_life.tick().await;
+    // A change that arrived is finished first: this is looked at between two messages.
+    let close = loop {
         let message = tokio::select! {
-            msg = stream.next() => match msg { Some(Ok(msg)) => msg, _ => break },
+            () = state.stopping.wait() => break Some(restarting()),
+            msg = stream.next() => match msg { Some(Ok(msg)) => msg, _ => break None },
+            _ = sign_of_life.tick() => {
+                // An awareness message about nobody: y-websocket doesn't see pings, but it sees this.
+                let nobody = AwarenessUpdate { clients: HashMap::new() };
+                let _ = tx.send(WsMessage::Binary(encode(&Message::Awareness(nobody)).into()));
+                continue;
+            }
             _ = recheck.tick(), if caller.is_some() => {
                 let c = caller.as_mut().unwrap();
                 c.organizations = Default::default();
@@ -1086,7 +1115,7 @@ pub async fn serve(
                             let _ = tx.send(WsMessage::Binary(event_message(&json!({"type":"role","role":current})).into()));
                         }
                     }
-                    Err(_) => break,
+                    Err(_) => break None,
                 }
                 continue;
             }
@@ -1094,22 +1123,36 @@ pub async fn serve(
         match message {
             WsMessage::Binary(bytes) => {
                 if let Err(e) = handle(&state, &room, conn_id, &bytes).await {
+                    if e.status.is_server_error() {
+                        // Nothing after this may be answered: an answer says that everything before it is saved.
+                        tracing::warn!(doc = %doc_id, error = %e.message, "a live message couldn't be handled");
+                        break Some(try_again());
+                    }
                     tracing::warn!(doc = %doc_id, error = %e.message, "live message refused");
                     let _ = tx.send(WsMessage::Binary(
                         event_message(&json!({ "type": "rejected", "reason": e.message })).into(),
                     ));
                 }
             }
-            WsMessage::Close(_) => break,
+            WsMessage::Close(_) => break None,
             _ => {}
         }
-    }
+    };
 
     // Gone: tell the others its cursors left.
     {
         let mut inner = room.inner.lock().await;
         inner.remove_connection(conn_id);
         inner.last_used = Instant::now();
+    }
+    if let Some(close) = close {
+        let _ = tx.send(close);
+        // Read on until the other side has closed as well: a socket that ends with something unread loses its last words.
+        let _ = tokio::time::timeout(Duration::from_secs(2), async {
+            let _ = (&mut writer).await;
+            while let Some(Ok(_)) = stream.next().await {}
+        })
+        .await;
     }
     writer.abort();
 }

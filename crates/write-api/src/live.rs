@@ -179,6 +179,7 @@ pub struct LiveQuery {
 }
 
 pub async fn connect(State(state): State<AppState>, Path(id): Path<String>, Query(q): Query<LiveQuery>, ws: WebSocketUpgrade) -> ApiResult<Response> {
+    state.stopping.refuse()?;
     let ticket = check(&state, &q.ticket)?;
     if ticket.d != id {
         return Err(ApiError::forbidden("That ticket is for another doc."));

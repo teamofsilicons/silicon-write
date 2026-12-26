@@ -186,6 +186,9 @@ Write enrolls signed-in Carbons and Silicons for account notifications. Shares, 
   `access` with null role ends the stream. Streams periodically send `reconnect` and close so clients can
   refresh authentication. Clients should resume with backoff after network failure, stop on terminal
   authorization errors, and never retry writes as part of stream reconnection.
+- When the service restarts, each stream ends with `reconnect` (`"reason":"restarting"`). Until the new one answers,
+  opening a stream or a live connection gives `503`. Cursors from before a restart get `reset` with
+  `"reason":"room_recreated"` and the fresh context.
 
 - `POST /v1/docs/{id}/live` **public** → `{ "url": "wss://…/v1/live/d_…", "ticket": "…", "expires_at", "role", "account": Account | null }`.
 - `GET /v1/live/{id}?ticket=…` (WebSocket): the Yjs sync and awareness protocol (y-websocket messages 0 and 1) on the
@@ -193,7 +196,10 @@ Write enrolls signed-in Carbons and Silicons for account notifications. Shares, 
   `{"type":"authors","clients":{"<client id>":Account}}`, `{"type":"threads"}` (threads changed),
   `{"type":"meta"}` (title, folder or access changed), `{"type":"role","role":"viewer"}`, `{"type":"rejected","reason"}`
   (a change that cannot be accepted; reload). Removing access sends `{"type":"role","role":null}` and closes the
-  connection with code `4403`; stop reconnecting until access is granted again.
+  connection with code `4403`; stop reconnecting until access is granted again. Any other close, such as `1012` (the
+  service restarts) and `1013` (it couldn't save just now), means: connect again after a short random pause, with a new
+  ticket, and wait longer after each failure. The Yjs sync at the start then sends whatever the service doesn't have.
+  An empty awareness message arrives at least every 25 seconds, so that a silent connection isn't taken for a dead one.
 
 ## Sharing
 

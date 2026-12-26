@@ -105,6 +105,8 @@ it holds every file its rows name.
 ## Things that surprise people
 
 - Run only **one** copy. Rooms live in memory, so two copies would split a doc's editors.
+- A restart loses nothing that was saved. On SIGTERM the changes that arrived are stored, then live connections close
+  with code 1012 and event streams end. Browsers keep what is typed meanwhile and send it when they are back.
 - No change is ever thinned out: `doc_updates` keeps all of them. A checkpoint every 200 changes only makes opening
   faster.
 - Restoring an old version adds a new one. It deletes nothing.

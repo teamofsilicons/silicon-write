@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use axum::Json;
 use axum::extract::{
     Path, State,
-    ws::{Message, WebSocket, WebSocketUpgrade},
+    ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
 };
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -157,6 +157,7 @@ pub async fn config(State(state): State<AppState>) -> Json<Value> {
 }
 
 pub async fn connect(State(state): State<AppState>, ws: WebSocketUpgrade) -> ApiResult<Response> {
+    state.stopping.refuse()?;
     if state.config.ting_url.is_none() {
         return Err(ApiError::unavailable(
             "Live notifications are not configured.",
@@ -196,7 +197,7 @@ async fn relay(state: AppState, mut browser: WebSocket) -> anyhow::Result<()> {
         .insert(&id, &binding)
         .map_err(|e| anyhow::anyhow!(e.message))?;
     let _connection = Connection {
-        state,
+        state: state.clone(),
         id: id.clone(),
     };
     browser
@@ -210,6 +211,11 @@ async fn relay(state: AppState, mut browser: WebSocket) -> anyhow::Result<()> {
     let mut last_pong = Instant::now();
     loop {
         tokio::select! {
+            () = state.stopping.wait() => {
+                let restarting = CloseFrame { code: 1012, reason: "Restarting. Connect again.".into() };
+                let _ = tokio::time::timeout(Duration::from_secs(1), browser.send(Message::Close(Some(restarting)))).await;
+                return Ok(());
+            }
             _ = heartbeat.tick() => {
                 // Browsers automatically pong. A vanished browser must not leave
                 // an otherwise healthy upstream Ting receiver alive indefinitely.

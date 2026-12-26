@@ -267,6 +267,7 @@ async fn open(
     headers: HeaderMap,
     joined: bool,
 ) -> ApiResult<Events> {
+    state.stopping.refuse()?;
     let (_, role) = access::require_doc(&state, Some(&caller), &id, Role::Viewer).await?;
     let after = options.after.or_else(|| {
         headers
@@ -345,6 +346,10 @@ impl Session {
             if self.started.elapsed() >= STREAM_LIFETIME {
                 self.end().await;
                 return Ok(json!({"type":"reconnect","reason":"session_refresh"}));
+            }
+            if self.state.stopping.begun() {
+                self.end().await;
+                return Ok(json!({"type":"reconnect","reason":"restarting"}));
             }
             if self.auth_checked.elapsed() >= Duration::from_secs(10) {
                 crate::auth::active(&self.state,&self.caller.token,&self.caller.uuid).await?;
@@ -428,6 +433,7 @@ impl Session {
             }
             tokio::select! {
                 _ = &mut notified => {},
+                () = self.state.stopping.wait() => {},
                 _ = tokio::time::sleep(ACCESS_RECHECK) => {},
             }
         }
