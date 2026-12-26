@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn only_access_tokens_for_write_are_accepted() {
         let key = SigningKey::from_bytes(&[7; 32]);
-        let jwks: Jwks = serde_json::from_value(json!({"keys": [{
+        let jwks: Jwks = serde_json::from_value(json!({"issuer": ACCOUNTS, "keys": [{
             "kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig", "kid": "k1",
             "x": URL_SAFE_NO_PAD.encode(key.verifying_key().as_bytes()),
         }]})).unwrap();
@@ -182,6 +182,7 @@ mod tests {
         let id_token = json!({"iss": ACCOUNTS, "sub": access["sub"], "aud": "write", "iat": now, "exp": now + 600, "nonce": "n1"});
         assert!(check(&id_token).is_err());
         assert!(check(&with("aud", json!("remind"))).is_err());
+        assert!(check(&with("iss", json!("https://accounts.elsewhere.test"))).is_err());
         assert!(check(&with("exp", json!(now - 600))).is_err());
         let other = SigningKey::from_bytes(&[8; 32]);
         assert!(app.verify_access_token_locally(&jwks, &token(&other, &access)).is_err());
