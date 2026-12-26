@@ -6,7 +6,9 @@
  * - The initial page prepares a ticket on the server. Workspace opens and reconnects ask this site for a ticket
  *   (`POST /api/v1/docs/{id}/live`, signed in or, for a public doc, not); the
  *   ticket names the doc, the account and its role, and is good for ten minutes. A fresh one is fetched before it runs
- *   out and whenever the connection drops, so reconnecting always carries a valid ticket.
+ *   out and before every reconnect, so reconnecting always carries a valid ticket.
+ * - When the connection drops, this file reconnects, not y-websocket: after a short random pause that grows with every
+ *   failure, because a restarting service drops everyone at once. What the service doesn't have yet is sent then.
  * - Besides the Yjs sync (message 0) and awareness (1), the service sends JSON events as message 100: who each Yjs
  *   client belongs to (`authors`), that threads, the doc's details or the caller's role changed, or that an edit was
  *   refused.
@@ -18,6 +20,7 @@ import * as encoding from "lib0/encoding";
 import * as syncProtocol from "y-protocols/sync";
 import { api, seg } from "@/lib/client/api";
 import type { Account, LiveTicket, Role } from "./types";
+import { reconnectPause } from "./reconnect";
 import { SyncCheckpoint } from "./sync-checkpoint";
 
 export const MESSAGE_EVENT = 100;
@@ -49,6 +52,8 @@ export interface LiveDoc {
 }
 
 const TICKET_REFRESH_MS = 5 * 60_000;
+/** A connection that lasted this long was a good one: the next pause is a short one again. */
+const LASTED_MS = 10_000;
 const MISSING_CHANGE = "An earlier change is missing. Reconnect to sync your changes first.";
 
 async function fetchTicket(docId: string): Promise<LiveTicket> {
@@ -66,12 +71,14 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
   const provider = new WebsocketProvider(serverUrl, docId, ydoc, {
     params: { ticket: ticket.ticket },
     disableBc: true,
-    maxBackoffTime: 5000,
     connect: false,
   });
   const listeners = new Set<(event: LiveEvent) => void>();
   const authors = new Map<number, Account>();
   let checkpointTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let failures = 0;
+  let syncedAt = 0;
   let destroyed = false;
   let hasLoaded = false;
   let handshakeComplete = false;
@@ -113,6 +120,7 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
     destroy() {
       destroyed = true;
       if (checkpointTimer) clearTimeout(checkpointTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       checkpoint.disconnect();
       clearInterval(refresher);
       provider.destroy();
@@ -166,6 +174,7 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
   });
   provider.on("sync", (synced: boolean) => {
     if (synced) hasLoaded = true;
+    if (synced) syncedAt = Date.now();
     if (synced && live.hasPendingChanges()) scheduleCheckpoint();
   });
 
@@ -185,10 +194,9 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
       if (event.reason === MISSING_CHANGE && !recoveryAttempted && !checkpoint.rejectionReason) {
         recoveryAttempted = true;
         checkpoint.changed();
-        // Reconcile the existing Y.Doc; never reload away the local text or selection.
+        // Reconcile the existing Y.Doc by reconnecting; never reload away the local text or selection.
         // A second refusal before a confirmed save remains a visible, lasting error.
         provider.disconnect();
-        void refresh().then(() => { if (!destroyed) provider.connect(); });
         return;
       }
       checkpoint.reject(event.reason);
@@ -212,11 +220,28 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
     }
   };
   const refresher = setInterval(refresh, TICKET_REFRESH_MS);
-  provider.on("connection-close", () => {
+  const reconnect = async () => {
+    reconnectTimer = null;
+    await refresh();
+    if (destroyed) return;
+    // Cursors go away with the connection, but Yjs still knows how new each was and would ignore the same one from
+    // the new connection. Forget the others', and make this one's new, so that everyone sees everyone again at once.
+    const { awareness } = provider;
+    for (const client of [...awareness.meta.keys()]) if (client !== awareness.clientID) awareness.meta.delete(client);
+    awareness.setLocalState(awareness.getLocalState());
+    provider.connect();
+  };
+  provider.on("connection-close", (event: CloseEvent | null) => {
     handshakeComplete = false;
     serverState = null;
     checkpoint.disconnect();
-    void refresh();
+    // y-websocket would try again by itself, with the old ticket and everyone at the same moment.
+    provider.shouldConnect = false;
+    // The service closes with 4400 to 4499 when trying again is no use (4403: no access any more).
+    if (destroyed || reconnectTimer || (event && event.code >= 4400 && event.code < 4500)) return;
+    if (syncedAt && Date.now() - syncedAt > LASTED_MS) failures = 0;
+    syncedAt = 0;
+    reconnectTimer = setTimeout(() => void reconnect(), reconnectPause(failures++));
   });
 
   provider.connect();

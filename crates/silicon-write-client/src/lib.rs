@@ -8,7 +8,7 @@
 //! ```no_run
 //! # async fn demo() -> silicon_write_client::Result<()> {
 //! use silicon_write_client::{Client, Edit, MarkdownOptions};
-//! let client = Client::new("https://api.write.teamofsilicons.com")?.with_token("<access token>");
+//! let client = Client::new("https://backend.write.teamofsilicons.com")?.with_token("<access token>");
 //! let doc = client.create_doc(&silicon_write_client::NewDoc {
 //!     title: Some("Launch plan".into()),
 //!     markdown: Some("# Launch plan\n\nShip it on Monday.\n".into()),

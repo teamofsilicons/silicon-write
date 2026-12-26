@@ -12,8 +12,8 @@ async fn capture(State(bodies): State<Captures>, Json(body): Json<Value>) -> Jso
     bodies.lock().unwrap().push(body);
     Json(json!({"id":"d_test", "seq":2, "markdown":"Saved", "body":"Saved"}))
 }
-async fn cli(home: &Path, args: &[&str]) {
-    let home = home.to_owned();
+async fn cli(home: &Path, server: &str, args: &[&str]) {
+    let (home, server) = (home.to_owned(), server.to_owned());
     let args: Vec<_> = args.iter().map(|a| a.to_string()).collect();
     let out = tokio::task::spawn_blocking(move || {
         Command::new(env!("CARGO_BIN_EXE_write"))
@@ -21,8 +21,8 @@ async fn cli(home: &Path, args: &[&str]) {
             .arg(home)
             .arg("--json")
             .args(args)
-            .env_remove("WRITE_API_URL")
-            .env_remove("ACCOUNTS_URL")
+            .env("SILICON_WRITE_BACKEND_URL", &server)
+            .env("SILICON_ACCOUNTS_BACKEND_URL", &server)
             .output()
             .unwrap()
     })
@@ -58,6 +58,7 @@ async fn silicon_rewrites_carbon_preserves_and_override_is_one_command() {
         std::fs::write(&file, "Draft—text – unchanged").unwrap();
         cli(
             root.path(),
+            &api,
             &[
                 "new",
                 "--title",
@@ -69,6 +70,7 @@ async fn silicon_rewrites_carbon_preserves_and_override_is_one_command() {
         .await;
         cli(
             root.path(),
+            &api,
             &[
                 "edit",
                 "d_test",
@@ -81,6 +83,7 @@ async fn silicon_rewrites_carbon_preserves_and_override_is_one_command() {
         .await;
         cli(
             root.path(),
+            &api,
             &[
                 "reply",
                 "t_test",
@@ -90,7 +93,7 @@ async fn silicon_rewrites_carbon_preserves_and_override_is_one_command() {
             ],
         )
         .await;
-        cli(root.path(), &["reply", "t_test", "--body", "Reply—two"]).await;
+        cli(root.path(), &api, &["reply", "t_test", "--body", "Reply—two"]).await;
         let b = std::mem::take(&mut *bodies.lock().unwrap());
         let dash = if kind == "silicon" { "-" } else { "—" };
         assert_eq!(b[0]["title"], format!("Title{dash}one"));

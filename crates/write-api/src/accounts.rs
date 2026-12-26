@@ -41,9 +41,27 @@ struct Row {
     emails_checked_at: Option<OffsetDateTime>,
 }
 
-impl From<&Row> for Account {
-    fn from(r: &Row) -> Account {
-        Account { uuid: r.uuid.clone(), id: r.public_id.clone(), kind: r.kind.clone(), display_name: r.display_name.clone(), pfp_url: r.pfp_url.clone() }
+impl Row {
+    fn account(&self, state: &AppState) -> Account {
+        Account {
+            uuid: self.uuid.clone(),
+            id: self.public_id.clone(),
+            kind: self.kind.clone(),
+            display_name: self.display_name.clone(),
+            pfp_url: photo_address(&self.pfp_url, &state.config.accounts_url),
+        }
+    }
+}
+
+/// Where uploaded profile photos were served until December 2026.
+const OLD_PHOTOS: &str = "https://accounts.teamofsilicons.com/v1/photos/";
+
+/// A saved photo link as it works today. Uploaded photos moved with Silicon Accounts' service to its own
+/// address, and saved links stay as they were saved. Every other link is given out unchanged.
+fn photo_address(saved: &str, accounts: &str) -> String {
+    match saved.strip_prefix(OLD_PHOTOS) {
+        Some(photo) => format!("{}/v1/photos/{photo}", accounts.trim_end_matches('/')),
+        None => saved.to_owned(),
     }
 }
 
@@ -134,7 +152,7 @@ pub async fn refresh(state: &AppState, uuid: &str) -> ApiResult<Account> {
     .execute(&state.db)
     .await?;
     let row: (String, String) = sqlx::query_as("select display_name, pfp_url from accounts where uuid = $1").bind(uuid).fetch_one(&state.db).await?;
-    Ok(Account { uuid: uuid.to_owned(), id: summary.id, kind: kind.into(), display_name: row.0, pfp_url: row.1 })
+    Ok(Account { uuid: uuid.to_owned(), id: summary.id, kind: kind.into(), display_name: row.0, pfp_url: photo_address(&row.1, &state.config.accounts_url) })
 }
 
 /// Whether this is written like a c:id or an si:id.
@@ -161,7 +179,7 @@ pub async fn by_public_id(state: &AppState, id: &str) -> ApiResult<Account> {
     .fetch_optional(&state.db)
     .await?;
     if let Some(row) = cached {
-        return Ok(Account::from(&row));
+        return Ok(row.account(state));
     }
     let summary = state.app().lookup_by_id(&id).await.map_err(|e| match e.status() {
         Some(404) => ApiError::not_found(&format!("The account {id}")).hint("Check the c: or si: id."),
@@ -203,7 +221,7 @@ pub async fn many(state: &AppState, uuids: &[String]) -> ApiResult<HashMap<Strin
     .bind(&unique)
     .fetch_all(&state.db)
     .await?;
-    let mut map: HashMap<String, Account> = rows.iter().map(|r| (r.uuid.clone(), Account::from(r))).collect();
+    let mut map: HashMap<String, Account> = rows.iter().map(|r| (r.uuid.clone(), r.account(state))).collect();
     for uuid in unique {
         let missing = map.get(&uuid).is_none_or(|a| a.id.is_empty());
         if missing {
@@ -218,7 +236,8 @@ pub async fn one(state: &AppState, uuid: &str) -> ApiResult<Account> {
     Ok(many(state, &[uuid.to_owned()]).await?.remove(uuid).unwrap_or_else(|| Account::unknown(uuid)))
 }
 
-/// One email match at a time per account: the burst of requests a new sign-in makes matches once.
+/// One email match at a time per account in this copy: the burst of requests a new sign-in makes asks
+/// Accounts once. Between copies, the lock in `claim_once` decides.
 static CLAIMING: LazyLock<std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
 
 /// Turns pending email invitations into real access once the account proves it owns the email.
@@ -239,21 +258,27 @@ pub async fn claim_email_invites(state: &AppState, caller: &Caller) -> ApiResult
 type Invitation = (String, Option<String>, Option<String>, String, Option<String>);
 
 async fn claim_once(state: &AppState, caller: &Caller) -> ApiResult<()> {
+    const JUST_CHECKED: &str = "select emails_checked_at > now() - interval '1 minute' from accounts where uuid = $1";
     // Another request of the same sign-in may have just done it.
-    let checked: Option<Option<OffsetDateTime>> = sqlx::query_scalar("select emails_checked_at from accounts where uuid = $1")
-        .bind(&caller.uuid)
-        .fetch_optional(&state.db)
-        .await?;
-    if checked.flatten().is_some_and(|t| OffsetDateTime::now_utc() - t < Duration::minutes(1)) {
+    let checked: Option<Option<bool>> = sqlx::query_scalar(JUST_CHECKED).bind(&caller.uuid).fetch_optional(&state.db).await?;
+    if checked.flatten() == Some(true) {
         return Ok(());
     }
     let info = state.app().userinfo(&caller.token).await.map_err(|e| ApiError::unavailable(e.to_string()))?;
+    // Everything below happens together or not at all, and in one copy at a time: a request that waits here
+    // finds the invitations taken, and a copy that stops in the middle leaves nothing half done.
+    let mut tx = state.db.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended('invitations of ' || $1, 0))").bind(&caller.uuid).execute(&mut *tx).await?;
+    let checked: Option<Option<bool>> = sqlx::query_scalar(JUST_CHECKED).bind(&caller.uuid).fetch_optional(&mut *tx).await?;
+    if checked.flatten() == Some(true) {
+        return Ok(());
+    }
     if !info.account.display_name.is_empty() {
         sqlx::query("update accounts set display_name = $2, pfp_url = case when $3 = '' then pfp_url else $3 end where uuid = $1")
             .bind(&caller.uuid)
             .bind(&info.account.display_name)
             .bind(&info.account.pfp_url)
-            .execute(&state.db)
+            .execute(&mut *tx)
             .await?;
     }
     let mut emails: Vec<String> = info.verified_emails.clone().unwrap_or_default();
@@ -267,25 +292,22 @@ async fn claim_once(state: &AppState, caller: &Caller) -> ApiResult<()> {
         .bind(&caller.uuid)
         .bind(info.account.email.as_ref().map(|e| e.trim().to_lowercase()).or_else(|| emails.first().cloned()))
         .bind(&emails)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
-    if emails.is_empty() {
-        return Ok(());
-    }
     let pending: Vec<Invitation> = sqlx::query_as(
         "select s.id, s.doc_id, s.folder_id, s.role, coalesce(d.owner_uuid, f.owner_uuid)
          from shares s left join docs d on d.id = s.doc_id left join folders f on f.id = s.folder_id
          where s.account_uuid is null and lower(s.email) = any($1)",
     )
     .bind(&emails)
-    .fetch_all(&state.db)
+    .fetch_all(&mut *tx)
     .await?;
     for (id, doc_id, folder_id, role, owner) in pending {
         let (doc_id, folder_id) = (doc_id.as_deref(), folder_id.as_deref());
         // Someone invited the owner's own address: they have it already.
         if owner.as_deref() == Some(caller.uuid.as_str()) {
-            sqlx::query("delete from shares where id = $1").bind(&id).execute(&state.db).await?;
-            crate::activity::record(state, doc_id, folder_id, &caller.uuid, "share.removed", serde_json::json!({ "member": id, "role": role, "reason": "owner" })).await?;
+            sqlx::query("delete from shares where id = $1").bind(&id).execute(&mut *tx).await?;
+            crate::activity::record_with(&mut *tx, doc_id, folder_id, &caller.uuid, "share.removed", serde_json::json!({ "member": id, "role": role, "reason": "owner" })).await?;
             continue;
         }
         // A share the account has already (not this invitation): it keeps whichever role gives more.
@@ -296,23 +318,45 @@ async fn claim_once(state: &AppState, caller: &Caller) -> ApiResult<()> {
         .bind(doc_id)
         .bind(folder_id)
         .bind(&id)
-        .fetch_optional(&state.db)
+        .fetch_optional(&mut *tx)
         .await?;
         match existing {
             Some((kept, kept_role)) => {
                 let higher = [crate::access::Role::parse(&role), crate::access::Role::parse(&kept_role)].into_iter().flatten().max();
                 let higher = higher.map(|r| r.as_str()).unwrap_or(kept_role.as_str()).to_owned();
                 if higher != kept_role {
-                    sqlx::query("update shares set role = $2 where id = $1").bind(&kept).bind(&higher).execute(&state.db).await?;
+                    sqlx::query("update shares set role = $2 where id = $1").bind(&kept).bind(&higher).execute(&mut *tx).await?;
                 }
-                sqlx::query("delete from shares where id = $1").bind(&id).execute(&state.db).await?;
-                crate::activity::record(state, doc_id, folder_id, &caller.uuid, "share.accepted", serde_json::json!({ "member": kept, "invitation": id, "role": higher, "merged": true })).await?;
+                sqlx::query("delete from shares where id = $1").bind(&id).execute(&mut *tx).await?;
+                crate::activity::record_with(&mut *tx, doc_id, folder_id, &caller.uuid, "share.accepted", serde_json::json!({ "member": kept, "invitation": id, "role": higher, "merged": true })).await?;
             }
             None => {
-                sqlx::query("update shares set account_uuid = $2, email = null where id = $1").bind(&id).bind(&caller.uuid).execute(&state.db).await?;
-                crate::activity::record(state, doc_id, folder_id, &caller.uuid, "share.accepted", serde_json::json!({ "member": id, "role": role })).await?;
+                sqlx::query("update shares set account_uuid = $2, email = null where id = $1").bind(&id).bind(&caller.uuid).execute(&mut *tx).await?;
+                crate::activity::record_with(&mut *tx, doc_id, folder_id, &caller.uuid, "share.accepted", serde_json::json!({ "member": id, "role": role })).await?;
             }
         }
     }
+    tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_photo_links_get_the_address_of_today() {
+        let now = |saved: &str| photo_address(saved, "https://backend.accounts.example.test/");
+        assert_eq!(now("https://accounts.teamofsilicons.com/v1/photos/p_1?v=2"), "https://backend.accounts.example.test/v1/photos/p_1?v=2");
+        for same in [
+            "",
+            "https://accounts.teamofsilicons.com/v1/users/p_1",
+            "https://accounts.teamofsilicons.com.example.com/v1/photos/p_1",
+            "http://accounts.teamofsilicons.com/v1/photos/p_1",
+            "https://lh3.example.com/https://accounts.teamofsilicons.com/v1/photos/p_1",
+            "https://backend.accounts.teamofsilicons.com/v1/photos/p_1",
+        ] {
+            assert_eq!(now(same), same);
+        }
+    }
 }

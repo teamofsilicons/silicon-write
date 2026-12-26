@@ -18,8 +18,8 @@ import { join } from "node:path";
 export const env = {
   site: process.env.ACCOUNTS_SITE ?? "http://localhost:9890",
   messaging: process.env.ACCOUNTS_MESSAGING ?? "http://127.0.0.1:9892",
-  api: process.env.WRITE_API_URL ?? "http://127.0.0.1:4371",
-  web: process.env.WRITE_WEB_URL ?? "http://localhost:4370",
+  api: process.env.SILICON_WRITE_BACKEND_URL ?? "http://127.0.0.1:4371",
+  web: process.env.SILICON_WRITE_URL ?? "http://localhost:4370",
   ting: process.env.WRITE_TING_STUB ?? "http://127.0.0.1:4372",
   accountsCli: process.env.ACCOUNTS_CLI ?? join(homedir(), "Documents/silicon/silicon-accounts/target/integration/debug/silicon-accounts"),
   appsFile: process.env.WRITE_TEST_APPS ?? join(homedir(), ".silicon-write-test/apps.json"),

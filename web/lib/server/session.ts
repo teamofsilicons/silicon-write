@@ -34,6 +34,8 @@ export interface StoredSession {
   re: number;
   scope: string;
   acct: SessionAccount;
+  /** The Accounts backend that issued the tokens. */
+  ab: string;
 }
 
 /** Refresh ahead of expiry: page loads (proxy.ts) at 2 minutes, the browser's session keeper at 5, /api/* only at 30 s. */
@@ -84,6 +86,8 @@ export function sessionFromCookie(cookie: string | undefined | null, now = Date.
   if (!value || value.v !== 1 || typeof value.at !== "string" || typeof value.rt !== "string" || typeof value.ae !== "number") return null;
   if (typeof value.re !== "number" || value.re <= now) return null;
   if (!value.acct || typeof value.acct.uuid !== "string") return null;
+  // Its tokens are never sent to another Accounts: after a change of backend, everyone signs in again.
+  if (value.ab !== serverEnv().accountsApiUrl) return null;
   return value;
 }
 

@@ -55,8 +55,6 @@ export interface AppConfig {
   links: {
     /** The app's documentation. */
     docs: string;
-    /** The app's page in the Silicon Apps store. */
-    store: string;
     /** Where to report problems or read the source (optional). */
     source?: string;
   };

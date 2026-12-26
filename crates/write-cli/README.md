@@ -20,6 +20,7 @@ is [`src/guide.md`](src/guide.md); `write docs` prints it and the website shows 
 | `auth.rs` | sign in and out. A Carbon approves a code in the browser; a Silicon passes a short-lived token. |
 | `session.rs` | saves the sign-in and renews it. A lock file stops two commands from renewing at once. |
 | `sync.rs` | `write pull`, `status` and `push`. Only changed files are sent, and the backend merges them. |
+| `settings.rs` | `write config`: addresses that stay between commands |
 | `live.rs` | follows a doc while others work on it |
 | `error.rs` | error codes and exit codes: 2 wrong input, 3 not allowed, 4 not found, 5 conflict, 1 anything else |
 
@@ -38,15 +39,18 @@ WRITE=target/debug/write ACCOUNTS_CLI=<path to silicon-accounts> crates/write-cl
 
 | Flag | Setting | What it does |
 | --- | --- | --- |
-| `--api-url` | `WRITE_API_URL` | Write's backend |
-| `--accounts-url` | `ACCOUNTS_URL` | Silicon Accounts |
+| `--write-backend-url` | `SILICON_WRITE_BACKEND_URL` | Write's backend |
+| `--accounts-backend-url` | `SILICON_ACCOUNTS_BACKEND_URL` | the Accounts backend |
 | `--home` | `SILICON_HOME` | the folder that holds `.write` (your home folder if not set) |
 
-A flag wins over the setting, then the addresses used at sign-in, then the defaults in `src/ctx.rs`.
+A flag wins over the setting, then what `write config set <name> <url>` saved, then the defaults in
+[`crates/write-endpoints`](../write-endpoints/src/lib.rs).
 
 ## Where data is kept
 
-- `~/.write/session.json`: the sign-in. Only you can read the file.
+- `~/.write/session.json`: the sign-in. Only you can read the file. Sign-ins at another Accounts are kept in
+  `~/.write/sessions/`, and a token is never sent to an Accounts that did not issue it.
+- `~/.write/config.json`: the saved addresses.
 - `<pulled folder>/.write/state.json`: which file is which doc, and the text as it was pulled. Without it, `push` can't
   tell what you changed.
 

@@ -35,8 +35,8 @@ They use a small stand-in for the backend and need nothing else.
 
 ## Settings, addresses and data
 
-It reads no settings and stores nothing. The default address is `DEFAULT_API_URL` in `src/client.rs`; pass another one to
-`Client::new`. Tokens are Accounts access tokens issued to the app `write`.
+It reads no settings and stores nothing. The default address is `DEFAULT_API_URL`, which comes from
+`crates/write-endpoints`; pass another one to `Client::new`. Only `https` is accepted, except on this computer. Tokens are Accounts access tokens issued to the app `write`.
 
 ## Things that surprise people
 

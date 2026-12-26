@@ -14,21 +14,119 @@
 //!   LibreOffice.
 //! - A PDF opens as it is. Its text is read with pdftotext.
 //!
-//! Every external tool runs in its own temporary directory with a time limit.
+//! None of those programs run here: files from people go to the converter (`crates/write-converter`), a
+//! program of its own without Write's data, secrets or a network. This file decides what to ask it for.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use axum::http::StatusCode;
 use base64::Engine;
-use tokio::process::Command;
+use serde_json::json;
+use write_converter::{Converter, Failure, Parcel, image_extension};
 use write_doc::pandoc::{self, PandocOut};
 use write_doc::{Block, Doc};
 
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
+pub use write_converter::image_type;
+
+/// Where files are converted.
+pub enum Converting {
+    /// By the converter at this address.
+    There(String),
+    /// In this program, without a box around it. Only on a developer's machine.
+    Here(Converter),
+    /// Nowhere: the setting is missing. Everything else works.
+    Nowhere,
+}
+
+impl Converting {
+    pub fn new(config: &crate::config::Config) -> Converting {
+        match &config.converter_url {
+            Some(url) => Converting::There(url.clone()),
+            None if config.dev => Converting::Here(Converter::new(config.programs.clone(), false, 2)),
+            None => {
+                tracing::error!("WRITE_CONVERTER_URL is not set: files can't be converted, and voice comments can't be saved");
+                Converting::Nowhere
+            }
+        }
+    }
+}
+
+/// How long a busy or restarting converter is asked again, and the longest one conversion may take.
+const ASK_AGAIN: Duration = Duration::from_secs(60);
+const LONGEST: Duration = Duration::from_secs(300);
+
+/// Has something converted; the operations are listed in `crates/write-converter/src/lib.rs`.
+pub async fn ask(state: &AppState, operation: &str, parcel: Parcel) -> Result<Parcel, Failure> {
+    let url = match &state.converter {
+        Converting::There(url) => format!("{url}/v1/{operation}"),
+        Converting::Here(converter) => {
+            let _slot = converter.slot(ASK_AGAIN).await.ok_or(Failure::Busy)?;
+            return converter.convert(operation, parcel).await;
+        }
+        Converting::Nowhere => return Err(Failure::Off("no converter is set up".into())),
+    };
+    let parcel = bytes::Bytes::from(parcel.pack());
+    let begun = tokio::time::Instant::now();
+    loop {
+        // A conversion changes nothing, so one that broke off can be asked for again.
+        let broke_off = match state.http.post(&url).body(parcel.clone()).timeout(LONGEST).send().await {
+            Ok(answer) if answer.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE => None,
+            Ok(answer) if answer.status().is_success() => match answer.bytes().await {
+                Ok(bytes) => return Parcel::unpack(&bytes).ok_or_else(|| Failure::Internal("the converter's answer isn't whole".into())),
+                Err(error) => Some(error),
+            },
+            Ok(answer) => {
+                let status = answer.status();
+                let error: serde_json::Value = answer.json().await.unwrap_or_default();
+                let message = error.pointer("/error/message").and_then(|m| m.as_str()).unwrap_or("").to_owned();
+                return Err(match error.pointer("/error/code").and_then(|c| c.as_str()) {
+                    Some("unreadable") => Failure::Unreadable(message),
+                    Some("too_long") => Failure::TooLong,
+                    Some("too_large") => Failure::TooLarge,
+                    Some("off") => Failure::Off(message),
+                    _ => Failure::Internal(format!("the converter answered {status}: {message}")),
+                });
+            }
+            Err(error) if error.is_timeout() && !error.is_connect() => return Err(Failure::TooLong),
+            Err(error) => Some(error),
+        };
+        if begun.elapsed() >= ASK_AGAIN {
+            if let Some(error) = broke_off {
+                tracing::error!(error = %error.without_url(), "the converter can't be reached");
+                return Err(Failure::Off("the converter can't be reached".into()));
+            }
+            return Err(Failure::Busy);
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+/// What a person is told when their file wasn't converted.
+fn told(failure: Failure) -> ApiError {
+    match failure {
+        Failure::Unreadable(why) => ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "unsupported_format", format!("The file couldn't be read: {why}"))
+            .hint("It may be damaged, or be another kind of file with that name."),
+        Failure::TooLarge => ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That's too large to convert.")
+            .hint("Try .docx, which needs less memory, or split it into smaller parts."),
+        Failure::TooLong => ApiError::unavailable("Converting the file took too long."),
+        Failure::Busy => ApiError::unavailable("Many files are being converted right now. Try again in a minute."),
+        Failure::Off(why) => {
+            tracing::error!(why, "a file couldn't be converted");
+            ApiError::unavailable("Files can't be converted right now.").hint("Everything else works. Try again later.")
+        }
+        Failure::Asked(why) | Failure::Internal(why) => ApiError::internal(why),
+    }
+}
+
+/// Has a file converted to one other file.
+async fn one(state: &AppState, operation: &str, parcel: Parcel, made: &str) -> ApiResult<Vec<u8>> {
+    let mut parcel = ask(state, operation, parcel).await.map_err(told)?;
+    parcel.take(made).ok_or_else(|| ApiError::internal(format!("the converter made no {made}")))
+}
 
 pub enum Opened {
     Doc { doc: Doc, images: Vec<(String, Vec<u8>, String)> },
@@ -49,41 +147,6 @@ pub fn openable(filename: &str) -> Option<&'static str> {
         "pdf" => "pdf",
         _ => return None,
     })
-}
-
-async fn run(program: &str, args: &[&str], cwd: &Path, stdin: Option<&[u8]>) -> ApiResult<Vec<u8>> {
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .current_dir(cwd)
-        .stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    // LibreOffice keeps its profile per run, so parallel conversions don't collide.
-    command.env("HOME", cwd);
-    let mut child = command
-        .spawn()
-        .map_err(|e| ApiError::unavailable(format!("{program} couldn't start: {e}")).hint("The file converters aren't installed on this server."))?;
-    if let Some(input) = stdin {
-        use tokio::io::AsyncWriteExt;
-        let mut pipe = child.stdin.take().unwrap();
-        pipe.write_all(input).await.map_err(ApiError::internal)?;
-        drop(pipe);
-    }
-    let output = tokio::time::timeout(TOOL_TIMEOUT, child.wait_with_output())
-        .await
-        .map_err(|_| ApiError::unavailable(format!("{program} took too long.")))?
-        .map_err(ApiError::internal)?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "unsupported_format",
-            format!("The file couldn't be read: {}", stderr.lines().last().unwrap_or("unknown error")),
-        ));
-    }
-    Ok(output.stdout)
 }
 
 /// A file that isn't what its name says.
@@ -116,11 +179,8 @@ pub async fn open(state: &AppState, filename: &str, bytes: &[u8]) -> ApiResult<O
         }
         "html" => {
             let text = text_of(bytes)?;
-            let dir = tempfile::tempdir().map_err(ApiError::internal)?;
-            tokio::fs::write(dir.path().join("input.html"), text.as_bytes()).await.map_err(ApiError::internal)?;
-            // No images are extracted: Pandoc would download whatever a web page's images link to, from this server.
-            // Pictures the page carries inside it (data: addresses) are taken from the doc instead.
-            let json = run(&state.config.pandoc, &["-f", "html", "-t", "json", "input.html"], dir.path(), None).await?;
+            // Pictures the page carries inside it (data: addresses) are taken from the doc; others are left alone.
+            let json = one(state, "web-page", Parcel::of("input.html", text.into_bytes()), "tree.json").await?;
             let value: serde_json::Value = serde_json::from_slice(&json).map_err(ApiError::internal)?;
             let doc = pandoc::from_pandoc(&value);
             let images = carried_images(state, &doc).await;
@@ -134,41 +194,20 @@ pub async fn open(state: &AppState, filename: &str, bytes: &[u8]) -> ApiResult<O
                     _ => "a Word file",
                 })
             })?;
-            let dir = tempfile::tempdir().map_err(ApiError::internal)?;
-            let name = format!("input.{kind}");
-            tokio::fs::write(dir.path().join(&name), bytes).await.map_err(ApiError::internal)?;
-            if kind != "docx" {
-                run(&state.config.soffice, &["--headless", "--norestore", "--convert-to", "docx", "--outdir", ".", &name], dir.path(), None).await?;
-                if !tokio::fs::try_exists(dir.path().join("input.docx")).await.unwrap_or(false) {
-                    return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "unsupported_format", "The file couldn't be read.")
-                        .hint("It may be damaged, or be another kind of file with that name."));
-                }
-            }
-            tokio::fs::write(dir.path().join("docx.lua"), pandoc::DOCX_READER).await.map_err(ApiError::internal)?;
-            let media = dir.path().join("media");
-            let media_arg = media.to_string_lossy().into_owned();
-            let json = run(&state.config.pandoc, &["-f", "docx.lua", "-t", "json", "--extract-media", &media_arg, "input.docx"], dir.path(), None).await?;
+            let mut made = ask(state, "office", Parcel::of(&format!("input.{kind}"), bytes.to_vec())).await.map_err(told)?;
+            let json = made.take("tree.json").ok_or_else(|| ApiError::internal("the converter made no tree.json"))?;
             let value: serde_json::Value = serde_json::from_slice(&json).map_err(ApiError::internal)?;
             let doc = pandoc::from_pandoc(&value);
-            // Images Pandoc pulled out of the file. Ones browsers can't show (Word's EMF and WMF drawings,
-            // TIFF, BMP) become PNGs.
-            let mut images = vec![];
-            for src in pandoc::images(&doc) {
-                let path = PathBuf::from(&src);
-                if (path.starts_with(dir.path()) || path.starts_with(&media))
-                    && let Ok(data) = tokio::fs::read(&path).await
-                {
-                    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-                    let image = match image_type(&data) {
-                        Some(kind) => (data, kind.to_owned()),
-                        None => match as_png(state, &data, &ext).await {
-                            Some(png) => (png, "image/png".to_owned()),
-                            None => (data, content_type(&src).to_owned()),
-                        },
-                    };
-                    images.push((src.clone(), image.0, image.1));
-                }
-            }
+            // The pictures that were in the file, by the name the doc calls them.
+            let types = made.about["pictures"].take();
+            let images = made
+                .files
+                .into_iter()
+                .filter_map(|(src, data)| {
+                    let kind = types[&src].as_str()?.to_owned();
+                    Some((src, data, kind))
+                })
+                .collect();
             Ok(Opened::Doc { doc, images })
         }
     }
@@ -331,80 +370,18 @@ async fn as_png(state: &AppState, data: &[u8], ext: &str) -> Option<Vec<u8>> {
     if ext.is_empty() || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
         return None;
     }
-    let dir = tempfile::tempdir().ok()?;
-    let name = format!("image.{ext}");
-    tokio::fs::write(dir.path().join(&name), data).await.ok()?;
-    run(&state.config.soffice, &["--headless", "--norestore", "--convert-to", "png", "--outdir", ".", &name], dir.path(), None).await.ok()?;
-    let png = tokio::fs::read(dir.path().join("image.png")).await.ok()?;
-    (image_type(&png) == Some("image/png")).then_some(png)
+    ask(state, "picture", Parcel::of(&format!("image.{ext}"), data.to_vec())).await.ok()?.take("image.png")
 }
 
-/// What kind of image these bytes are, from the bytes themselves (never the file's name): PNG,
-/// JPEG, GIF, WebP or SVG, the images every browser shows.
-pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some("image/jpeg")
-    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        Some("image/gif")
-    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        Some("image/webp")
-    } else {
-        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
-        let start = head.trim_start_matches('\u{feff}').trim_start();
-        let xml_like = start.starts_with("<?xml") || start.starts_with("<svg") || start.starts_with("<!--") || start.starts_with("<!DOCTYPE svg");
-        (xml_like && head.contains("<svg")).then_some("image/svg+xml")
-    }
-}
-
-/// The file extension for an image's content type.
-fn image_extension(content_type: &str) -> &'static str {
-    match content_type {
-        "image/jpeg" => "jpg",
-        "image/gif" => "gif",
-        "image/webp" => "webp",
-        "image/svg+xml" => "svg",
-        _ => "png",
-    }
-}
-
-pub fn content_type(name: &str) -> &'static str {
-    let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "bmp" => "image/bmp",
-        "tif" | "tiff" => "image/tiff",
-        "emf" => "image/emf",
-        "wmf" => "image/wmf",
-        "pdf" => "application/pdf",
-        _ => "application/octet-stream",
-    }
-}
-
-/// A PDF's actual page count. Poppler installs `pdfinfo` beside `pdftotext`; honour that
-/// directory when the latter is configured with an absolute path.
+/// A PDF's actual page count.
 pub async fn pdf_pages(state: &AppState, bytes: &[u8]) -> ApiResult<u64> {
-    let dir = tempfile::tempdir().map_err(ApiError::internal)?;
-    tokio::fs::write(dir.path().join("input.pdf"), bytes).await.map_err(ApiError::internal)?;
-    let program = Path::new(&state.config.pdftotext).with_file_name("pdfinfo");
-    let output = run(&program.to_string_lossy(), &["input.pdf"], dir.path(), None).await?;
-    String::from_utf8_lossy(&output)
-        .lines()
-        .find_map(|line| line.strip_prefix("Pages:").and_then(|n| n.trim().parse::<u64>().ok()))
-        .filter(|&n| n > 0)
-        .ok_or_else(|| not_a("a readable PDF file"))
+    let made = ask(state, "pdf-pages", Parcel::of("input.pdf", bytes.to_vec())).await.map_err(told)?;
+    made.about["pages"].as_u64().filter(|&n| n > 0).ok_or_else(|| not_a("a readable PDF file"))
 }
 
 /// The text of a PDF, as a doc.
 pub async fn pdf_text(state: &AppState, bytes: &[u8]) -> ApiResult<Doc> {
-    let dir = tempfile::tempdir().map_err(ApiError::internal)?;
-    tokio::fs::write(dir.path().join("input.pdf"), bytes).await.map_err(ApiError::internal)?;
-    let text = run(&state.config.pdftotext, &["-enc", "UTF-8", "input.pdf", "-"], dir.path(), None).await?;
+    let text = one(state, "pdf-text", Parcel::of("input.pdf", bytes.to_vec()), "text.txt").await?;
     let text = String::from_utf8_lossy(&text).replace('\u{c}', "\n\n").replace('\0', "");
     // pdftotext breaks every line; join lines inside a paragraph.
     let mut paragraphs = vec![];
@@ -430,58 +407,28 @@ pub async fn export(state: &AppState, doc: &Doc, title: &str, format: &str) -> A
     if format == "md" || format == "markdown" {
         return Ok(Exported { bytes: write_doc::to_markdown(doc).into_bytes(), content_type: "text/markdown; charset=utf-8", extension: "md" });
     }
-    let dir = tempfile::tempdir().map_err(ApiError::internal)?;
-    // Images: copies of the doc's own images and of pictures it carries inside it, so the converters can read
-    // them. Images from elsewhere become a link to the image: the converters would otherwise fetch any address
-    // a doc names, from this server.
+    let (content_type, extension) = match format.as_str() {
+        "txt" | "text" => ("text/plain; charset=utf-8", "txt"),
+        "html" => ("text/html; charset=utf-8", "html"),
+        "docx" => ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"),
+        "doc" => ("application/msword", "doc"),
+        "odt" => ("application/vnd.oasis.opendocument.text", "odt"),
+        "rtf" => ("application/rtf", "rtf"),
+        "pdf" => ("application/pdf", "pdf"),
+        other => return Err(ApiError::invalid(format!("Unknown format `{other}`.")).hint("Use md, txt, docx, doc, odt, rtf, html or pdf.")),
+    };
+    // Images: copies of the doc's own images and of pictures it carries inside it go along to the converter.
+    // Images from elsewhere become a link to the image: a doc can name any address.
     let mut doc = doc.without_suggestions();
-    let images = local_images(state, &doc, dir.path()).await;
+    let (images, mut files) = local_images(state, &doc).await?;
     keep_only_local_images(&mut doc, &images);
     let resolve = |src: &str| images.iter().find(|(s, _)| s == src).map(|(_, p)| p.clone()).unwrap_or_else(|| src.to_owned());
     let (tree, toc) = pandoc::to_pandoc(&doc, &PandocOut { image_src: Some(&resolve), title: Some(title.to_owned()) });
-    let json = serde_json::to_vec(&tree).map_err(ApiError::internal)?;
-    let pandoc_bin = state.config.pandoc.clone();
-    match format.as_str() {
-        "txt" | "text" => {
-            let out = run(&pandoc_bin, &["-f", "json", "-t", "plain", "--wrap=none"], dir.path(), Some(&json)).await?;
-            Ok(Exported { bytes: out, content_type: "text/plain; charset=utf-8", extension: "txt" })
-        }
-        "html" => {
-            let mut args = vec!["-f", "json", "-t", "html5", "--standalone", "--embed-resources", "--mathml"];
-            if toc {
-                args.push("--toc");
-            }
-            let out = run(&pandoc_bin, &args, dir.path(), Some(&json)).await?;
-            Ok(Exported { bytes: out, content_type: "text/html; charset=utf-8", extension: "html" })
-        }
-        "docx" | "doc" | "odt" | "rtf" | "pdf" => {
-            let filter = dir.path().join("colours.lua");
-            tokio::fs::write(&filter, pandoc::DOCX_FILTER).await.map_err(ApiError::internal)?;
-            let mut args = vec!["-f", "json", "-t", "docx", "--lua-filter", "colours.lua", "-o", "doc.docx"];
-            if toc {
-                args.push("--toc");
-            }
-            run(&pandoc_bin, &args, dir.path(), Some(&json)).await?;
-            if format == "docx" {
-                let bytes = tokio::fs::read(dir.path().join("doc.docx")).await.map_err(ApiError::internal)?;
-                return Ok(Exported {
-                    bytes,
-                    content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    extension: "docx",
-                });
-            }
-            run(&state.config.soffice, &["--headless", "--norestore", "--convert-to", &format, "--outdir", ".", "doc.docx"], dir.path(), None).await?;
-            let bytes = tokio::fs::read(dir.path().join(format!("doc.{format}"))).await.map_err(ApiError::internal)?;
-            let (bytes, content_type, extension) = match format.as_str() {
-                "doc" => (bytes, "application/msword", "doc"),
-                "odt" => (bytes, "application/vnd.oasis.opendocument.text", "odt"),
-                "rtf" => (mark_heading_rows(bytes, &doc), "application/rtf", "rtf"),
-                _ => (bytes, "application/pdf", "pdf"),
-            };
-            Ok(Exported { bytes, content_type, extension })
-        }
-        other => Err(ApiError::invalid(format!("Unknown format `{other}`.")).hint("Use md, txt, docx, doc, odt, rtf, html or pdf.")),
-    }
+    files.push(("tree.json".into(), serde_json::to_vec(&tree).map_err(ApiError::internal)?));
+    let parcel = Parcel { about: json!({ "format": extension, "toc": toc }), files };
+    let bytes = one(state, "download", parcel, &format!("doc.{extension}")).await?;
+    let bytes = if extension == "rtf" { mark_heading_rows(bytes, &doc) } else { bytes };
+    Ok(Exported { bytes, content_type, extension })
 }
 
 /// LibreOffice's rich text doesn't mark a table's heading row (`\trhdr`), so a table in it opened
@@ -588,20 +535,23 @@ fn keep_only_local_images(doc: &mut Doc, local: &[(String, String)]) {
     walk(&mut doc.blocks, local);
 }
 
-/// Copies the doc's uploaded images, and the pictures it carries inside it (`data:` addresses),
-/// into `dir`; returns (src in the doc, local path).
-async fn local_images(state: &AppState, doc: &Doc, dir: &Path) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = vec![];
+/// A doc's pictures: their src in the doc with their file name, and the files.
+type Pictures = (Vec<(String, String)>, Vec<(String, Vec<u8>)>);
+
+/// The doc's uploaded images, and the pictures it carries inside it (`data:` addresses). When the files can't
+/// be reached for a moment this is an error, so that nobody gets a file with pictures missing.
+async fn local_images(state: &AppState, doc: &Doc) -> ApiResult<Pictures> {
+    let mut names: Vec<(String, String)> = vec![];
+    let mut files = vec![];
     for src in pandoc::images(doc) {
-        if out.iter().any(|(s, _)| *s == src) {
+        if names.iter().any(|(s, _)| *s == src) {
             continue;
         }
         if let Some((_, data)) = data_uri(&src) {
             if let Some(kind) = image_type(&data) {
-                let local = dir.join(format!("carried-{}.{}", out.len(), image_extension(kind)));
-                if tokio::fs::write(&local, &data).await.is_ok() {
-                    out.push((src.clone(), local.to_string_lossy().into_owned()));
-                }
+                let name = format!("carried-{}.{}", names.len(), image_extension(kind));
+                files.push((name.clone(), data));
+                names.push((src, name));
             }
             continue;
         }
@@ -609,19 +559,17 @@ async fn local_images(state: &AppState, doc: &Doc, dir: &Path) -> Vec<(String, S
         let row: Option<(String, String)> = sqlx::query_as("select path, content_type from assets where id = $1")
             .bind(&id)
             .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten();
+            .await?;
         if let Some((path, content_type)) = row {
             // Upload names can be misleading, and converted Word drawings still have their old name.
-            let ext = image_extension(&content_type);
-            let local = dir.join(format!("{id}.{ext}"));
-            if tokio::fs::copy(state.config.data_dir.join(&path), &local).await.is_ok() {
-                out.push((src.clone(), local.to_string_lossy().into_owned()));
+            let name = format!("{id}.{}", image_extension(&content_type));
+            if let Some(data) = state.files.read(&path).await.map_err(crate::files::try_again)? {
+                files.push((name.clone(), data));
+                names.push((src, name));
             }
         }
     }
-    out
+    Ok((names, files))
 }
 
 #[cfg(test)]

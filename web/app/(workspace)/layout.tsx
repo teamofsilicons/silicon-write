@@ -8,14 +8,15 @@ import type { ReactNode } from "react";
 import { Providers } from "@/components/foundation/providers";
 import { AppShell } from "@/components/foundation/shell/app-shell";
 import { requireSession } from "@/lib/server/rsc";
-import { accountsOrigin } from "@/lib/server/site";
+import { siteLinks } from "@/lib/server/site";
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const session = await requireSession();
   if(session.account.kind !== "carbon") redirect("/sign-in?error=carbon_required");
+  const links = await siteLinks();
   return (
-    <Providers session={{ signedIn: true, account: session.account, expiresAt: session.expiresAt }}>
-      <AppShell account={session.account} accountsUrl={accountsOrigin()}>
+    <Providers links={links} session={{ signedIn: true, account: session.account, expiresAt: session.expiresAt }}>
+      <AppShell account={session.account} accountsUrl={links.accounts}>
         {children}
       </AppShell>
     </Providers>

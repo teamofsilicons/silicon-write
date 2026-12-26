@@ -94,6 +94,23 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   return parsed as T;
 }
 
+/**
+ * Sends a file to one of the service's upload paths. It goes from the browser straight to the service, never through this
+ * site, whose host refuses large bodies: this site only fetches the address, which works once and for two minutes.
+ */
+export async function upload<T>(path: string, form: FormData): Promise<T> {
+  const { url } = await request<{ url: string }>("/v1/uploads", { body: { path } });
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "POST", body: form, headers: { Accept: "application/json" }, credentials: "omit", cache: "no-store" });
+  } catch (error) {
+    throw networkError(error, "POST", path);
+  }
+  const parsed = await readBody(response).catch(() => null);
+  if (!response.ok) throw errorFromResponse(response, parsed, "POST", path);
+  return parsed as T;
+}
+
 export const api = {
   get: <T>(path: string, options?: Omit<RequestOptions, "method" | "body">) => request<T>(path, { ...options, method: "GET" }),
   post: <T>(path: string, body?: unknown, options?: Omit<RequestOptions, "method" | "body">) => request<T>(path, { ...options, method: "POST", body }),

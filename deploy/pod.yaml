@@ -1,0 +1,70 @@
+# What Write's backend needs to run as pods. The infrastructure project turns this into Kubernetes files.
+# deploy/pods/README.md says how the parts work together.
+name: write
+group: app
+host: backend.write.teamofsilicons.com
+serve: ["/write-api", "serve"]
+migrate: ["/write-api", "migrate"]
+port: 8080
+needs:
+  postgres: true
+  files:
+    - name: uploads
+      holds: Pictures in docs, and the originals of files people opened
+      env: WRITE_FILES_BUCKET
+      browser: false
+  valkey: false
+  other: []
+env:
+  WRITE_ENVIRONMENT: production. Then a missing address, bucket or secret stops the start
+  WRITE_FILES_BUCKET: The bucket for uploaded files
+  WRITE_CONVERTER_URL: Where the converter answers, http://write-converter:8080
+  WRITE_DATABASE_CONNECTIONS: The most database connections of one copy, 5 if not set
+  WRITE_MAIL_FROM: Who invitation emails come from
+  WRITE_LOG: How much is logged, "info" if not set
+  SILICON_WRITE_BACKEND_URL: This backend's own public address. It ends up in docs and notifications
+  SILICON_WRITE_URL: The website's address. It ends up in emails and notifications
+  SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
+  SILICON_CONTACTS_BACKEND_URL: Where Contacts answers
+  SILICON_ORGANIZATIONS_BACKEND_URL: Where Organizations answers
+  SILICON_TING_BACKEND_URL: Where Ting answers. It has no default
+secrets: [WRITE_DATABASE_URL, WRITE_APP_SECRET, WRITE_TICKET_SECRET, WRITE_ACCOUNTS_WEBHOOK_SECRET, WRITE_POSTMARK_TOKEN, WRITE_DEEPGRAM_API_KEY]
+# Each of these has a default that is right in production. A missing one of the others would only be noticed when
+# somebody waits for an email, a notification or a converted file, so the deploy should stop.
+optional: [WRITE_DATABASE_CONNECTIONS, WRITE_MAIL_FROM, WRITE_LOG, SILICON_ACCOUNTS_BACKEND_URL, SILICON_CONTACTS_BACKEND_URL, SILICON_ORGANIZATIONS_BACKEND_URL]
+# Everything through which a practice copy could reach real people or services. Write has no other way out:
+# - Ting sends notifications, and waiting ones go out as soon as a copy starts. Contacts gets new contacts.
+#   Accounts and Organizations are asked who somebody is. The three without a value here would be the real ones.
+# - Postmark sends emails, waiting ones too. Its own test token, POSTMARK_API_TEST, accepts them and sends nothing.
+# - Deepgram gets people's voice comments, and each one costs money.
+# The addresses must start with https://, as in production.
+practice_stand_ins: [SILICON_TING_BACKEND_URL, SILICON_ACCOUNTS_BACKEND_URL, SILICON_CONTACTS_BACKEND_URL, SILICON_ORGANIZATIONS_BACKEND_URL, WRITE_POSTMARK_TOKEN, WRITE_DEEPGRAM_API_KEY]
+calls: [accounts, contacts, organizations, ting]   # and outside: Postmark for emails, Deepgram for voice comments
+size: { cpu: 100m, memory: 192Mi, memory_limit: 1Gi, tmp: 16Mi }   # an uploaded file is held in memory while it is saved
+# One copy: live writing is only in its memory for now, so two people in one doc must be on the same copy. Everything
+# else works with several (deploy/pods/README.md).
+scale: { min: 1, max: 1 }
+update: stop_first
+live_connections: true
+max_request_mb: 60
+max_request_seconds: 300   # opening or downloading a large file waits for the converter
+stop_seconds: 30
+
+workers:
+  # Opens files from people, so it is kept away from everything: no secrets, no way out, and a box around
+  # each program it starts (crates/confine). The box needs Linux 5.19 or newer with Landlock switched on:
+  # `cat /sys/kernel/security/lsm` on the server must name landlock. Without it nothing is converted.
+  - name: converter
+    command: ["/converter"]
+    dockerfile: deploy/converter/Dockerfile
+    reachable: true
+    internet: false
+    secrets: []
+    health: true
+    # It converts one file at a time: at most 2 GB for the program and what it starts, 512 MB for the file and what
+    # is made from it, and the file itself. The rest is for what is filled until a limit is noticed. /tmp counts as memory.
+    size: { cpu: 250m, memory: 128Mi, memory_limit: 4Gi, tmp: 1Gi }
+    scale: { min: 1, max: 1 }
+
+jobs: []   # the server times its own work; each piece is done by one copy only
+data_today: postgres on the server, and files in a folder there

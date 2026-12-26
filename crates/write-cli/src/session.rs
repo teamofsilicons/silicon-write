@@ -3,6 +3,10 @@
 //! `write` process sharing the home: a lock file serialises it, and the rotated refresh token is
 //! written atomically before it is used, so parallel commands never present a used refresh token
 //! (which would end the whole sign-in).
+//!
+//! Sign-ins are kept per Silicon Accounts backend: `session.json` is the latest one, and signing in
+//! at another Accounts moves it to `sessions/<address>.json`. A token is only ever sent to the
+//! Accounts that issued it.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
@@ -135,38 +139,115 @@ impl Session {
     }
 }
 
-/// Where the session lives.
+/// Creates a directory only this user can open.
+fn private_dir(dir: &Path) -> Result<(), CliError> {
+    fs::create_dir_all(dir)
+        .map_err(|e| CliError::io(format!("Could not create {}: {e}.", dir.display()), e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
+}
+
+/// Writes a file atomically with mode 0600. `what` names it in an error.
+pub(crate) fn write_private(path: &Path, bytes: &[u8], what: &str) -> Result<(), CliError> {
+    let dir = path.parent().expect("files live in .write");
+    private_dir(dir)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let write = || -> std::io::Result<()> {
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)
+    };
+    write().map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        CliError::io(format!("Could not save {what} to {}: {e}.", path.display()), e)
+    })
+}
+
+/// Where the sessions live.
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: PathBuf,
+    /// The Silicon Accounts backend whose sign-in to use.
+    accounts_url: String,
 }
 
 impl Store {
-    pub fn new(home: &Path) -> Self {
+    /// The sign-in at one Silicon Accounts backend.
+    pub fn new(home: &Path, accounts_url: &str) -> Self {
         Self {
             dir: home.join(".write"),
+            accounts_url: accounts_url.to_owned(),
         }
     }
 
+    /// The latest sign-in's file.
     pub fn path(&self) -> PathBuf {
         self.dir.join("session.json")
     }
 
-    fn ensure_dir(&self) -> Result<(), CliError> {
-        fs::create_dir_all(&self.dir).map_err(|e| {
-            CliError::io(format!("Could not create {}: {e}.", self.dir.display()), e)
-        })?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700));
+    /// Where the sign-in at `accounts_url` is kept while another one is the latest.
+    fn kept_path(&self, accounts_url: &str) -> PathBuf {
+        let url = accounts_url.to_ascii_lowercase();
+        let name: String = url
+            .strip_prefix("https://")
+            .unwrap_or(&url)
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-') { c } else { '_' })
+            .collect();
+        self.dir.join("sessions").join(format!("{name}.json"))
+    }
+
+    /// The sign-in at this Accounts and its file.
+    fn find(&self) -> Result<Option<(PathBuf, Session)>, CliError> {
+        for path in [self.path(), self.kept_path(&self.accounts_url)] {
+            if let Some(session) = Self::read(&path)?.filter(|s| s.accounts_url == self.accounts_url) {
+                return Ok(Some((path, session)));
+            }
         }
-        Ok(())
+        Ok(None)
+    }
+
+    /// Why there is no sign-in to use. Says so when there is one, at another Accounts.
+    pub fn signed_out_error(&self) -> CliError {
+        let mut error = CliError::new(
+            "unauthorized",
+            "You are not signed in to Silicon Write.",
+            "Carbons: run `write login`. Silicons: `silicon-accounts login --app write | write login --token-stdin`.",
+        );
+        if let Ok(Some(latest)) = Self::read(&self.path())
+            && latest.accounts_url != self.accounts_url
+        {
+            error.message = format!(
+                "You are not signed in at {} (your last sign-in was at {}).",
+                self.accounts_url, latest.accounts_url
+            );
+        }
+        error
+    }
+
+    fn ensure_dir(&self) -> Result<(), CliError> {
+        private_dir(&self.dir)
     }
 
     pub fn load(&self) -> Result<Option<Session>, CliError> {
-        let path = self.path();
-        match fs::read(&path) {
+        Ok(self.find()?.map(|(_, session)| session))
+    }
+
+    fn read(path: &Path) -> Result<Option<Session>, CliError> {
+        match fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|e| {
                 CliError::new(
                     "session_unreadable",
@@ -185,42 +266,39 @@ impl Store {
         }
     }
 
-    /// Writes the session atomically with mode 0600.
+    /// Saves the chosen sign-in where it is kept (atomically, mode 0600).
     pub fn save(&self, session: &Session) -> Result<(), CliError> {
-        self.ensure_dir()?;
-        let path = self.path();
-        let tmp = self
-            .dir
-            .join(format!(".session.json.{}.tmp", std::process::id()));
+        let path = self.find()?.map_or_else(|| self.path(), |(path, _)| path);
+        Self::write(&path, session)
+    }
+
+    fn write(path: &Path, session: &Session) -> Result<(), CliError> {
         let json = serde_json::to_vec_pretty(session).expect("sessions serialize");
-        let write = || -> std::io::Result<()> {
-            let mut options = OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options.open(&tmp)?;
-            file.write_all(&json)?;
-            file.sync_all()?;
-            fs::rename(&tmp, &path)
-        };
-        write().map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            CliError::io(
-                format!("Could not save the sign-in to {}: {e}.", path.display()),
-                e,
-            )
-        })
+        write_private(path, &json, "the sign-in")
+    }
+
+    /// Makes a new sign-in the latest one. A sign-in at another Silicon Accounts is kept.
+    pub async fn sign_in(&self, session: &Session) -> Result<(), CliError> {
+        let _lock = self.lock().await?;
+        if let Ok(Some(latest)) = Self::read(&self.path())
+            && latest.accounts_url != session.accounts_url
+        {
+            Self::write(&self.kept_path(&latest.accounts_url), &latest)?;
+        }
+        Self::write(&self.path(), session)?;
+        let _ = fs::remove_file(self.kept_path(&session.accounts_url));
+        Ok(())
     }
 
     pub fn delete(&self) -> Result<bool, CliError> {
-        match fs::remove_file(self.path()) {
+        let Some((path, _)) = self.find()? else {
+            return Ok(false);
+        };
+        match fs::remove_file(&path) {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(CliError::io(
-                format!("Could not delete {}: {e}.", self.path().display()),
+                format!("Could not delete {}: {e}.", path.display()),
                 e,
             )),
         }
@@ -258,15 +336,6 @@ pub fn accounts_client(url: &str) -> Result<AccountsClient, CliError> {
         .user_agent(format!("write/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(CliError::from)
-}
-
-/// Why the session can't give a token.
-pub fn signed_out_error() -> CliError {
-    CliError::new(
-        "unauthorized",
-        "You are not signed in to Silicon Write.",
-        "Carbons: run `write login`. Silicons: `silicon-accounts login --app write | write login --token-stdin`.",
-    )
 }
 
 /// A [`TokenProvider`] backed by the session file.
@@ -311,7 +380,7 @@ impl SessionProvider {
         rejected: &str,
     ) -> Result<Session, CliError> {
         let _lock = self.store.lock().await?;
-        let on_disk = self.store.load()?.ok_or_else(signed_out_error)?;
+        let on_disk = self.store.load()?.ok_or_else(|| self.store.signed_out_error())?;
         if current
             .as_ref()
             .is_some_and(|session| session.account.uuid != on_disk.account.uuid)
@@ -406,7 +475,11 @@ pub async fn revoke(accounts_url: &str, token: &str) -> Result<(), CliError> {
     } else {
         "access_token"
     };
-    let response = reqwest::Client::new()
+    // The token goes to the Accounts that issued it and nowhere else, so redirects aren't followed.
+    let response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap_or_default()
         .post(&url)
         .header("user-agent", format!("write/{}", env!("CARGO_PKG_VERSION")))
         .form(&[("token", token), ("token_type_hint", hint), ("client_id", APP_ID)])
@@ -416,7 +489,7 @@ pub async fn revoke(accounts_url: &str, token: &str) -> Result<(), CliError> {
             CliError::new(
                 "network",
                 format!("Could not reach Silicon Accounts at {accounts_url} to end the sign-in: {e}."),
-                "Check your connection and the Silicon Accounts URL (--accounts-url / ACCOUNTS_URL).",
+                "Check your connection and the Silicon Accounts address (--accounts-backend-url or SILICON_ACCOUNTS_BACKEND_URL).",
             )
         })?;
     if response.status().is_success() {
@@ -464,7 +537,7 @@ mod tests {
     #[test]
     fn saves_atomically_with_private_mode() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path());
+        let store = Store::new(dir.path(), &sample().accounts_url);
         assert!(store.load().unwrap().is_none());
         store.save(&sample()).unwrap();
         let loaded = store.load().unwrap().unwrap();
@@ -485,9 +558,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sign_ins_are_kept_per_accounts_backend() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = |url: &str| Store::new(dir.path(), url);
+        let at = |url: &str, id: &str| Session {
+            accounts_url: url.into(),
+            account: SessionAccount { uuid: id.into(), id: id.into(), ..Default::default() },
+            ..sample()
+        };
+        let id = |store: &Store| store.load().unwrap().map(|s| s.account.id);
+        let ours = "https://backend.accounts.teamofsilicons.com";
+        let theirs = "https://backend.accounts.example.com";
+        let (tos, other) = (store(ours), store(theirs));
+        assert_eq!(tos.signed_out_error().message, "You are not signed in to Silicon Write.");
+        tos.sign_in(&at(ours, "c:tos")).await.unwrap();
+        assert_eq!(id(&tos).as_deref(), Some("c:tos"));
+
+        // Another company's Accounts never sees that sign-in, and needs its own. The same goes for
+        // the address Accounts had before.
+        for elsewhere in [&other, &store("https://accounts.teamofsilicons.com")] {
+            assert_eq!(id(elsewhere), None);
+            assert!(!elsewhere.delete().unwrap());
+            assert!(elsewhere.signed_out_error().message.contains(ours));
+        }
+        other.sign_in(&at(theirs, "c:other")).await.unwrap();
+        assert_eq!(id(&other).as_deref(), Some("c:other"));
+        assert_eq!(id(&tos).as_deref(), Some("c:tos"), "the first one is kept");
+
+        // Saving after a refresh, and signing out, touch only the chosen one.
+        tos.save(&at(ours, "c:renamed")).unwrap();
+        assert_eq!(id(&tos).as_deref(), Some("c:renamed"));
+        assert_eq!(id(&other).as_deref(), Some("c:other"));
+        assert!(other.delete().unwrap());
+        assert_eq!(id(&other), None);
+        assert_eq!(id(&tos).as_deref(), Some("c:renamed"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: PathBuf| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(tos.kept_path(ours)), 0o600);
+            assert_eq!(mode(dir.path().join(".write/sessions")), 0o700);
+        }
+    }
+
+    #[tokio::test]
     async fn adopts_tokens_another_process_already_refreshed() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path());
+        let store = Store::new(dir.path(), &sample().accounts_url);
         let mut stale = sample();
         stale.expires_at = now() - 10;
         // Another process refreshed and saved new tokens.
@@ -508,7 +625,7 @@ mod tests {
     async fn never_adopts_or_refreshes_a_different_identity() {
         for expires_at in [now() + 1800, now() - 10] {
             let dir = tempfile::tempdir().unwrap();
-            let store = Store::new(dir.path());
+            let store = Store::new(dir.path(), &sample().accounts_url);
             let mut original = sample();
             original.expires_at = now() - 10;
             let mut replacement = sample();

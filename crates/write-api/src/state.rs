@@ -16,6 +16,8 @@ pub struct AppState(pub Arc<Inner>);
 pub struct Inner {
     pub config: Config,
     pub db: PgPool,
+    pub files: crate::files::Files,
+    pub converter: crate::convert::Converting,
     pub accounts: AccountsClient,
     pub jwks: RwLock<Option<(silicon_accounts_client::types::Jwks, Instant)>>,
     pub rooms: Rooms,
@@ -23,6 +25,8 @@ pub struct Inner {
     pub http: reqwest::Client,
     pub voice_slots: tokio::sync::Semaphore,
     pub ting: crate::ting::Ting,
+    /// Says when this copy was asked to stop. Anything that stays open longer than a request ends then.
+    pub stopping: crate::stopping::Stopping,
 }
 
 impl std::ops::Deref for AppState {

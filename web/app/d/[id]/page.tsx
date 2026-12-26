@@ -13,6 +13,7 @@ import { Providers } from "@/components/foundation/providers";
 import { WorkspaceDocPage } from "@/components/workspace/workspace-doc-page";
 import { apiFetch, getSession } from "@/lib/server/rsc";
 import { serverEnv } from "@/lib/server/env";
+import { siteLinks } from "@/lib/server/site";
 import type { Account, Doc, LiveTicket } from "@/lib/write/types";
 
 export const dynamic = "force-dynamic";
@@ -64,7 +65,7 @@ export default async function DocRoute({ params }: { params: Promise<{ id: strin
     ? { uuid: session.account.uuid, id: session.account.id, kind: session.account.kind, display_name: session.account.display_name, pfp_url: session.account.pfp_url ?? "" }
     : null;
   return (
-    <Providers session={{ signedIn, account: session?.account ?? null, expiresAt: session?.expiresAt ?? null }}>
+    <Providers links={await siteLinks()} session={{ signedIn, account: session?.account ?? null, expiresAt: session?.expiresAt ?? null }}>
       {doc ? <WorkspaceDocPage initialDoc={doc} account={account} initialLiveTicket={initialLiveTicket} /> : <EmailGate docId={id} />}
     </Providers>
   );

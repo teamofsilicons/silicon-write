@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, FileUp, FolderOpen, RotateCcw } from "lucide-react";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
-import { api } from "@/lib/client/api";
+import { api, upload } from "@/lib/client/api";
 import { useRefreshLibrary } from "@/lib/write/queries";
 import { classifyImportError, createImportBatch, IMPORT_ACCEPT, planImport, runImportBatch, type ImportBatch, type ImportTransport } from "@/lib/write/import-files";
 import type { Doc, Folder } from "@/lib/write/types";
@@ -16,7 +16,7 @@ const transport: ImportTransport<File> = {
     const form = new FormData();
     form.append("file", file, file.name);
     if (folderId) form.append("folder_id", folderId);
-    return api.post<Doc>("/v1/docs/import", undefined, { raw: form });
+    return upload<Doc>("/v1/docs/import", form);
   },
   describeError: classifyImportError,
 };

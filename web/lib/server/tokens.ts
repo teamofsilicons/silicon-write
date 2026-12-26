@@ -66,6 +66,7 @@ async function tokenCall(form: Record<string, string>, headers: Record<string, s
       re: Number.isFinite(refreshEnds) ? refreshEnds : previous?.re ?? now + NINE_HUNDRED_DAYS,
       scope: body.scope ?? previous?.scope ?? "profile",
       acct: account,
+      ab: env.accountsApiUrl,
     },
   };
 }

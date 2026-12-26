@@ -96,7 +96,7 @@ def main():
     ]))["SecretString"])
     if secret["WRITE_BIND"] != "127.0.0.1:4371" or secret["WRITE_DATA_DIR"] != "/var/lib/silicon-write/data":
         raise ValueError("Unexpected runtime data location or listener")
-    if secret["WRITE_API_URL"] != "https://api.write.teamofsilicons.com" or secret["WRITE_ENVIRONMENT"] != "production":
+    if secret["SILICON_WRITE_BACKEND_URL"] != "https://backend.write.teamofsilicons.com" or secret["WRITE_ENVIRONMENT"] != "production":
         raise ValueError("Unexpected production origin/environment")
     for name in ["pandoc", "soffice", "pdftotext", "pdfinfo", "ffmpeg"]:
         (release / "converters" / name).symlink_to("converter.py")
@@ -146,7 +146,7 @@ UMask=0077
 [Install]
 WantedBy=multi-user.target
 """)
-    write("/etc/silicon-write-caddy/Caddyfile", """api.write.teamofsilicons.com {
+    write("/etc/silicon-write-caddy/Caddyfile", """backend.write.teamofsilicons.com {
     encode zstd gzip
     reverse_proxy 127.0.0.1:4371 {
         header_up X-Forwarded-For {remote_host}

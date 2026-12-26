@@ -17,10 +17,10 @@ def main():
     parser.add_argument("--owner-home", required=True)
     parser.add_argument("--silicon-home", required=True)
     parser.add_argument("--viewer-home", required=True)
-    parser.add_argument("--api-url", required=True)
+    parser.add_argument("--write-backend-url", required=True)
     parser.add_argument("--output", type=pathlib.Path, required=True)
     args = parser.parse_args()
-    if urllib.parse.urlsplit(args.api_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
+    if urllib.parse.urlsplit(args.write_backend_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
         parser.error("Live CLI fixtures must use a loopback test API.")
     args.output.mkdir(parents=True, exist_ok=True)
     processes = []
@@ -28,7 +28,7 @@ def main():
     checks = []
 
     def command(home, *words):
-        return [args.write, "--home", home, "--api-url", args.api_url, "--json", *words]
+        return [args.write, "--home", home, "--write-backend-url", args.write_backend_url, "--json", *words]
 
     def run(home, *words, stdin=None, expected=0):
         result = subprocess.run(command(home, *words), input=stdin, text=True, capture_output=True, timeout=20)

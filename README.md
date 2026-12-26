@@ -9,6 +9,9 @@ service's HTTP API is [`docs/api.md`](docs/api.md).
 | Folder | Kind | What |
 | --- | --- | --- |
 | [`crates/write-doc`](crates/write-doc/README.md) | Rust library | The doc model (node for node the editor's schema), exact Markdown in and out, every other format through Pandoc's tree, the live Yjs form and minimal patching, history and per-account undo. |
+| [`crates/write-endpoints`](crates/write-endpoints/src/lib.rs) | Rust library | Every address the backend, the client and the command line use, in one file. |
+| [`crates/write-converter`](crates/write-converter/src/lib.rs) | Rust program | Converts files for the service with Pandoc, LibreOffice, Poppler and ffmpeg, away from its data and the network. |
+| [`crates/confine`](crates/confine/src/lib.rs) | Rust library | The box around each program that opens somebody's file. |
 | [`crates/write-api`](crates/write-api/README.md) | Rust service (`write-api`) | The API behind the web editor and the CLI: docs and folders, sharing, live editing over y-websocket, comments, suggestions, versions, formats, notifications through Silicon Ting. Postgres. |
 | [`crates/silicon-write-client`](crates/silicon-write-client/README.md) | Rust library | A typed client for every route of the API. |
 | [`crates/write-cli`](crates/write-cli/README.md) | Rust CLI (`write`) | Everything the web editor can do, for Silicons (and Carbons): Markdown reads, exact edits, pull/push of a folder of `.md` files, comments, suggestions, versions, sharing. `write docs` prints the guide. |
@@ -68,7 +71,7 @@ scripts/dev.sh --detach            # write-api on http://127.0.0.1:4371, its dat
 cd web && pnpm install && pnpm dev # http://localhost:4370
 
 # 4. The CLI:
-cargo build -p write-cli && ./target/debug/write --api-url http://127.0.0.1:4371 --accounts-url http://localhost:9890 login
+cargo build -p write-cli && ./target/debug/write --write-backend-url http://127.0.0.1:4371 --accounts-backend-url http://localhost:9890 login
 ```
 
 ## Tests
@@ -118,14 +121,31 @@ The same choices are on GitHub under Actions > CI > Run workflow. The four jobs 
 
 ## Configuration (the service)
 
-`WRITE_DATABASE_URL`, `WRITE_APP_SECRET`, `WRITE_TICKET_SECRET` (32+ characters) are required. Optional:
-`WRITE_BIND` (127.0.0.1:4371), `WRITE_API_URL` (its public URL; live connections use it), `WRITE_WEB_URL` (links in
-notifications and emails, image addresses), `ACCOUNTS_URL`, `WRITE_APP_ID` (write), `WRITE_DATA_DIR` (uploaded files),
-`WRITE_TING_URL` and `WRITE_TING_APP_ID` (notifications wait in the outbox until Ting is set), `WRITE_POSTMARK_TOKEN`
-and `WRITE_MAIL_FROM` (invitation emails), `WRITE_ACCOUNTS_WEBHOOK_SECRET`, `WRITE_PANDOC`, `WRITE_SOFFICE`,
-`WRITE_PDFTOTEXT`, `WRITE_ENVIRONMENT=development` (only for local development: the outbox page, plain-HTTP Accounts).
+[`.env.example`](.env.example) lists every setting, and [the backend's guide](crates/write-api/README.md#settings-and-addresses)
+explains them. `WRITE_DATABASE_URL`, `WRITE_APP_SECRET` and `WRITE_TICKET_SECRET` (32+ characters) are always required; in
+production the two own addresses and a bucket for uploaded files (`WRITE_FILES_BUCKET`) too.
 
-In production, run Pandoc, LibreOffice and pdftotext where they have no network access: files people open can name
-outside resources.
+In production, files people open are converted by a program of its own without a network or secrets, because they can
+name outside resources: [`crates/write-converter`](crates/write-converter/src/lib.rs). How the backend runs in
+pods is in [`deploy/pods`](deploy/pods/README.md).
+
+## Addresses
+
+Pages are on `write.teamofsilicons.com` (Vercel) and the service is on `backend.write.teamofsilicons.com` (AWS).
+Every address the code uses is in one file: `crates/write-endpoints/src/lib.rs` for the service, the client and the CLI,
+and `web/lib/endpoints.ts` for the site. All of them can be changed without a new build:
+
+| Setting | What it is |
+| --- | --- |
+| `SILICON_WRITE_BACKEND_URL` | this service's public address; live connections use it |
+| `SILICON_WRITE_URL` | the site: links in notifications and emails, image addresses |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts |
+| `SILICON_CONTACTS_BACKEND_URL` | Silicon Contacts |
+| `SILICON_ORGANIZATIONS_BACKEND_URL` | Silicon Organizations |
+| `SILICON_TING_BACKEND_URL` | Silicon Ting; notifications wait in the outbox until it is set |
+
+The site also takes `SILICON_ACCOUNTS_URL`, `SILICON_APPS_URL`, `SILICON_ORGANIZATIONS_URL` and `SILICON_TING_URL` for the
+pages it links to. Whoever runs their own Silicon Accounts only needs to set its backend: it names its sign-in page itself.
+Backends must use `https`, except on this machine. The service never calls the site.
 
 No telemetry anywhere.

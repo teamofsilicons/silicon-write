@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/write-doc", "crates/write-api", "crates/silicon-write-client", "crates/write-cli"]
+members = ["crates/write-doc", "crates/write-endpoints", "crates/confine", "crates/write-converter", "crates/write-api", "crates/silicon-write-client", "crates/write-cli"]
 
 [workspace.package]
 version = "0.2.0"
@@ -11,9 +11,10 @@ rust-version = "1.90"
 
 [workspace.dependencies]
 yrs = { version = "0.28", features = ["sync"] }
-silicon-accounts-client = "0.9.1"
+silicon-accounts-client = { git = "https://github.com/teamofsilicons/silicon-accounts", rev = "595da90ad98bf89e1e59ab2104083524ed0bb684" }
 axum = { version = "0.8", features = ["ws", "macros"] }
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "time", "json", "macros", "migrate"] }
+# Before 0.9.1, a request that was dropped during BEGIN left an open transaction to the next one.
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "time", "json", "macros", "migrate"] }
 comrak = { version = "0.56", default-features = false }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
@@ -38,3 +39,8 @@ tempfile = "3"
 
 [profile.dev]
 debug = 0
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

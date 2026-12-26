@@ -14,7 +14,7 @@ calls the backend with their tokens and checks the answers.
 
 | File | What it does |
 | --- | --- |
-| `api/*.test.mjs` | the tests: library, content, formats, live editing, comments, versions, sharing, notifications |
+| `api/*.test.mjs` | the tests: library, content, formats, live editing, uploads, comments, versions, sharing, notifications |
 | `api/cross-site.test.mjs` | checks that calls from other websites are safe: a sign-in cookie gets nothing from the backend, the backend never allows or sets cookies, and other sites can't read the website's answers |
 | `lib/stack.mjs` | makes accounts, signs them in and calls the backend |
 | `ting-stub.mjs` | stands in for Silicon Ting and keeps what it was sent, so tests can read it |

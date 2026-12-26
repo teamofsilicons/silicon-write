@@ -10,6 +10,7 @@ import { usePathname } from "next/navigation";
 import { LayoutGroup, motion } from "motion/react";
 import { ArrowUpRight, BookOpen, Store } from "lucide-react";
 import { motionTokens } from "@teamofsilicons/silicon-ui/motion-tokens";
+import { useSiteLinks } from "@/components/foundation/site-links";
 import { appConfig } from "@/lib/app.config";
 import { navigationType, navItemFor } from "@/lib/navigation";
 import styles from "./shell.module.css";
@@ -47,6 +48,7 @@ export function NavList({ id, onNavigate }: { id: string; onNavigate?: () => voi
 
 /** The app's documentation and its page in the Silicon Apps store (they open in a new tab). */
 export function OutsideLinks() {
+  const { store } = useSiteLinks();
   return (
     <div>
       <p className={styles.groupLabel}>Resources</p>
@@ -60,7 +62,7 @@ export function OutsideLinks() {
           </a>
         </li>
         <li>
-          <a href={appConfig.links.store} target="_blank" rel="noopener" data-sq="surface" className={styles.navLink}>
+          <a href={store} target="_blank" rel="noopener" data-sq="surface" className={styles.navLink}>
             <Store size={18} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>In the Silicon Apps store</span>
             <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" className={styles.external} />

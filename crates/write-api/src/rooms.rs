@@ -34,6 +34,9 @@ use crate::state::AppState;
 
 /// Server-to-client JSON messages travel as y-websocket message type 100.
 pub const MSG_EVENT: u8 = 100;
+/// Something is sent on every live connection this often: a load balancer closes a silent one, and so does y-websocket
+/// after 30 seconds.
+const SIGN_OF_LIFE: Duration = Duration::from_secs(20);
 const CHECKPOINT_EVERY: i64 = 200;
 
 mod validation;
@@ -57,6 +60,22 @@ pub struct Room {
     /// When the room was last asked for (milliseconds), so an idle room is never dropped while a request is about to
     /// use it.
     touched: std::sync::atomic::AtomicU64,
+}
+
+/// This copy is stopping. The browser connects again once there is a new one.
+fn restarting() -> WsMessage {
+    WsMessage::Close(Some(CloseFrame {
+        code: 1012,
+        reason: "Restarting. Connect again.".into(),
+    }))
+}
+
+/// Something went wrong here, not with what the browser sent. It connects again and sends what isn't saved.
+fn try_again() -> WsMessage {
+    WsMessage::Close(Some(CloseFrame {
+        code: 1013,
+        reason: "Connect again in a moment.".into(),
+    }))
 }
 
 fn now_ms() -> u64 {
@@ -247,6 +266,7 @@ impl Rooms {
             };
             if due && let Err(e) = index(state, room).await {
                 tracing::warn!(doc = %room.doc_id, error = %e.message, "indexing failed");
+                room.inner.lock().await.index_due.get_or_insert(Instant::now() + Duration::from_secs(30));
             }
         }
         let mut map = self.map.lock().await;
@@ -307,14 +327,15 @@ impl Rooms {
     }
 }
 
-async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
-    let doc = crate::access::load_doc(state, doc_id).await?;
+/// A doc put together from what is stored: the newest checkpoint and the changes after it. Also the numbers of that
+/// checkpoint and of the last change.
+pub async fn stored(db: &mut sqlx::PgConnection, doc_id: &str) -> ApiResult<(yrs::Doc, i64, i64)> {
     let ydoc = ydoc::new_ydoc(1);
     let checkpoint: Option<(i64, Vec<u8>)> = sqlx::query_as(
         "select seq, state from doc_checkpoints where doc_id = $1 order by seq desc limit 1",
     )
     .bind(doc_id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *db)
     .await?;
     let from = checkpoint.as_ref().map(|c| c.0).unwrap_or(0);
     let updates: Vec<(i64, Vec<u8>)> = sqlx::query_as(
@@ -322,7 +343,7 @@ async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
     )
     .bind(doc_id)
     .bind(from)
-    .fetch_all(&state.db)
+    .fetch_all(&mut *db)
     .await?;
     {
         let mut txn = ydoc.transact_mut();
@@ -335,12 +356,22 @@ async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
                 .map_err(ApiError::internal)?;
         }
     }
-    let seq = updates.last().map(|u| u.0).unwrap_or(from).max(doc.seq);
+    let last = updates.last().map(|u| u.0).unwrap_or(from);
+    Ok((ydoc, from, last))
+}
+
+async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
+    let doc = crate::access::load_doc(state, doc_id).await?;
+    let (ydoc, from, last) = stored(&mut *state.db.acquire().await?, doc_id).await?;
+    let seq = last.max(doc.seq);
     let clients: Vec<(i64, String)> =
         sqlx::query_as("select client_id, author_uuid from doc_clients where doc_id = $1")
             .bind(doc_id)
             .fetch_all(&state.db)
             .await?;
+    // The room before this one may have ended before it told search about its last changes.
+    let search_is_behind: bool =
+        sqlx::query_scalar("select seq > indexed_seq from docs where id = $1").bind(doc_id).fetch_one(&state.db).await?;
     let captured = Arc::new(std::sync::Mutex::new(vec![]));
     let sink = captured.clone();
     ydoc.observe_update_v1(
@@ -365,7 +396,7 @@ async fn load(state: &AppState, doc_id: &str) -> ApiResult<Room> {
             events: crate::events::journal::Journal::default(),
             last_used: Instant::now(),
             deleted: doc.deleted_at.is_some(),
-            index_due: None,
+            index_due: search_is_behind.then(Instant::now),
             poisoned: false,
         }),
     })
@@ -472,30 +503,6 @@ impl RoomState {
         self.ydoc
             .transact()
             .encode_state_as_update_v1(&StateVector::default())
-    }
-
-    /// Stores what the last transactions changed and sends it to everyone else.
-    async fn commit(
-        &mut self,
-        state: &AppState,
-        doc_id: &str,
-        author: &str,
-        origin: Origin,
-        skip_conn: Option<u64>,
-    ) -> ApiResult<Vec<i64>> {
-        let seq_before = self.seq;
-        match self.store(state, doc_id, author, origin, skip_conn).await {
-            Ok(seqs) => Ok(seqs),
-            Err(error) => {
-                // What's in memory now differs from what's stored: start again from storage.
-                self.seq = seq_before;
-                self.poisoned = true;
-                for conn in self.conns.values() {
-                    let _ = conn.tx.send(WsMessage::Close(None));
-                }
-                Err(error)
-            }
-        }
     }
 
     async fn store(
@@ -667,10 +674,11 @@ pub async fn edit_expecting<T>(
     if !copy.changed() {
         return Ok((result, inner.seq));
     }
-    inner.take(state, doc_id, author, &copy).await?;
+    let mut ahead = Ahead::of(&mut inner);
+    ahead.take(state, doc_id, author, &copy).await?;
     // The browser attributes an update as it arrives, so publish its new client id first.
-    inner.broadcast_authors(state).await;
-    inner.commit(state, doc_id, author, origin, None).await?;
+    ahead.broadcast_authors(state).await;
+    ahead.commit(state, doc_id, author, origin, None).await?;
     let seq = inner.seq;
     drop(inner);
     // Changes made through the API (a Silicon's edit, a restore) are searchable as soon as the call returns.
@@ -729,9 +737,10 @@ pub async fn write_version(
     check(&before, &ydoc::read_doc(&copy.doc))?;
     let mut last: Option<Copy> = None;
     if copy.changed() {
-        inner.take(state, doc_id, author, &copy).await?;
-        inner.broadcast_authors(state).await;
-        inner
+        let mut ahead = Ahead::of(&mut inner);
+        ahead.take(state, doc_id, author, &copy).await?;
+        ahead.broadcast_authors(state).await;
+        ahead
             .commit(
                 state,
                 doc_id,
@@ -771,12 +780,13 @@ pub async fn write_version(
             }
             conflicts.push((conflict, made.then_some(id)));
         }
-        for copy in &copies {
-            inner.take(state, doc_id, author, copy).await?;
-        }
         if !copies.is_empty() {
-            inner.broadcast_authors(state).await;
-            inner
+            let mut ahead = Ahead::of(&mut inner);
+            for copy in &copies {
+                ahead.take(state, doc_id, author, copy).await?;
+            }
+            ahead.broadcast_authors(state).await;
+            ahead
                 .commit(state, doc_id, author, Origin::Suggestion, None)
                 .await?;
         }
@@ -803,6 +813,54 @@ fn colour_for(uuid: &str) -> &'static str {
     COLOURS[hash as usize % COLOURS.len()]
 }
 
+/// The room while its memory is ahead of what is stored: from before a change is merged into the live doc until it is
+/// committed. When that isn't reached, for whatever reason, this memory isn't used any further: everyone connects again,
+/// and the doc is loaded anew.
+struct Ahead<'a> {
+    room: &'a mut RoomState,
+    stored: bool,
+}
+
+impl<'a> Ahead<'a> {
+    fn of(room: &'a mut RoomState) -> Self {
+        Ahead { room, stored: false }
+    }
+
+    /// Stores what the last transactions changed and sends it to everyone else.
+    async fn commit(mut self, state: &AppState, doc_id: &str, author: &str, origin: Origin, skip_conn: Option<u64>) -> ApiResult<Vec<i64>> {
+        let seqs = self.room.store(state, doc_id, author, origin, skip_conn).await?;
+        self.stored = true;
+        Ok(seqs)
+    }
+}
+
+impl std::ops::Deref for Ahead<'_> {
+    type Target = RoomState;
+    fn deref(&self) -> &RoomState {
+        self.room
+    }
+}
+
+impl std::ops::DerefMut for Ahead<'_> {
+    fn deref_mut(&mut self) -> &mut RoomState {
+        self.room
+    }
+}
+
+impl Drop for Ahead<'_> {
+    fn drop(&mut self) {
+        if self.stored {
+            return;
+        }
+        self.room.poisoned = true;
+        self.room.index_due = None;
+        for conn in self.room.conns.values() {
+            let _ = conn.tx.send(try_again());
+        }
+        self.room.events.wake();
+    }
+}
+
 /// A copy of the doc a change is made on, before what it changed is merged into the live doc.
 struct Copy {
     /// The copy's own client id, which becomes the author's.
@@ -820,14 +878,20 @@ impl Copy {
 }
 
 impl RoomState {
-    /// Refuses changes to a doc being reloaded or in the trash, or (with `expect_seq`) one that
-    /// changed meanwhile.
-    fn editable(&self, expect_seq: Option<i64>) -> ApiResult<()> {
+    /// Whether memory still is what's stored. Someone who waited for the room can find that it was given up meanwhile.
+    pub(crate) fn usable(&self) -> ApiResult<()> {
         if self.poisoned {
             return Err(
                 ApiError::unavailable("This doc is being reloaded.").hint("Try again in a moment.")
             );
         }
+        Ok(())
+    }
+
+    /// Refuses changes to a doc being reloaded or in the trash, or (with `expect_seq`) one that
+    /// changed meanwhile.
+    fn editable(&self, expect_seq: Option<i64>) -> ApiResult<()> {
+        self.usable()?;
         if self.deleted {
             return Err(ApiError::conflict("This doc is in the trash.").hint("Restore it first."));
         }
@@ -924,6 +988,7 @@ impl RoomState {
 pub async fn read(state: &AppState, doc_id: &str) -> ApiResult<(write_doc::Doc, i64)> {
     let room = state.rooms.get(state, doc_id).await?;
     let inner = room.inner.lock().await;
+    inner.usable()?;
     Ok((inner.read(), inner.seq))
 }
 
@@ -935,7 +1000,13 @@ pub async fn with_ydoc<T>(
 ) -> ApiResult<T> {
     let room = state.rooms.get(state, doc_id).await?;
     let inner = room.inner.lock().await;
+    inner.usable()?;
     Ok(f(&inner.ydoc, inner.seq))
+}
+
+/// The text of a doc as search knows it (the column `plain_text`). Postgres text can't hold NUL.
+pub fn searched_text(doc: &write_doc::Doc) -> String {
+    doc.without_suggestions().plain_text().replace('\0', "")
 }
 
 /// Updates the doc's search text, links and suggestions after it changed.
@@ -943,10 +1014,10 @@ async fn index(state: &AppState, room: &Arc<Room>) -> ApiResult<()> {
     let (doc, seq) = {
         let mut inner = room.inner.lock().await;
         inner.index_due = None;
+        inner.usable()?;
         (inner.read(), inner.seq)
     };
-    // Postgres text can't hold NUL: it never reaches the index.
-    let plain = doc.without_suggestions().plain_text().replace('\0', "");
+    let plain = searched_text(&doc);
     let links: Vec<String> = doc
         .doc_links()
         .iter()
@@ -966,13 +1037,14 @@ async fn index(state: &AppState, room: &Arc<Room>) -> ApiResult<()> {
             .await?;
     }
     sqlx::query(
-        "update docs set plain_text = $2, links = $3,
+        "update docs set plain_text = $2, links = $3, indexed_seq = $4,
             search = setweight(to_tsvector('simple', coalesce(title, '')), 'A') || setweight(to_tsvector('simple', $2), 'B')
-         where id = $1",
+         where id = $1 and indexed_seq <= $4",
     )
     .bind(&room.doc_id)
     .bind(&plain)
     .bind(&links)
+    .bind(seq)
     .execute(&state.db)
     .await?;
     // New suggestions are announced to the doc's owner.
@@ -990,6 +1062,46 @@ async fn index(state: &AppState, room: &Arc<Room>) -> ApiResult<()> {
         }
     }
     Ok(())
+}
+
+/// Indexes the docs that were changed just before the service ended the last time. Runs once, at the start, one doc at
+/// a time and next to everything else.
+pub async fn index_what_was_left(state: AppState) {
+    let mut after = String::new();
+    let mut done = 0;
+    loop {
+        let docs: Vec<String> = match sqlx::query_scalar("select id from docs where seq > indexed_seq and id > $1 order by id limit 100")
+            .bind(&after)
+            .fetch_all(&state.db)
+            .await
+        {
+            Ok(docs) => docs,
+            Err(error) => {
+                tracing::warn!(%error, "couldn't look for docs that search doesn't know");
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                continue;
+            }
+        };
+        let Some(last) = docs.last() else { break };
+        after = last.clone();
+        for id in &docs {
+            if state.stopping.begun() {
+                return;
+            }
+            // Read for this only, and forgotten again: there can be many.
+            let indexed = match load(&state, id).await {
+                Ok(room) => index(&state, &Arc::new(room)).await,
+                Err(e) => Err(e),
+            };
+            match indexed {
+                Ok(()) => done += 1,
+                Err(e) => tracing::warn!(doc = %id, error = %e.message, "indexing failed"),
+            }
+        }
+    }
+    if done > 0 {
+        tracing::info!(docs = done, "search caught up");
+    }
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1013,6 +1125,11 @@ pub async fn serve(
     let conn_id = ids::new_client_id();
     {
         let mut inner = room.inner.lock().await;
+        if inner.usable().is_err() {
+            drop(inner);
+            let _ = sink.send(try_again()).await;
+            return;
+        }
         // Hello: start syncing, then who wrote what, then who's here.
         let sv = inner.ydoc.transact().state_vector();
         let _ = tx.send(WsMessage::Binary(
@@ -1058,7 +1175,7 @@ pub async fn serve(
         inner.events.wake();
     }
 
-    let writer = tokio::spawn(async move {
+    let mut writer = tokio::spawn(async move {
         while let Some(message) = rx.recv().await {
             let closing = matches!(message, WsMessage::Close(_));
             if sink.send(message).await.is_err() || closing {
@@ -1069,9 +1186,19 @@ pub async fn serve(
 
     let mut recheck = tokio::time::interval(Duration::from_secs(30));
     recheck.tick().await;
-    loop {
+    let mut sign_of_life = tokio::time::interval(SIGN_OF_LIFE);
+    sign_of_life.tick().await;
+    // A change that arrived is finished first: this is looked at between two messages.
+    let close = loop {
         let message = tokio::select! {
-            msg = stream.next() => match msg { Some(Ok(msg)) => msg, _ => break },
+            () = state.stopping.wait() => break Some(restarting()),
+            msg = stream.next() => match msg { Some(Ok(msg)) => msg, _ => break None },
+            _ = sign_of_life.tick() => {
+                // An awareness message about nobody: y-websocket doesn't see pings, but it sees this.
+                let nobody = AwarenessUpdate { clients: HashMap::new() };
+                let _ = tx.send(WsMessage::Binary(encode(&Message::Awareness(nobody)).into()));
+                continue;
+            }
             _ = recheck.tick(), if caller.is_some() => {
                 let c = caller.as_mut().unwrap();
                 c.organizations = Default::default();
@@ -1086,7 +1213,7 @@ pub async fn serve(
                             let _ = tx.send(WsMessage::Binary(event_message(&json!({"type":"role","role":current})).into()));
                         }
                     }
-                    Err(_) => break,
+                    Err(_) => break None,
                 }
                 continue;
             }
@@ -1094,22 +1221,36 @@ pub async fn serve(
         match message {
             WsMessage::Binary(bytes) => {
                 if let Err(e) = handle(&state, &room, conn_id, &bytes).await {
+                    if e.status.is_server_error() {
+                        // Nothing after this may be answered: an answer says that everything before it is saved.
+                        tracing::warn!(doc = %doc_id, error = %e.message, "a live message couldn't be handled");
+                        break Some(try_again());
+                    }
                     tracing::warn!(doc = %doc_id, error = %e.message, "live message refused");
                     let _ = tx.send(WsMessage::Binary(
                         event_message(&json!({ "type": "rejected", "reason": e.message })).into(),
                     ));
                 }
             }
-            WsMessage::Close(_) => break,
+            WsMessage::Close(_) => break None,
             _ => {}
         }
-    }
+    };
 
     // Gone: tell the others its cursors left.
     {
         let mut inner = room.inner.lock().await;
         inner.remove_connection(conn_id);
         inner.last_used = Instant::now();
+    }
+    if let Some(close) = close {
+        let _ = tx.send(close);
+        // Read on until the other side has closed as well: a socket that ends with something unread loses its last words.
+        let _ = tokio::time::timeout(Duration::from_secs(2), async {
+            let _ = (&mut writer).await;
+            while let Some(Ok(_)) = stream.next().await {}
+        })
+        .await;
     }
     writer.abort();
 }
@@ -1376,12 +1517,13 @@ async fn apply_client_update(
     if claimed {
         inner.broadcast_authors(state).await;
     }
-    inner
+    let ahead = Ahead::of(&mut inner);
+    ahead
         .ydoc
         .transact_mut()
         .apply_update(update)
         .map_err(ApiError::internal)?;
-    inner
+    ahead
         .commit(
             state,
             &room.doc_id,

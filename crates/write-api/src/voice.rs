@@ -14,7 +14,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::{Value, json};
-use std::{io::Write, time::Duration};
+use std::time::Duration;
 
 const MAX_BYTES: usize = 3 * 1024 * 1024;
 const MAX_UPLOAD: usize = 64 * 1024 * 1024;
@@ -36,49 +36,29 @@ fn media_type(bytes: &[u8]) -> Option<&'static str> {
 
 /// Decode a bounded amount of actual audio before making a paid provider request.
 async fn normalize(state: &AppState, bytes: &[u8]) -> ApiResult<Vec<u8>> {
-    let directory = tempfile::tempdir().map_err(ApiError::internal)?;
-    let mut input =
-        tempfile::NamedTempFile::new_in(directory.path()).map_err(ApiError::internal)?;
-    input.write_all(bytes).map_err(ApiError::internal)?;
-    let mut command = tokio::process::Command::new(&state.config.ffmpeg);
-    command
-        .current_dir(directory.path())
-        .env_clear()
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-threads",
-            "1",
-            "-protocol_whitelist",
-            "file,pipe",
-            "-i",
-        ])
-        .arg(input.path())
-        .args([
-            "-map", "0:a:0", "-t", "1801", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1",
-        ])
-        .kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(60), command.output())
-        .await
-        .map_err(|_| {
-            ApiError::invalid("The recording took too long to read. Record a shorter comment.")
-        })?
-        .map_err(|_| {
-            ApiError::unavailable("Voice recording isn't available on this server yet.")
-        })?;
-    if !output.status.success() || output.stdout.is_empty() {
-        return Err(ApiError::invalid(
-            "This file doesn't contain a readable audio recording.",
-        ));
-    }
+    use write_converter::{Failure, Parcel};
+    let made = crate::convert::ask(state, "sound", Parcel::of("recording", bytes.to_vec())).await;
+    let mut pcm = match made.map(|mut parcel| parcel.take("sound.pcm").unwrap_or_default()) {
+        Ok(pcm) if !pcm.is_empty() => pcm,
+        Ok(_) | Err(Failure::Unreadable(_)) => {
+            return Err(ApiError::invalid("This file doesn't contain a readable audio recording."));
+        }
+        Err(Failure::TooLong | Failure::TooLarge) => {
+            return Err(ApiError::invalid("The recording took too long to read. Record a shorter comment."));
+        }
+        Err(Failure::Busy) => return Err(busy()),
+        Err(Failure::Off(why)) => {
+            tracing::error!(why, "a recording couldn't be read");
+            return Err(ApiError::unavailable("Voice recording isn't available right now."));
+        }
+        Err(Failure::Asked(why) | Failure::Internal(why)) => return Err(ApiError::internal(why)),
+    };
     // Allow half a second for browser stop scheduling and codec padding, then trim.
-    if output.stdout.len() > MAX_PCM + 16000 {
+    if pcm.len() > MAX_PCM + 16000 {
         return Err(ApiError::invalid(
             "Voice comments can be up to 30 minutes long.",
         ));
     }
-    let mut pcm = output.stdout;
     pcm.truncate(MAX_PCM);
     Ok(pcm)
 }
@@ -149,22 +129,26 @@ pub async fn upload(
             bytes.extend_from_slice(&chunk);
         }
     }
+    let pcm = read_recording(&state, &bytes).await?;
     let mut tx = state.db.begin().await?;
-    let result = save_recording(&state, &caller, &doc_id, &bytes, &mut tx).await?;
+    let result = save_recording(&caller, &doc_id, &pcm, &mut tx).await?;
     tx.commit().await?;
     Ok(result)
 }
 
-async fn save_recording(
-    state: &AppState,
-    caller: &Caller,
-    doc_id: &str,
-    bytes: &[u8],
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
+/// The sound of an uploaded recording. This takes a while, so it comes before any transaction.
+async fn read_recording(state: &AppState, bytes: &[u8]) -> ApiResult<Vec<u8>> {
     media_type(bytes)
         .ok_or_else(|| ApiError::invalid("Use a WebM, MP4, Ogg or WAV audio recording."))?;
-    let pcm = normalize(state, bytes).await?;
+    normalize(state, bytes).await
+}
+
+async fn save_recording(
+    caller: &Caller,
+    doc_id: &str,
+    pcm: &[u8],
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let duration_ms = (pcm.len() as i64 * 1000 / 32000).max(1);
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 71))")
         .bind(&caller.uuid)
@@ -181,7 +165,7 @@ async fn save_recording(
     sqlx::query("delete from comment_recordings r where r.author_uuid=$1 and r.created_at < now() - interval '7 days' and not exists (select 1 from comments c where c.recording_id=r.id)").bind(&caller.uuid).execute(&mut **tx).await?;
     let id = ids::new_id("r");
     sqlx::query("insert into comment_recordings(id, doc_id, author_uuid, audio, content_type, duration_ms) values($1,$2,$3,$4,$5,$6)")
-        .bind(&id).bind(doc_id).bind(&caller.uuid).bind(wave(&pcm)).bind("audio/wav").bind(duration_ms).execute(&mut **tx).await?;
+        .bind(&id).bind(doc_id).bind(&caller.uuid).bind(wave(pcm)).bind("audio/wav").bind(duration_ms).execute(&mut **tx).await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({"id":id,"duration_ms":duration_ms,"transcript":null})),
@@ -278,20 +262,28 @@ pub async fn finish_upload(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let doc_id = upload_doc(&state, &caller, &id).await?;
     let _permit = state.voice_slots.try_acquire().map_err(|_| busy())?;
-    let mut tx = state.db.begin().await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 71))")
-        .bind(&caller.uuid)
-        .execute(&mut *tx)
-        .await?;
     let bytes: Option<Vec<u8>> = sqlx::query_scalar(
-        "delete from comment_recording_uploads where id=$1 and author_uuid=$2 returning audio",
+        "select audio from comment_recording_uploads where id=$1 and author_uuid=$2",
     )
     .bind(&id)
     .bind(&caller.uuid)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&state.db)
     .await?;
     let bytes = bytes.ok_or_else(|| ApiError::not_found("This recording upload"))?;
-    let result = save_recording(&state, &caller, &doc_id, &bytes, &mut tx).await?;
+    let pcm = read_recording(&state, &bytes).await?;
+    let mut tx = state.db.begin().await?;
+    // The upload goes and the recording comes in one step, and only once: a second request (on any copy)
+    // finds the upload gone, and one that added a part meanwhile isn't cut off.
+    let taken = sqlx::query("delete from comment_recording_uploads where id=$1 and author_uuid=$2 and octet_length(audio)=$3")
+        .bind(&id)
+        .bind(&caller.uuid)
+        .bind(bytes.len() as i32)
+        .execute(&mut *tx)
+        .await?;
+    if taken.rows_affected() != 1 {
+        return Err(ApiError::conflict("This upload changed. Retry uploading the recording."));
+    }
+    let result = save_recording(&caller, &doc_id, &pcm, &mut tx).await?;
     tx.commit().await?;
     Ok(result)
 }
@@ -335,12 +327,19 @@ pub async fn transcribe(
             "Transcription isn't configured yet. Your recording is saved; try again later.",
         )
     })?;
+    // One copy asks Deepgram for one recording at a time: each answer costs money. Who comes second waits
+    // for the first one's answer.
+    let name = format!("transcript of {id}");
+    let _lease = crate::timed::Lease::wait(&state, &name, Duration::from_secs(330), Duration::from_secs(240)).await?.ok_or_else(busy)?;
+    Ok(Json(json!({"transcript":ask_deepgram(&state, &id, key).await?})))
+}
+
+/// Asks for a recording's transcript and keeps it. No transaction stays open meanwhile.
+async fn ask_deepgram(state: &AppState, id: &str, key: &str) -> ApiResult<String> {
     let _permit = state.voice_slots.try_acquire().map_err(|_| busy())?;
-    let mut tx = state.db.begin().await?;
-    // Serialize retries for this recording, then cache the result. No duplicate concurrent provider calls.
-    let row: (Option<String>, i32, Vec<u8>) = sqlx::query_as("select transcript, transcription_attempts, audio from comment_recordings where id=$1 for update").bind(&id).fetch_one(&mut *tx).await?;
+    let row: (Option<String>, i32, Vec<u8>) = sqlx::query_as("select transcript, transcription_attempts, audio from comment_recordings where id=$1").bind(id).fetch_one(&state.db).await?;
     if let Some(transcript) = row.0 {
-        return Ok(Json(json!({"transcript":transcript})));
+        return Ok(transcript);
     }
     if row.1 >= 5 {
         return Err(ApiError::new(
@@ -349,12 +348,12 @@ pub async fn transcribe(
             "Transcription couldn't finish after five attempts. You can still post the recording and type its transcript.",
         ));
     }
-    let pcm = normalize(&state, &row.2).await?;
+    let pcm = normalize(state, &row.2).await?;
     sqlx::query(
         "update comment_recordings set transcription_attempts=transcription_attempts+1 where id=$1",
     )
-    .bind(&id)
-    .execute(&mut *tx)
+    .bind(id)
+    .execute(&state.db)
     .await?;
     let result = async {
         let mut response = state
@@ -415,13 +414,12 @@ pub async fn transcribe(
     .await;
     if let Ok(text) = &result {
         sqlx::query("update comment_recordings set transcript=$2 where id=$1")
-            .bind(&id)
+            .bind(id)
             .bind(text)
-            .execute(&mut *tx)
+            .execute(&state.db)
             .await?;
     }
-    tx.commit().await?;
-    Ok(Json(json!({"transcript":result?})))
+    result
 }
 
 /// Checked under the same transaction as posting, including author and document binding.

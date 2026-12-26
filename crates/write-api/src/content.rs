@@ -16,7 +16,7 @@ use yrs::ReadTxn;
 use crate::access::{self, DOC_COLUMNS, DocRow, Role};
 use crate::accounts;
 use crate::activity;
-use crate::auth::{Auth, Caller, MaybeAuth};
+use crate::auth::{Auth, Caller, MaybeAuth, Uploader};
 use crate::convert::{self, Opened};
 use crate::error::{ApiError, ApiResult};
 use crate::ids;
@@ -30,22 +30,34 @@ const MAX_MARKDOWN: usize = 5 * 1024 * 1024;
 
 #[derive(Deserialize)]
 pub struct PdfAppearance { theme: Option<String> }
-pub async fn beautiful_pdf(State(state): State<AppState>, MaybeAuth(caller): MaybeAuth, Path(id): Path<String>,
-    Query(q): Query<PdfAppearance>, headers: axum::http::HeaderMap) -> ApiResult<Response> {
-    // Resolve the real document and enforce the same grant as HTML export before contacting the renderer.
-    let (doc,_) = access::require_doc(&state,caller.as_ref(),&id,Role::Viewer).await?;
+/// The styled PDF is drawn by the site, which has the fonts and styles. This service never calls the
+/// site: it checks access and sends the caller there with a short-lived ticket, and the site reads
+/// the doc back from [`pdf_source`].
+pub async fn beautiful_pdf(State(state): State<AppState>, MaybeAuth(caller): MaybeAuth, Path(id): Path<String>, Query(q): Query<PdfAppearance>) -> ApiResult<Response> {
+    let (doc, _) = access::require_doc(&state, caller.as_ref(), &id, Role::Viewer).await?;
     let theme = q.theme.as_deref().unwrap_or("light");
-    if !matches!(theme,"light"|"dark") { return Err(ApiError::invalid("Choose light or dark for the PDF.")); }
-    let mut req = state.http.get(format!("{}/api/v1/docs/{}/beautiful-pdf",state.config.web_url.trim_end_matches('/'),doc.id))
-        .query(&[("theme",theme)]).header("x-write-interface-render","1").timeout(std::time::Duration::from_secs(120));
-    if let Some(c) = caller { req = req.bearer_auth(c.token); }
-    if let Some(grants) = headers.get("x-write-view-grants") { req = req.header("x-write-view-grants",grants); }
-    let res = req.send().await.map_err(|_| ApiError::unavailable("The PDF renderer could not be reached."))?;
-    let mut response = Response::builder().status(res.status()).header(header::CACHE_CONTROL,"private, no-store");
-    for name in [header::CONTENT_TYPE,header::CONTENT_DISPOSITION] {
-        if let Some(v) = res.headers().get(&name) { response = response.header(name,v); }
+    if !matches!(theme, "light" | "dark") {
+        return Err(ApiError::invalid("Choose light or dark for the PDF."));
     }
-    response.body(Body::from_stream(res.bytes_stream())).map_err(ApiError::internal)
+    let ticket = crate::live::pdf_ticket(&state, caller.as_ref(), &doc);
+    let pages = state.config.web_url.trim_end_matches('/');
+    Response::builder()
+        .status(StatusCode::TEMPORARY_REDIRECT)
+        .header(header::LOCATION, format!("{pages}/api/v1/docs/{}/beautiful-pdf?theme={theme}&ticket={ticket}", doc.id))
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .body(Body::empty())
+        .map_err(ApiError::internal)
+}
+
+#[derive(Deserialize)]
+pub struct PdfTicket { ticket: String }
+
+/// The doc as HTML for whoever a ticket from [`beautiful_pdf`] was given to.
+pub async fn pdf_source(State(state): State<AppState>, Path(id): Path<String>, Query(q): Query<PdfTicket>) -> ApiResult<Response> {
+    let caller = crate::live::pdf_caller(&state, &id, &q.ticket).await?;
+    let mut response = export(State(state), MaybeAuth(caller), Path(id), Query(ExportQuery { format: Some("html".into()), seq: None })).await?;
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    Ok(response)
 }
 
 // ------------------------------------------------------------------------------------------
@@ -351,22 +363,20 @@ async fn read_upload(mut multipart: Multipart) -> ApiResult<Upload> {
     Ok(Upload { filename, bytes, fields })
 }
 
-/// Stores an uploaded file for a doc; returns its id and the URL docs refer to it by.
-pub async fn store_asset(state: &AppState, doc_id: &str, owner: &str, filename: &str, content_type: &str, bytes: &[u8]) -> ApiResult<(String, String)> {
+/// Stores an uploaded file for a doc; returns its id and the URL docs refer to it by. The file comes
+/// first: if this copy stops in between, a file nobody knows is left over, never a row without its file.
+pub async fn store_asset(state: &AppState, doc_id: &str, owner: &str, filename: &str, content_type: &str, bytes: Vec<u8>) -> ApiResult<(String, String)> {
     let id = ids::new_id("a");
     let relative = format!("assets/{}/{}", &id[2..4], id);
-    let path = state.config.data_dir.join(&relative);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(ApiError::internal)?;
-    }
-    tokio::fs::write(&path, bytes).await.map_err(ApiError::internal)?;
+    let size = bytes.len() as i64;
+    state.files.save(&relative, content_type, bytes).await.map_err(crate::files::try_again)?;
     sqlx::query("insert into assets (id, doc_id, owner_uuid, content_type, filename, size, path) values ($1, $2, $3, $4, $5, $6, $7)")
         .bind(&id)
         .bind(doc_id)
         .bind(owner)
         .bind(content_type)
         .bind(filename)
-        .bind(bytes.len() as i64)
+        .bind(size)
         .bind(&relative)
         .execute(&state.db)
         .await?;
@@ -380,11 +390,15 @@ pub fn asset_url(state: &AppState, id: &str) -> String {
 }
 
 pub fn asset_id_from_src(state: &AppState, src: &str) -> Option<String> {
-    let candidates = [
+    let api = state.config.api_url.trim_end_matches('/');
+    let mut candidates = vec![
         format!("{}/assets/", state.config.web_url.trim_end_matches('/')),
-        format!("{}/v1/assets/", state.config.api_url.trim_end_matches('/')),
+        format!("{api}/v1/assets/"),
         "/assets/".to_owned(),
     ];
+    if write_endpoints::saved_is(write_endpoints::SAVED_BEFORE_2027, api) {
+        candidates.push(format!("{}/v1/assets/", write_endpoints::SAVED_BEFORE_2027));
+    }
     candidates.iter().find_map(|prefix| src.strip_prefix(prefix.as_str())).map(|id| id.split(['?', '#']).next().unwrap_or("").to_owned()).filter(|id| id.starts_with("a_"))
 }
 
@@ -412,7 +426,7 @@ pub async fn get_asset(State(state): State<AppState>, MaybeAuth(caller): MaybeAu
     if !allowed {
         return Err(ApiError::not_found("This file"));
     }
-    let bytes = tokio::fs::read(state.config.data_dir.join(&row.0)).await.map_err(|_| ApiError::not_found("This file"))?;
+    let bytes = state.files.read(&row.0).await.map_err(crate::files::try_again)?.ok_or_else(|| ApiError::not_found("This file"))?;
     let mut response = Response::new(Body::from(bytes));
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_str(&row.1).unwrap_or(HeaderValue::from_static("application/octet-stream")));
     // Access can end, so only the viewer's own browser keeps it, and not for long.
@@ -423,14 +437,14 @@ pub async fn get_asset(State(state): State<AppState>, MaybeAuth(caller): MaybeAu
     Ok(response)
 }
 
-pub async fn upload_asset(State(state): State<AppState>, Auth(caller): Auth, Path(id): Path<String>, multipart: Multipart) -> ApiResult<(StatusCode, Json<Value>)> {
+pub async fn upload_asset(State(state): State<AppState>, Uploader(caller): Uploader, Path(id): Path<String>, multipart: Multipart) -> ApiResult<(StatusCode, Json<Value>)> {
     let (doc, _) = access::require_doc(&state, Some(&caller), &id, Role::Commenter).await?;
     let upload = read_upload(multipart).await?;
     // What the bytes are, whatever the file is called.
     let Some(content_type) = convert::image_type(&upload.bytes) else {
         return Err(ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_format", "Only images can be added to a doc.").hint("Use PNG, JPEG, GIF, WebP or SVG."));
     };
-    let (asset, url) = store_asset(&state, &id, &doc.owner_uuid, &upload.filename, content_type, &upload.bytes).await?;
+    let (asset, url) = store_asset(&state, &id, &doc.owner_uuid, &upload.filename, content_type, upload.bytes).await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": asset, "url": url }))))
 }
 
@@ -439,14 +453,14 @@ async fn adopt_images(state: &AppState, doc_id: &str, owner: &str, doc: &mut wri
     let mut map = std::collections::HashMap::new();
     for (src, bytes, content_type) in images {
         let name = std::path::Path::new(&src).file_name().and_then(|n| n.to_str()).unwrap_or("image").to_owned();
-        let (_, url) = store_asset(state, doc_id, owner, &name, &content_type, &bytes).await?;
+        let (_, url) = store_asset(state, doc_id, owner, &name, &content_type, bytes).await?;
         map.insert(src, url);
     }
     write_doc::pandoc::replace_images(doc, &|src| map.get(src).cloned());
     Ok(())
 }
 
-pub async fn import_new(State(state): State<AppState>, Auth(caller): Auth, multipart: Multipart) -> ApiResult<(StatusCode, Json<Value>)> {
+pub async fn import_new(State(state): State<AppState>, Uploader(caller): Uploader, multipart: Multipart) -> ApiResult<(StatusCode, Json<Value>)> {
     let upload = read_upload(multipart).await?;
     let opened = convert::open(&state, &upload.filename, &upload.bytes).await?;
     let title = upload
@@ -459,7 +473,7 @@ pub async fn import_new(State(state): State<AppState>, Auth(caller): Auth, multi
     let doc = match opened {
         Opened::Pdf => {
             let doc = library::create_doc(&state, &caller, &title, folder.as_deref(), None, "pdf", Origin::Import).await?;
-            let (asset, _) = store_asset(&state, &doc.id, &doc.owner_uuid, &upload.filename, "application/pdf", &upload.bytes).await?;
+            let (asset, _) = store_asset(&state, &doc.id, &doc.owner_uuid, &upload.filename, "application/pdf", upload.bytes).await?;
             sqlx::query("update docs set original_asset = $2 where id = $1").bind(&doc.id).bind(&asset).execute(&state.db).await?;
             access::load_doc(&state, &doc.id).await?
         }
@@ -480,7 +494,7 @@ pub async fn import_new(State(state): State<AppState>, Auth(caller): Auth, multi
 }
 
 /// Opening a file on top of a doc makes it the doc's next version.
-pub async fn import_into(State(state): State<AppState>, Auth(caller): Auth, Path(id): Path<String>, multipart: Multipart) -> ApiResult<Json<Value>> {
+pub async fn import_into(State(state): State<AppState>, Uploader(caller): Uploader, Path(id): Path<String>, multipart: Multipart) -> ApiResult<Json<Value>> {
     let (doc_row, _) = access::require_doc(&state, Some(&caller), &id, Role::Editor).await?;
     refuse_pdf(&doc_row)?;
     let upload = read_upload(multipart).await?;
@@ -521,7 +535,7 @@ pub(crate) async fn original_file(state: &AppState, doc: &DocRow) -> ApiResult<(
     let asset = doc.original_asset.clone().ok_or_else(|| ApiError::not_found("An original file for this doc"))?;
     let (path, content_type, filename): (String, String, String) =
         sqlx::query_as("select path, content_type, filename from assets where id = $1").bind(&asset).fetch_one(&state.db).await?;
-    let bytes = tokio::fs::read(state.config.data_dir.join(&path)).await.map_err(ApiError::internal)?;
+    let bytes = state.files.read(&path).await.map_err(crate::files::try_again)?.ok_or_else(|| ApiError::internal("an original file is missing"))?;
     Ok((bytes, content_type, filename))
 }
 
@@ -621,6 +635,7 @@ pub async fn authorship(State(state): State<AppState>, Auth(caller): Auth, Path(
     let room = state.rooms.get(&state, &id).await?;
     let (per_block, clients) = {
         let inner = room.inner.lock().await;
+        inner.usable()?;
         // Authorship splits items, so it reads a copy.
         let copy = ydoc::new_ydoc(1);
         let full = yrs::Transact::transact(&inner.ydoc).encode_state_as_update_v1(&yrs::StateVector::default());

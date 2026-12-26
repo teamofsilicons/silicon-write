@@ -1,6 +1,6 @@
 # Silicon Write interface API
 
-Build a standalone writing frontend against `https://api.write.teamofsilicons.com`. This guide covers HTTP v1, collaborative editing, organization sharing, Silicon Contacts and Ting. Download the [OpenAPI description](https://api.write.teamofsilicons.com/openapi.json) or read the [Markdown reference](https://api.write.teamofsilicons.com/v1/interface-api).
+Build a standalone writing frontend against `https://backend.write.teamofsilicons.com`. This guide covers HTTP v1, collaborative editing, organization sharing, Silicon Contacts and Ting. Download the [OpenAPI description](https://backend.write.teamofsilicons.com/openapi.json) or read the [Markdown reference](https://backend.write.teamofsilicons.com/v1/interface-api).
 
 ## Connect an interface
 
@@ -8,7 +8,7 @@ Include the resource app ID `write` in your interface’s Apps list. Complete Ac
 
 ```js
 const token = session.apps.write.access_token;
-const base = "https://api.write.teamofsilicons.com";
+const base = "https://backend.write.teamofsilicons.com";
 async function write(path, method = "GET", body) {
   const res = await fetch(base + path, {
     method, credentials: "omit",
@@ -54,7 +54,8 @@ Write enrolls signed-in Carbons and Silicons for account notifications. Shares, 
 
 ## Service conventions
 
-- Base: `WRITE_API_URL` (production `https://api.write.teamofsilicons.com`, local `http://127.0.0.1:4371`).
+- Base: `https://backend.write.teamofsilicons.com` (local: `http://127.0.0.1:4371`; the service's own setting is
+  `SILICON_WRITE_BACKEND_URL`).
 - Every route is under `/v1`. JSON in and out (`Content-Type: application/json`) unless a route says otherwise.
 - Auth: `Authorization: Bearer <access token>`: a Silicon Accounts access token issued to the app `write`
   (the web's server or the CLI holds it). Routes marked **public** also answer without a token for public docs.
@@ -148,7 +149,12 @@ Write enrolls signed-in Carbons and Silicons for account notifications. Shares, 
 - `POST /v1/docs/{id}/assets` (multipart `file`, an image: PNG, JPEG, GIF, WebP or SVG, told by its bytes; anything else
   is `415 unsupported_format`) → `{ "id", "url" }`. `GET /v1/assets/{id}` **public** → bytes, for
   whoever can open a doc that shows (or once showed) the image; the web serves the same at `/assets/{id}`.
+- `POST /v1/uploads` `{ "path": "/v1/docs/{id}/assets" }` → `{ "url", "expires_in" }`: for a browser that must not hold an
+  access token. Your server asks for the address; the browser then sends the same multipart form to `url`, without an
+  `Authorization` header. It works once, for two minutes, for an import or an image.
 - `GET /v1/docs/{id}/beautiful-pdf?theme=light|dark` **public** downloads the styled PDF using the same resource access and email gate as HTML export.
+  It answers `307` with the PDF's address on `write.teamofsilicons.com`, which works for two minutes and needs no
+  token. `fetch` follows it by itself; with `curl`, pass `-L`.
 - `GET /v1/docs/{id}/backlinks` → `{ "docs": [Doc] }`: docs the caller can open that link here with `[[title]]`.
 - `GET /v1/links?title=…` → `{ "doc": Doc | null }`: the doc a `[[title]]` link opens for the caller (by title, case-insensitive).
 - `GET /v1/docs/{id}/authorship` → `{ "blocks": [{ "index", "authors": [Account] }] }` (who wrote each top-level block,
@@ -180,6 +186,9 @@ Write enrolls signed-in Carbons and Silicons for account notifications. Shares, 
   `access` with null role ends the stream. Streams periodically send `reconnect` and close so clients can
   refresh authentication. Clients should resume with backoff after network failure, stop on terminal
   authorization errors, and never retry writes as part of stream reconnection.
+- When the service restarts, each stream ends with `reconnect` (`"reason":"restarting"`). Until the new one answers,
+  opening a stream or a live connection gives `503`. Cursors from before a restart get `reset` with
+  `"reason":"room_recreated"` and the fresh context.
 
 - `POST /v1/docs/{id}/live` **public** → `{ "url": "wss://…/v1/live/d_…", "ticket": "…", "expires_at", "role", "account": Account | null }`.
 - `GET /v1/live/{id}?ticket=…` (WebSocket): the Yjs sync and awareness protocol (y-websocket messages 0 and 1) on the
@@ -187,7 +196,10 @@ Write enrolls signed-in Carbons and Silicons for account notifications. Shares, 
   `{"type":"authors","clients":{"<client id>":Account}}`, `{"type":"threads"}` (threads changed),
   `{"type":"meta"}` (title, folder or access changed), `{"type":"role","role":"viewer"}`, `{"type":"rejected","reason"}`
   (a change that cannot be accepted; reload). Removing access sends `{"type":"role","role":null}` and closes the
-  connection with code `4403`; stop reconnecting until access is granted again.
+  connection with code `4403`; stop reconnecting until access is granted again. Any other close, such as `1012` (the
+  service restarts) and `1013` (it couldn't save just now), means: connect again after a short random pause, with a new
+  ticket, and wait longer after each failure. The Yjs sync at the start then sends whatever the service doesn't have.
+  An empty awareness message arrives at least every 25 seconds, so that a silent connection isn't taken for a dead one.
 
 ## Sharing
 

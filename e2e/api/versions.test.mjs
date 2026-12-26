@@ -3,7 +3,7 @@
 //   node --test e2e/api/versions.test.mjs
 //   WRITE_E2E_SLOW=1 node --test --test-name-pattern="five minutes" e2e/api/versions.test.mjs   (waits out the gaps: ~11 min)
 //
-// Runs against the live local stack (Silicon Write on WRITE_API_URL, the Silicon Accounts test stack, and the
+// Runs against the live local stack (Silicon Write on SILICON_WRITE_BACKEND_URL, the Silicon Accounts test stack, and the
 // web package's node_modules for Yjs; the `write` CLI from target/debug, or WRITE_CLI, for the Silicon's side).
 // Every test signs up its own Carbons and Silicons and makes its own docs, so the tests are independent of each
 // other and of earlier runs.
@@ -1562,7 +1562,7 @@ describe("Silicons use versions through the write CLI", () => {
     const keeper = await custodian();
     const writer = await patiently("creating a Silicon (cli)", () => createSilicon(keeper, "cliwriter"));
     const home = freshDir("write-e2e-cli-");
-    const write = (...args) => run(WRITE_CLI, ["--home", home, "--api-url", env.api, "--accounts-url", env.site, "--json", ...args], { timeoutMs: 60_000 });
+    const write = (...args) => run(WRITE_CLI, ["--home", home, "--write-backend-url", env.api, "--accounts-backend-url", env.site, "--json", ...args], { timeoutMs: 60_000 });
     const json = async (...args) => {
       const out = await write(...args);
       assert.equal(out.code, 0, `write ${args.join(" ")}: exit ${out.code}: ${out.stdout}${out.stderr}`);

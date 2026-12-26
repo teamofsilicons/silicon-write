@@ -1,0 +1,83 @@
+# The checks before the backend goes live: its Rust tests, and all tests in deploy/pods against the finished images, on ARM
+# as on the servers. Runs when a change touches the backend; texts and the website alone start nothing. Nothing is
+# uploaded or deployed here, and no secret is used.
+name: Pod
+
+on:
+  pull_request:
+    paths: &backend
+      - Cargo.toml
+      - Cargo.lock
+      - Dockerfile
+      - .dockerignore
+      - crates/**
+      - '!crates/write-cli/**'
+      - '!crates/silicon-write-client/**'
+      - migrations/**
+      - deploy/pod.yaml
+      - deploy/converter/**
+      - deploy/pods/**
+      - e2e/api/fixtures/**
+      - .github/workflows/pod.yml
+      - .github/scripts/install-converters.sh
+      - '!**/*.md'
+      # The backend serves these two.
+      - docs/openapi.json
+      - docs/api.md
+  push:
+    branches: [main]
+    paths: *backend
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pod-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      # The tests of write-doc use Pandoc.
+      - run: .github/scripts/install-converters.sh
+      - run: deploy/pods/why.sh 3 cargo test --locked --no-fail-fast --message-format short -p write-api -p write-converter -p write-doc -p write-endpoints -p confine
+
+  pod:
+    name: Images and pod tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      SERVER_IMAGE: silicon-write:test
+      CONVERTER_IMAGE: silicon-write-converter:test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The box around the converters
+        id: box
+        run: deploy/pods/why.sh 1 deploy/pods/box-tests.sh
+      # Also after a red box test, so that one run shows everything.
+      - name: Build both images
+        id: images
+        if: ${{ !cancelled() }}
+        run: |
+          deploy/pods/why.sh 1 docker build -q -t "$SERVER_IMAGE" .
+          deploy/pods/why.sh 1 docker build -q -t "$CONVERTER_IMAGE" -f deploy/converter/Dockerfile .
+      - name: All tests of the pod
+        if: ${{ !cancelled() && steps.images.outcome == 'success' }}
+        env:
+          BOX_TESTS: ${{ steps.box.outcome }}
+        run: deploy/pods/why.sh 2 deploy/pods/test.sh "$SERVER_IMAGE"

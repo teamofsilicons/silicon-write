@@ -7,7 +7,6 @@
 //!   sends them with Silicon Write's App verification proof (scope `tings.send`), retrying until
 //!   Ting accepts them. Ting de-duplicates on each notification's key.
 
-use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -73,20 +72,22 @@ async fn ensure_types(state: &AppState) -> anyhow::Result<()> {
     *ready = true;
     Ok(())
 }
-/// Accounts being registered right now (a burst of first requests registers once).
-static ENROLLING: LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
-    LazyLock::new(Default::default);
 
-/// Registers an account with Ting as a recipient of Silicon Write's notifications.
+/// Registers an account with Ting as a recipient of Silicon Write's notifications. A sign-in makes a burst
+/// of requests, on any copy; the lease makes one registration of them.
 pub async fn enroll(state: &AppState, caller: &Caller) {
     let Some(ting) = state.config.ting_url.clone() else {
         return;
     };
-    if !ENROLLING.lock().unwrap().insert(caller.uuid.clone()) {
+    let name = format!("ting recipient {}", caller.uuid);
+    let Ok(Some(_lease)) = crate::timed::Lease::take(state, &name, Duration::from_secs(60)).await else {
         return;
+    };
+    // Another copy may have finished just before the lease was free again.
+    let done: Result<bool, _> = sqlx::query_scalar("select ting_enrolled_at is not null from accounts where uuid = $1").bind(&caller.uuid).fetch_one(&state.db).await;
+    if matches!(done, Ok(false)) {
+        enroll_once(state, caller, &ting).await;
     }
-    enroll_once(state, caller, &ting).await;
-    ENROLLING.lock().unwrap().remove(&caller.uuid);
 }
 
 async fn enroll_once(state: &AppState, caller: &Caller, ting: &str) {
@@ -143,8 +144,10 @@ async fn enroll_once(state: &AppState, caller: &Caller, ting: &str) {
         }
         Ok(r) => {
             let status = r.status();
-            let body = r.text().await.unwrap_or_default();
-            tracing::warn!(account = %caller.id, %status, body = %body.chars().take(300).collect::<String>(), "Ting refused the registration");
+            // Only Ting's word for the reason: its sentence may repeat what was sent.
+            let body: Value = r.json().await.unwrap_or_default();
+            let code = body.pointer("/error/code").and_then(Value::as_str);
+            tracing::warn!(account = %caller.id, %status, code, "Ting refused the registration");
         }
         Err(e) => {
             tracing::warn!(account = %caller.id, error = %e, "Ting didn't answer the registration")
@@ -183,10 +186,8 @@ async fn send_proof(state: &AppState) -> anyhow::Result<String> {
         scopes: vec!["tings.send".into()],
         access_ttl_seconds: Some(1800),
     };
-    let key = format!(
-        "write-ting-send-{}",
-        OffsetDateTime::now_utc().unix_timestamp() / 60
-    );
+    // Its own name each time: another copy may ask in the same minute, and gets its own proof.
+    let key = format!("write-ting-send-{}", crate::ids::new_id("proof"));
     let proof = state
         .app()
         .issue_app_verification(&request, Some(&key))
@@ -211,131 +212,143 @@ struct Pending {
     attempts: i32,
 }
 
-/// Sends queued notifications, forever.
+/// How long one notification stays with the copy that is sending it, and how long sending it may take. The
+/// second is shorter, so nobody else takes a notification that is still being sent.
+const LEASE_SECONDS: f64 = 60.0;
+const SEND_WITHIN: Duration = Duration::from_secs(45);
+
+/// Sends queued notifications until this copy is asked to stop.
 pub async fn worker(state: AppState) {
-    loop {
-        if state.config.ting_url.is_some()
-            && let Err(e) = send_due(&state).await
-        {
-            tracing::warn!(error = %e, "sending notifications failed");
-        }
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-    }
+    crate::timed::every(&state, Duration::from_millis(1500), "sending notifications", || send_due(&state)).await;
 }
 
+/// Sends what is due, one notification at a time. Taking one moves it into the future, so no other copy
+/// takes it while this one asks Ting; no transaction stays open meanwhile. If this copy is killed in the
+/// middle, the notification is due again when the lease ends, with the same key: Ting then knows it already.
 async fn send_due(state: &AppState) -> anyhow::Result<()> {
     let Some(ting) = state.config.ting_url.clone() else {
         return Ok(());
     };
-    let due: Vec<Pending> = sqlx::query_as(
-        "select id, type, for_uuid, key, data, from_uuid, attempts from ting_outbox where status = 'pending' and next_at <= now() order by id limit 50",
-    )
-    .fetch_all(&state.db)
-    .await?;
-    if due.is_empty() {
+    let waiting: bool = sqlx::query_scalar("select exists(select 1 from ting_outbox where status = 'pending' and next_at <= now())").fetch_one(&state.db).await?;
+    if !waiting {
         return Ok(());
     }
+    // Before anything is taken: without these nothing can be sent.
     ensure_types(state).await?;
-    let proof = send_proof(state).await?;
-    for item in due {
-        if item.kind == "write.transferOffered" {
-            let pending: bool = sqlx::query_scalar("select exists(select 1 from transfers where id=$1 and to_uuid=$2 and status='pending')")
-                .bind(item.data["transfer_id"].as_str()).bind(&item.for_uuid).fetch_one(&state.db).await?;
-            if !pending {
-                sqlx::query("update ting_outbox set status='failed',last_error='The transfer is no longer pending.' where id=$1")
-                    .bind(item.id).execute(&state.db).await?;
-                continue;
-            }
+    while !state.stopping.begun() {
+        let proof = send_proof(state).await?;
+        let item: Option<Pending> = sqlx::query_as(
+            "update ting_outbox set next_at = now() + make_interval(secs => $1)
+             where id = (select id from ting_outbox where status = 'pending' and next_at <= now() order by id limit 1 for update skip locked)
+             returning id, type, for_uuid, key, data, from_uuid, attempts",
+        )
+        .bind(LEASE_SECONDS)
+        .fetch_optional(&state.db)
+        .await?;
+        let Some(item) = item else { break };
+        tokio::time::timeout(SEND_WITHIN, send(state, &ting, &proof, item)).await.map_err(|_| anyhow::anyhow!("one notification took too long"))??;
+    }
+    Ok(())
+}
+
+async fn send(state: &AppState, ting: &str, proof: &str, item: Pending) -> anyhow::Result<()> {
+    if item.kind == "write.transferOffered" {
+        let pending: bool = sqlx::query_scalar("select exists(select 1 from transfers where id=$1 and to_uuid=$2 and status='pending')")
+            .bind(item.data["transfer_id"].as_str()).bind(&item.for_uuid).fetch_one(&state.db).await?;
+        if !pending {
+            sqlx::query("update ting_outbox set status='failed',last_error='The transfer is no longer pending.' where id=$1")
+                .bind(item.id).execute(&state.db).await?;
+            return Ok(());
         }
-        // Access may have changed while a notification waited for registration or a retry.
-        if let Some(doc_id) = item.data.pointer("/doc/id").and_then(Value::as_str) {
-            let allowed = match crate::access::load_doc(state, doc_id).await {
-                Ok(doc) => crate::notify::can_read(state, &doc, &item.for_uuid)
-                    .await
-                    .map_err(|e| anyhow::anyhow!(e.message))?,
-                Err(e) if e.status == axum::http::StatusCode::NOT_FOUND => false,
-                Err(e) => return Err(anyhow::anyhow!(e.message)),
+    }
+    // Access may have changed while a notification waited for registration or a retry.
+    if let Some(doc_id) = item.data.pointer("/doc/id").and_then(Value::as_str) {
+        let allowed = match crate::access::load_doc(state, doc_id).await {
+            Ok(doc) => crate::notify::can_read(state, &doc, &item.for_uuid)
+                .await
+                .map_err(|e| anyhow::anyhow!(e.message))?,
+            Err(e) if e.status == axum::http::StatusCode::NOT_FOUND => false,
+            Err(e) => return Err(anyhow::anyhow!(e.message)),
+        };
+        if !allowed {
+            sqlx::query("update ting_outbox set status = 'failed', last_error = 'The recipient no longer has access to this doc.' where id = $1")
+                .bind(item.id).execute(&state.db).await?;
+            return Ok(());
+        }
+    }
+    let response = state
+        .http
+        .post(format!("{}/v1/tings", ting.trim_end_matches('/')))
+        .bearer_auth(proof)
+        .json(&json!({ "type": item.kind, "for": item.for_uuid, "from": item.from_uuid, "key": item.key, "data": item.data, "metadata": {} }))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await;
+    let attempts = item.attempts + 1;
+    match response {
+        Ok(r) if r.status().is_success() => {
+            let receipt: Value = r.json().await?;
+            let status = if receipt["status"] == "blocked" {
+                "blocked"
+            } else {
+                "sent"
             };
-            if !allowed {
-                sqlx::query("update ting_outbox set status = 'failed', last_error = 'The recipient no longer has access to this doc.' where id = $1")
-                    .bind(item.id).execute(&state.db).await?;
-                continue;
-            }
+            sqlx::query("update ting_outbox set status = $3, sent_at = now(), attempts = $2, last_error = null where id = $1")
+                .bind(item.id)
+                .bind(attempts)
+                .bind(status)
+                .execute(&state.db)
+                .await?;
         }
-        let response = state
-            .http
-            .post(format!("{}/v1/tings", ting.trim_end_matches('/')))
-            .bearer_auth(&proof)
-            .json(&json!({ "type": item.kind, "for": item.for_uuid, "from": item.from_uuid, "key": item.key, "data": item.data, "metadata": {} }))
-            .timeout(Duration::from_secs(15))
-            .send()
-            .await;
-        let attempts = item.attempts + 1;
-        match response {
-            Ok(r) if r.status().is_success() => {
-                let receipt: Value = r.json().await?;
-                let status = if receipt["status"] == "blocked" {
-                    "blocked"
-                } else {
-                    "sent"
-                };
-                sqlx::query("update ting_outbox set status = $3, sent_at = now(), attempts = $2, last_error = null where id = $1")
-                    .bind(item.id)
-                    .bind(attempts)
-                    .bind(status)
-                    .execute(&state.db)
-                    .await?;
+        Ok(r) => {
+            let status = r.status();
+            let body = r.text().await.unwrap_or_default();
+            let code = serde_json::from_str::<Value>(&body).ok().and_then(|v| {
+                v.pointer("/error/code")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            });
+            if status == reqwest::StatusCode::UNAUTHORIZED
+                || status == reqwest::StatusCode::FORBIDDEN
+            {
+                *state.ting.send_proof.lock().await = None;
             }
-            Ok(r) => {
-                let status = r.status();
-                let body = r.text().await.unwrap_or_default();
-                let code = serde_json::from_str::<Value>(&body).ok().and_then(|v| {
-                    v.pointer("/error/code")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                });
-                if status == reqwest::StatusCode::UNAUTHORIZED
-                    || status == reqwest::StatusCode::FORBIDDEN
-                {
-                    *state.ting.send_proof.lock().await = None;
-                }
-                // Someone who hasn't allowed Silicon Write at Ting yet (they haven't used it): the
-                // notification waits for them, and goes out once they do (see `enroll`).
-                if status == reqwest::StatusCode::CONFLICT
-                    && code.as_deref() == Some("no_subscription")
-                {
-                    sqlx::query("update ting_outbox set status = 'waiting', attempts = $2, last_error = $3 where id = $1")
-                        .bind(item.id)
-                        .bind(attempts)
-                        .bind(format!("{status}: {}", body.chars().take(500).collect::<String>()))
-                        .execute(&state.db)
-                        .await?;
-                    continue;
-                }
-                // A recipient who never registered can't be notified; keep the record and stop after a while.
-                let give_up = code.as_deref() == Some("idempotency_conflict")
-                    || (status.is_client_error()
-                        && status != reqwest::StatusCode::TOO_MANY_REQUESTS
-                        && attempts >= 6);
-                let delay = backoff(attempts);
-                sqlx::query("update ting_outbox set status = $2, attempts = $3, last_error = $4, next_at = now() + make_interval(secs => $5) where id = $1")
+            // Someone who hasn't allowed Silicon Write at Ting yet (they haven't used it): the
+            // notification waits for them, and goes out once they do (see `enroll`).
+            if status == reqwest::StatusCode::CONFLICT
+                && code.as_deref() == Some("no_subscription")
+            {
+                sqlx::query("update ting_outbox set status = 'waiting', attempts = $2, last_error = $3 where id = $1 and status = 'pending'")
                     .bind(item.id)
-                    .bind(if give_up { "failed" } else { "pending" })
                     .bind(attempts)
                     .bind(format!("{status}: {}", body.chars().take(500).collect::<String>()))
-                    .bind(delay)
                     .execute(&state.db)
                     .await?;
+                return Ok(());
             }
-            Err(e) => {
-                sqlx::query("update ting_outbox set attempts = $2, last_error = $3, next_at = now() + make_interval(secs => $4) where id = $1")
-                    .bind(item.id)
-                    .bind(attempts)
-                    .bind(e.to_string())
-                    .bind(backoff(attempts))
-                    .execute(&state.db)
-                    .await?;
-            }
+            // A recipient who never registered can't be notified; keep the record and stop after a while.
+            let give_up = code.as_deref() == Some("idempotency_conflict")
+                || (status.is_client_error()
+                    && status != reqwest::StatusCode::TOO_MANY_REQUESTS
+                    && attempts >= 6);
+            let delay = backoff(attempts);
+            sqlx::query("update ting_outbox set status = $2, attempts = $3, last_error = $4, next_at = now() + make_interval(secs => $5) where id = $1 and status = 'pending'")
+                .bind(item.id)
+                .bind(if give_up { "failed" } else { "pending" })
+                .bind(attempts)
+                .bind(format!("{status}: {}", body.chars().take(500).collect::<String>()))
+                .bind(delay)
+                .execute(&state.db)
+                .await?;
+        }
+        Err(e) => {
+            sqlx::query("update ting_outbox set attempts = $2, last_error = $3, next_at = now() + make_interval(secs => $4) where id = $1 and status = 'pending'")
+                .bind(item.id)
+                .bind(attempts)
+                .bind(e.to_string())
+                .bind(backoff(attempts))
+                .execute(&state.db)
+                .await?;
         }
     }
     Ok(())

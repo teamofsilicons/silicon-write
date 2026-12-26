@@ -8,8 +8,9 @@
  *   (which cannot write cookies) see a token that is good for the render. A sign-in that ended is cleared.
  * - Sends `/` to the workspace (appConfig.home) when signed in, and a workspace address to the hosted sign-in when not.
  * - A fresh CSP nonce per request and the security headers: script-src 'self' 'nonce-…' 'strict-dynamic' (Next adds the
- *   nonce to its own scripts, the root layout to the theme boot script), img-src for Silicon Accounts and Iris profile
- *   photos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only), frame-ancestors 'none'.
+ *   nonce to its own scripts, the root layout to the theme boot script), img-src for Silicon Accounts, any https
+ *   image (plus EXTRA_IMG_ORIGINS), connect-src 'self' and the service (uploads and the live
+ *   connection), frame-ancestors 'none'.
  *   X-Frame-Options DENY, nosniff, a strict referrer policy, HSTS in production over https.
  */
 import { NextResponse, type NextRequest } from "next/server";
@@ -19,30 +20,17 @@ import { freshSession } from "./lib/server/fresh";
 import { clearSession, clientHeaders, readSession, sealSession, sessionCookieName, writeSession } from "./lib/server/session";
 
 const isDev = process.env.NODE_ENV === "development";
-const IRIS = "https://iris.teamofsilicons.com";
-
-/** Where the editor's live connection goes: the service's public address, as a WebSocket origin. */
-function liveOrigin(env: ServerEnv): string {
-  const configured = process.env.LIVE_ORIGIN?.trim();
-  const base = configured || env.appApiUrl;
-  try {
-    const url = new URL(base);
-    return `${url.protocol === "https:" ? "wss:" : "ws:"}//${url.host}`;
-  } catch {
-    return "";
-  }
-}
 
 function contentSecurityPolicy(nonce: string, env: ServerEnv): string {
   // Docs can show images from anywhere their authors linked them.
-  const images = [...new Set([env.accountsUrl, IRIS, ...env.extraImgOrigins, "https:", ...(isDev ? ["http:"] : [])])].join(" ");
+  const images = [...new Set([new URL(env.accountsApiUrl).origin, ...env.extraImgOrigins, "https:", ...(isDev ? ["http:"] : [])])].join(" ");
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${images}`,
     "font-src 'self' data:",
-    `connect-src 'self' ${liveOrigin(env)}`,
+    `connect-src 'self' ${new URL(env.appApiUrl).origin} ${env.liveOrigin}`,
     "worker-src 'self' blob:",
     "media-src 'self' blob:",
     "object-src 'none'",

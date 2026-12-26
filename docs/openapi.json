@@ -10,7 +10,7 @@
   },
   "servers": [
     {
-      "url": "https://api.write.teamofsilicons.com"
+      "url": "https://backend.write.teamofsilicons.com"
     }
   ],
   "security": [
@@ -1743,12 +1743,68 @@
             "$ref": "#/components/responses/Failure"
           },
           "200": {
-            "description": "Success",
+            "description": "The PDF, from the address the redirect leads to",
             "content": {
               "application/pdf": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            }
+          },
+          "307": {
+            "description": "The address of the PDF",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          }
+        },
+        "description": "Checks access, then redirects to the site, which draws the PDF. Follow the redirect without the Authorization header; its address works for two minutes."
+      }
+    },
+    "/v1/docs/{id}/beautiful-pdf/source": {
+      "get": {
+        "operationId": "content_pdf_source",
+        "summary": "GET /v1/docs/{id}/beautiful-pdf/source",
+        "description": "For the site that draws the PDF: the doc as HTML, for the ticket in the redirect.",
+        "tags": [
+          "Content"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -4903,6 +4959,63 @@
           },
           "101": {
             "description": "Switching to WebSocket. See the interface guide for the application protocol."
+          }
+        }
+      }
+    },
+    "/v1/uploads": {
+      "post": {
+        "operationId": "live_upload_ticket",
+        "summary": "POST /v1/uploads",
+        "description": "An address for sending one file straight from a browser that must not hold an access token. It works once, for two minutes.",
+        "tags": [
+          "Content"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "/v1/docs/import, /v1/docs/{id}/import or /v1/docs/{id}/assets"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "description": "Send the same multipart form here with POST, without an Authorization header."
+                    },
+                    "expires_in": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "expires_in"
+                  ]
+                }
+              }
+            }
           }
         }
       }

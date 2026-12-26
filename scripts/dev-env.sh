@@ -9,17 +9,17 @@ _app_field() {
 }
 export WRITE_ENVIRONMENT=development
 export WRITE_BIND="${WRITE_BIND:-127.0.0.1:4371}"
-export WRITE_API_URL="${WRITE_API_URL:-http://127.0.0.1:4371}"
-export WRITE_WEB_URL="${WRITE_WEB_URL:-http://localhost:4370}"
+export SILICON_WRITE_BACKEND_URL="${SILICON_WRITE_BACKEND_URL:-http://127.0.0.1:4371}"
+export SILICON_WRITE_URL="${SILICON_WRITE_URL:-http://localhost:4370}"
 export WRITE_DATABASE_URL="${WRITE_DATABASE_URL:-postgres://postgres@127.0.0.1:5471/silicon_write}"
-export ACCOUNTS_URL="${ACCOUNTS_URL:-http://127.0.0.1:9889}"
+export SILICON_ACCOUNTS_BACKEND_URL="${SILICON_ACCOUNTS_BACKEND_URL:-http://127.0.0.1:9889}"
 export WRITE_APP_ID=write
 export WRITE_APP_SECRET="$(_app_field write secret)"
 export WRITE_ACCOUNTS_WEBHOOK_SECRET="$(_app_field write webhook_secret)"
 export WRITE_TICKET_SECRET="${WRITE_TICKET_SECRET:-local-development-ticket-secret-0123456789abcdef}"
 export WRITE_DATA_DIR="${WRITE_DATA_DIR:-$PWD/.dev/data}"
-export WRITE_TING_URL="${WRITE_TING_URL-http://127.0.0.1:4372}"
-export WRITE_CONTACTS_URL="${WRITE_CONTACTS_URL:-http://127.0.0.1:4374}"
-export WRITE_ORGANIZATIONS_URL="${WRITE_ORGANIZATIONS_URL:-http://127.0.0.1:4375}"
+export SILICON_TING_BACKEND_URL="${SILICON_TING_BACKEND_URL-http://127.0.0.1:4372}"
+export SILICON_CONTACTS_BACKEND_URL="${SILICON_CONTACTS_BACKEND_URL:-http://127.0.0.1:4374}"
+export SILICON_ORGANIZATIONS_BACKEND_URL="${SILICON_ORGANIZATIONS_BACKEND_URL:-http://127.0.0.1:4375}"
 export WRITE_TING_APP_ID=ting
 export TING_STUB_SECRET="$(_app_field ting secret)"

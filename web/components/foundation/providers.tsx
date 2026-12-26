@@ -11,6 +11,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
 import { ToastStack, ToastStackProvider, useToastStack } from "@teamofsilicons/silicon-ui/toast-stack";
 import { SquircleRuntime } from "@/components/foundation/squircle/squircle";
+import { SiteLinksProvider } from "@/components/foundation/site-links";
+import type { SiteLinks } from "@/lib/endpoints";
 import type { SessionView } from "@/lib/account";
 import { createQueryClient } from "@/lib/client/query";
 import { startSessionKeeper } from "@/lib/client/session";
@@ -25,8 +27,8 @@ function ToastBridge() {
   return null;
 }
 
-export function Providers(props: { session: SessionView; children: ReactNode }) {
-  return <SessionProviders key={props.session.account?.uuid ?? "signed-out"} {...props} />;
+export function Providers({ links, ...props }: { links: SiteLinks; session: SessionView; children: ReactNode }) {
+  return <SiteLinksProvider value={links}><SessionProviders key={props.session.account?.uuid ?? "signed-out"} {...props} /></SiteLinksProvider>;
 }
 
 function SessionProviders({ session, children }: { session: SessionView; children: ReactNode }) {

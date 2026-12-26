@@ -456,7 +456,7 @@ fn check_owner(
             "Pull into another folder, or sign in as the account that pulled it.",
         ));
     }
-    if !state.api_url.is_empty() && state.api_url != api_url {
+    if !state.api_url.is_empty() && !write_endpoints::saved_is(&state.api_url, api_url) {
         return Err(CliError::new(
             "conflict",
             format!(
@@ -464,7 +464,7 @@ fn check_owner(
                 display_root(root),
                 state.api_url
             ),
-            "Pass the same --api-url, or pull into another folder.",
+            "Pass that address with --write-backend-url, or pull into another folder.",
         ));
     }
     Ok(())
@@ -1384,7 +1384,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, mock_router(db)).await.unwrap() });
-        Store::new(home)
+        Store::new(home, "http://127.0.0.1:9")
             .save(&Session {
                 access_token: "token".into(),
                 refresh_token: None,
@@ -1406,7 +1406,8 @@ mod tests {
             dangerously_use_em_dash: false,
             json: true,
             api_url: Some(base),
-            accounts_url: None,
+            accounts_url: Some("http://127.0.0.1:9".into()),
+            web_url: None,
             home: Some(home.to_path_buf()),
         })
         .unwrap()
