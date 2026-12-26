@@ -3,7 +3,7 @@
 //   - without a sign-in,
 //   - with somebody else's sign-in, where the call is about a doc, folder, comment or file,
 //   - with wrong input, where it takes any.
-// It fails when a call of the list is missing here, and at any 5xx. Live connections are tested in live.sh; here
+// It fails when a call of the list is missing here, and at any 5xx. Live connections are tested in live-restart.mjs; here
 // they are only asked without a valid ticket. Runs inside the test's network (lib.sh) and needs only Node.
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -43,7 +43,7 @@ async function call(method, path, { token, body, file, raw, headers = {} } = {})
   try {
     json = JSON.parse(text);
   } catch {}
-  return { status: answer.status, body: json, text };
+  return { status: answer.status, body: json ?? { location: answer.headers.get("location") }, text };
 }
 const standIn = async body => (await fetch("http://stand-ins:8080/_account", { method: "POST", body: JSON.stringify(body) })).json();
 
@@ -137,8 +137,10 @@ await check("GET /v1/docs/{id}/activity", `${at}/activity`);
 await check("GET /v1/links", "/v1/links?title=Every%20call", mine);
 await check("GET /v1/search", "/v1/search?q=second", mine);
 await check("GET /v1/docs/{id}/export", `${at}/export?format=docx`, { wrong: [{ path: `${at}/export?format=exe` }] });
-const styled = await check("GET /v1/docs/{id}/beautiful-pdf", `${at}/beautiful-pdf`, { ok: [200, 307] });
-await check("GET /v1/docs/{id}/beautiful-pdf/source", `${at}/beautiful-pdf/source?ticket=${encodeURIComponent(new URL(styled?.url ?? "http://x/?ticket=none").searchParams.get("ticket") ?? "none")}`, { ...free, ok: styled?.url ? [200] : [400, 401, 403], wrong: [{ path: `${at}/beautiful-pdf/source?ticket=none` }] });
+const styled = await check("GET /v1/docs/{id}/beautiful-pdf", `${at}/beautiful-pdf`, { ok: [307] });
+// It sends people to the website with a ticket, and with that the website reads the doc back.
+const ticket = new URL(styled.location ?? "http://x/").searchParams.get("ticket") ?? "none";
+await check("GET /v1/docs/{id}/beautiful-pdf/source", `${at}/beautiful-pdf/source?ticket=${encodeURIComponent(ticket)}`, { ...free, wrong: [{ path: `${at}/beautiful-pdf/source?ticket=none` }] });
 
 // --- files
 const picture = { bytes: fixture("dot.png"), name: "dot.png" };
