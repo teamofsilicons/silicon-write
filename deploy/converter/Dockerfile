@@ -28,6 +28,9 @@ RUN set -eu; export DEBIAN_FRONTEND=noninteractive; \
     apt-get purge -y -qq --auto-remove ca-certificates curl >/dev/null; \
     rm -rf /tmp/* /var/lib/apt/lists/* /var/log/* /usr/share/doc /usr/share/man; \
     fc-cache -f
+# LibreOffice looks its user up here. For one without a line it ignores HOME, wants its profile in
+# /libreoffice at the top of the disk, and can't start.
+RUN echo 'converter:x:65532:65532::/nonexistent:/usr/sbin/nologin' >> /etc/passwd && echo 'converter:x:65532:' >> /etc/group
 
 # Only for tests (deploy/pods/box-tests.sh): the tests of the box around the converters, in the same system.
 FROM source AS box-tests-build
