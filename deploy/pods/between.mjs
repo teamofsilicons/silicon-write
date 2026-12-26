@@ -7,12 +7,13 @@
 // Or it breaks a connection at the next COMMIT:
 //   POST /lose/commit   before Postgres gets it
 //   POST /lose/answer   after Postgres did it, before Write hears of it
+//   POST /lose/both     the COMMIT goes nowhere and nobody hears of it, as when Write freezes. The connection stays
 import http from "node:http";
 import net from "node:net";
 
 const [host, port] = process.env.DATABASE.split(":");
 let at = null;
-/** What gets lost at the next COMMIT: "commit" or "answer". */
+/** What gets lost at the next COMMIT: "commit", "answer" or "both". */
 let lose = null;
 let goOn = () => {};
 let arrived, there;
@@ -30,7 +31,8 @@ net.createServer(app => {
   app.on("data", part => {
     if (toDatabase) return toDatabase.push(part);
     if (lose && part.includes("COMMIT\0")) {
-      if (lose === "commit") app.destroy();
+      if (lose === "both") toDatabase = [];
+      else if (lose === "commit") app.destroy();
       else breaks = db.write(part) || true;
       lose = null;
       return;

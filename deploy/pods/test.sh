@@ -46,7 +46,7 @@ part "One copy: restarts, every API call, messages, migrate" deploy/pods/restart
 part "Live writing through a restart" deploy/pods/live-restart.mjs 31
 part "Live writing with two copies" deploy/pods/live-copies.mjs 43
 part "Two copies: everything else" deploy/pods/two-copies.sh 20
-part "Edits that end while they are saved" deploy/pods/unfinished-edits.mjs 21
+part "Edits that end while they are saved" deploy/pods/unfinished-edits.mjs 23
 part "check-docs" deploy/pods/check-docs.mjs 13
 part "Moving the old server's files" deploy/pods/move-data-test.sh 10
 

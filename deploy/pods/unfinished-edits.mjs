@@ -1,6 +1,7 @@
 // An edit through the API ends in the middle of being saved, because its caller is gone. Whether it was saved or not:
 // everybody goes on with what is stored, and what others save next is there when the doc is loaded again.
 // And the connection to Postgres breaks while a change is committed: the change is there once, not twice and not never.
+// And a copy freezes while it holds a doc: Postgres gives the doc back to the others.
 //
 //   node deploy/pods/unfinished-edits.mjs IMAGE
 //   WRITE_API_BINARY=target/debug/write-api node deploy/pods/unfinished-edits.mjs
@@ -17,7 +18,7 @@ if (!image && !binary) {
   process.exit(2);
 }
 /** All checks of a complete run. */
-const CHECKS = 21;
+const CHECKS = 23;
 let [good, bad] = [0, 0];
 const check = (what, ok, found = "") => {
   if (ok) good++;
@@ -141,6 +142,20 @@ try {
     const now = await stored(doc);
     check(`${what}: the page shows what is stored`, now.whole && text(page.ydoc) === now.text, now.text);
     page.destroy();
+  }
+
+  {
+    const { id: doc } = await call(owner, "POST", "/v1/docs", { title: "Frozen", markdown: "start one" }, 201);
+    await between.ask("POST", "/lose/both");
+    const slow = request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: owner.token, timeout: 60_000, body: { edits: [{ old: "one", new: "one edited" }] } });
+    await until("the edit to hold the doc", async () => (await stack.sql("select count(*) from pg_stat_activity where usename = 'write' and state = 'idle in transaction'")) === "1", 10_000, 50);
+    const since = Date.now();
+    await stack.sql(`update docs set title = title where id = '${doc}'`);
+    const waited = (Date.now() - since) / 1000;
+    check("a copy that freezes in the middle of a change: another one can write in the doc again", waited < 25, `after ${waited} s`);
+    const answer = await slow;
+    const times = (await stored(doc)).text.split("edited").length - 1;
+    check("a copy that freezes in the middle of a change: the edit is there once, and its caller hears so", answer.status === 200 && times === 1, { status: answer.status, times });
   }
 
   await stack.end(copy, "SIGKILL");

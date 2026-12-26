@@ -109,7 +109,9 @@ try {
   check("it changes nothing", everything() === before);
 
   // As the database is before `migrate` brought it up to this version.
-  await stack.sql(`alter table docs drop column indexed_seq; alter table email_outbox drop column next_at; drop table files_to_delete, leases; delete from _sqlx_migrations where version >= 12`);
+  await stack.sql(`alter table docs drop column indexed_seq, drop column event_seq, drop column access_version;
+    alter table email_outbox drop column next_at; drop table files_to_delete, leases, doc_events, doc_index_due, live_copies, live_presence,
+    live_tickets, ting_watches, ting_receivers; delete from _sqlx_migrations where version >= 12`);
   const old = await stack.program("check-docs");
   check("it says the same before migrate", old.code === 1 && old.out === found.out, { code: old.code, numbers: numbers(old.out) });
   const migrated = await stack.program("migrate");
