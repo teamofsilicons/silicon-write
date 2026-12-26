@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { NodeSelection } from "@tiptap/pm/state";
 import { Crop, MessageSquarePlus } from "lucide-react";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { rangeOf } from "@/components/editor/anchors";
 import type { Anchor, Thread } from "@/lib/write/types";
 import styles from "./doc.module.css";

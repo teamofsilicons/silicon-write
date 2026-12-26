@@ -3,8 +3,8 @@ import { useSavedPeople, photo, type Person } from "@/lib/write/people";
 
 import { useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
-import { Avatar } from "@/components/silicon-ui/avatar/avatar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/silicon-ui/popover/popover";
+import { Avatar } from "@teamofsilicons/silicon-ui/avatar";
+import { Popover, PopoverContent, PopoverTrigger } from "@teamofsilicons/silicon-ui/popover";
 import { rangeOf } from "@/components/editor/anchors";
 import { displayName, type Thread } from "@/lib/write/types";
 import styles from "./comments.module.css";

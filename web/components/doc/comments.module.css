@@ -70,7 +70,7 @@
   font-weight: 400;
 }
 .panel .tabs[data-size] button[aria-pressed="true"] { border-bottom-color: var(--foreground); }
-.panel .tabs button > span[aria-hidden] { display: none; }
+.panel .tabs button > span[aria-hidden], .panel .tabs[data-size] > div > span[aria-hidden] { display: none; }
 
 .panelBody { display: grid; flex: 1 1 auto; align-content: start; gap: 20px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .threadList { display: grid; min-width: 0; }

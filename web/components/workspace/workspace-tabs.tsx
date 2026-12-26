@@ -9,7 +9,7 @@ import { rememberWorkspaceDoc, setWorkspaceDocScope } from "@/lib/write/workspac
 import type { Doc } from "@/lib/write/types";
 import { OpenDocDialog } from "./open-doc-dialog";
 import { resolveWorkspaceShortcut } from "@/lib/write/workspace-shortcuts";
-import { Tooltip } from "@/components/silicon-ui/tooltip/tooltip";
+import { Tooltip } from "@teamofsilicons/silicon-ui/tooltip";
 import styles from "./workspace-tabs.module.css";
 
 const subscribePlatform = () => () => undefined;

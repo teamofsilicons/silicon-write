@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import { FileText, MessageSquarePlus } from "lucide-react";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { api, seg } from "@/lib/client/api";
 import { notify, notifyError } from "@/lib/notify";
 import type { Anchor, Doc, Thread } from "@/lib/write/types";

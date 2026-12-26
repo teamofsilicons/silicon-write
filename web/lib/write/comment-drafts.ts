@@ -1,4 +1,4 @@
-import type { MentionValue } from "@/components/silicon-ui/mention-input/mention-input";
+import type { MentionValue } from "@/components/adapted/mention-input/mention-input";
 import type { Anchor } from "./types";
 
 export const EMPTY_COMMENT_DRAFT: MentionValue = { text: "", mentions: [] };

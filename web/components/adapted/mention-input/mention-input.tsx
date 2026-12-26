@@ -1,11 +1,12 @@
 "use client";
 
+// Write's own version of Silicon UI's component (MIT). What differs: vendor/silicon-ui/PROVENANCE.md.
 import { forwardRef, useCallback, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, UIEvent } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "motion/react";
 import type { Transition } from "motion/react";
 import { Hash } from "lucide-react";
-import { motionTokens } from "../lib/motion-tokens";
+import { motionTokens } from "@teamofsilicons/silicon-ui/motion-tokens";
 import { fuzzy } from "@/lib/write/fuzzy";
 import styles from "./mention-input.module.css";
 

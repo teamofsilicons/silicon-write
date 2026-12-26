@@ -1,9 +1,9 @@
 "use client";
 import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Avatar } from "@/components/silicon-ui/avatar/avatar";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Avatar } from "@teamofsilicons/silicon-ui/avatar";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import { api } from "@/lib/client/api";
 import { displayName } from "@/lib/write/types";
 import { photo, usePeople } from "@/lib/write/people";

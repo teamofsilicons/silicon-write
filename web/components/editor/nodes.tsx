@@ -16,7 +16,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
 import { notify, notifyError } from "@/lib/notify";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/silicon-ui/popover/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@teamofsilicons/silicon-ui/popover";
 import styles from "./editor.module.css";
 
 // ------------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Users } from "lucide-react";
-import { Avatar } from "@/components/silicon-ui/avatar/avatar";
+import { Avatar } from "@teamofsilicons/silicon-ui/avatar";
 import { api } from "@/lib/client/api";
 import { useSessionView } from "@/lib/client/session";
 import { displayName } from "@/lib/write/types";

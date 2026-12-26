@@ -5,8 +5,8 @@
  */
 import { useMemo, useState } from "react";
 import { Folder as FolderIcon, Home } from "lucide-react";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { notifyError } from "@/lib/notify";
 import { useSessionView } from "@/lib/client/session";
 import { useAllFolders } from "@/lib/write/queries";
