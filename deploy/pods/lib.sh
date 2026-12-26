@@ -22,6 +22,8 @@ clean() {
     for one in "${started[@]+"${started[@]}"}"; do
       echo "--- the end of what $one said"
       docker logs --tail 25 "$one" 2>&1 | cut -c1-600 || true
+      # Everything about conversions that failed, as many lines (CONVERTER_SHOW_FAILURES).
+      docker logs "$one" 2>&1 | grep '"shown for the test"' | sed -e 's/","/"\n   "/g' -e 's/\\n/\n   /g' | grep . || true
     done
   fi
   # One pattern for the whole name: Docker joins several name filters with "or", which would hit other tests.
@@ -81,7 +83,8 @@ queue() { # how many tings and emails, and a word that makes their names new
        insert into email_outbox (to_email, subject, text_body) select 'somebody@example.test', '$2-' || n, 'Hello' from generate_series(1, $1) n"
 }
 program() { docker run --rm --name "$(name "once-$RANDOM")" --network "$net" "${as_pod[@]}" --tmpfs /tmp:size=16m "${settings[@]}" -e WRITE_DATABASE_URL="${address:-$(database_url write)}" "${extra[@]+"${extra[@]}"}" "$SERVER_IMAGE" "$@"; }
-converter() { start converter --network-alias write-converter "${as_pod[@]}" --tmpfs /tmp:size=1g --memory 3g "$CONVERTER_IMAGE"; }
+# It also logs everything about a conversion that fails; that is for tests only.
+converter() { start converter --network-alias write-converter -e CONVERTER_SHOW_FAILURES=1 "${as_pod[@]}" --tmpfs /tmp:size=1g --memory 3g "$CONVERTER_IMAGE"; }
 
 # An image that was named must be there or be loaded; it is never built here, so that the test is about that one.
 SERVER_IMAGE="${1:-${SERVER_IMAGE:-}}"
