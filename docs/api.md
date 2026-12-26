@@ -180,7 +180,7 @@ Write enrolls signed-in Carbons and Silicons for account notifications. Shares, 
   comment events include action, author, thread/comment IDs and activity version where relevant. Comments
   advance their own event cursor even when content `seq` stays unchanged. Viewers receive no comment events.
 - Save the SSE `id` only after handling an event. The opaque cursor is a place in the doc's stored events, of which
-  the last 1024 changes and the last 1024 other events can be replayed; it is not a content revision. Valid cursors
+  the last 8192 changes and the last 1024 other events can be replayed; it is not a content revision. Valid cursors
   replay later events, also after a restart; expired, invalid, ahead or another doc's cursors send `reset` with fresh
   context. Replay can duplicate changes already present in a snapshot.
   Presence is ephemeral and does not advance the cursor. The server rechecks access during streaming;

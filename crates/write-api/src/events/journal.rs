@@ -11,8 +11,10 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-/// How far back a cursor may be, in each of the two lists.
+/// How far back a cursor may be in `doc_events`. Older rows are deleted.
 pub const WINDOW: i64 = 1024;
+/// The same for the changes of the text. Those are kept anyway, and after an outage many of them come at once.
+pub const TEXT_WINDOW: i64 = 8192;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
@@ -45,7 +47,7 @@ impl Position {
         if self.seq > now.seq || self.other > now.other {
             return Err("cursor_ahead");
         }
-        if now.seq - self.seq > WINDOW || now.other - self.other > WINDOW {
+        if now.seq - self.seq > TEXT_WINDOW || now.other - self.other > WINDOW {
             return Err("cursor_expired");
         }
         Ok(self != now)
@@ -175,8 +177,8 @@ mod tests {
 
     #[test]
     fn overflow_requires_reset_but_last_retained_boundary_can_resume() {
-        assert_eq!(at(0, 0).behind(at(WINDOW, 0)), Ok(true));
-        assert_eq!(at(0, 0).behind(at(WINDOW + 1, 0)), Err("cursor_expired"));
+        assert_eq!(at(0, 0).behind(at(TEXT_WINDOW, WINDOW)), Ok(true));
+        assert_eq!(at(0, 0).behind(at(TEXT_WINDOW + 1, 0)), Err("cursor_expired"));
         assert_eq!(at(0, 0).behind(at(0, WINDOW + 1)), Err("cursor_expired"));
     }
 

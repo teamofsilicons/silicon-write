@@ -960,17 +960,18 @@ impl RoomState {
         author: &str,
         skip_conn: Option<u64>,
     ) -> ApiResult<i64> {
-        for row in &draft.rows {
-            sqlx::query("insert into doc_updates (doc_id, seq, author_uuid, origin, update) values ($1, $2, $3, $4, $5)")
-                .bind(doc_id)
-                .bind(row.seq)
-                .bind(author)
-                .bind(row.origin.as_str())
-                .bind(&row.update)
-                .execute(&mut *tx)
-                .await
-                .map_err(before_commit)?;
-        }
+        sqlx::query(
+            "insert into doc_updates (doc_id, seq, author_uuid, origin, update)
+             select $1, r.seq, $2, r.origin, r.update from unnest($3::bigint[], $4::text[], $5::bytea[]) as r(seq, origin, update) order by r.seq",
+        )
+        .bind(doc_id)
+        .bind(author)
+        .bind(draft.rows.iter().map(|row| row.seq).collect::<Vec<_>>())
+        .bind(draft.rows.iter().map(|row| row.origin.as_str()).collect::<Vec<_>>())
+        .bind(draft.rows.iter().map(|row| row.update.as_slice()).collect::<Vec<_>>())
+        .execute(&mut *tx)
+        .await
+        .map_err(before_commit)?;
         let seq = draft.seq();
         if draft.wants_checkpoint() {
             sqlx::query("insert into doc_checkpoints (doc_id, seq, state) values ($1, $2, $3) on conflict do nothing")
@@ -1583,8 +1584,8 @@ pub async fn serve(
         heard = Instant::now();
         match message {
             WsMessage::Binary(bytes) => {
-                // What arrived while the last change was being saved is saved together. So a slow database or a large
-                // doc makes changes bigger, and doesn't let more and more of them wait.
+                // What arrived while the last change was being saved is saved together, each change still as its own
+                // row. So behind a slow database or in a large doc, more and more of them don't have to wait.
                 let mut size = bytes.len();
                 let mut waiting = vec![bytes];
                 let mut ended = false;
@@ -1770,7 +1771,7 @@ async fn handle(state: &AppState, room: &Arc<Room>, conn_id: u64, waiting: &[Byt
     take_in(state, room, conn_id, &mut updates, &mut announced, tx).await
 }
 
-/// Saves the changes that came until now as one, and then shows where their author is. A refused change is told to the
+/// Saves the changes that came until now together, and then shows where their author is. A refused change is told to the
 /// browser; an error is only what may go well the next time.
 async fn take_in(
     state: &AppState,
@@ -1787,7 +1788,7 @@ async fn take_in(
             Ok(()) => {}
             Err(error) if error.status.is_server_error() => return Err(error),
             Err(error) if updates.len() == 1 => refused.push(error),
-            // One of them can't be accepted. The others can.
+            // One of them can't be accepted, but the others can. Or they have to come one at a time anyway.
             Err(_) => {
                 for update in &updates {
                     match apply_client_updates(state, room, conn_id, std::slice::from_ref(update)).await {
@@ -1853,12 +1854,20 @@ impl RoomState {
         if read.iter().all(|update| news(&self.ydoc, update) == (vec![], false)) {
             return Ok(());
         }
+        // Together, only the doc before and after all of them is checked. That is enough for an editor. Of a commenter,
+        // every single change must be a suggestion, because every one is a version of the doc.
+        let alone = |role: Role| match role < Role::Editor && read.len() > 1 {
+            true => Err(ApiError::conflict("These changes are saved one at a time.")),
+            false => Ok(()),
+        };
+        alone(self.conns.get(&conn_id).map_or(Role::Editor, |c| c.role))?;
         let mut tx = self.begin(state, doc_id).await?;
         // From here on the room is what is stored, and the roles are the ones that count now.
         let (role, account) = match self.conns.get(&conn_id) {
             Some(c) => (c.role, c.account.clone()),
             None => return Ok(()),
         };
+        alone(role)?;
         let (mut new_clients, mut deletes) = (vec![], false);
         for update in &read {
             let (clients, more) = news(&self.ydoc, update);
@@ -1901,7 +1910,9 @@ impl RoomState {
         }
         let before = self.read();
         let mut draft = self.draft()?;
-        draft.merge_all(updates, Origin::Live)?;
+        for update in updates {
+            draft.merge(update, Origin::Live)?;
+        }
         if draft.doc.transact().has_missing_updates() {
             return Err(ApiError::conflict(
                 "An earlier change is missing. Reconnect to sync your changes first.",

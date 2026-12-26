@@ -24,7 +24,7 @@ keeps it in memory as one Yjs document, called a room (`rooms.rs`).
    viewer can't write, and a commenter can only suggest.
 4. The change is stored under the next number, with its author. After the commit the room moves on, and everyone in it
    gets the change.
-   What arrives on a connection meanwhile waits, and is then stored together as one change.
+   What arrives on a connection meanwhile waits, and is then stored in one transaction, each change under its own number.
 5. A `NOTIFY` tells the other copies to look, and they read what is new (`rooms/shared.rs`). It carries only ids. Every
    three seconds each copy also compares the numbers of its open docs with Postgres, so a lost message costs a moment and
    no text.
