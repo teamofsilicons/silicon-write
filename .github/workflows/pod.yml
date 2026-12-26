@@ -50,7 +50,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-      - run: cargo test --locked --no-fail-fast -p write-api -p write-converter -p write-doc -p write-endpoints -p confine
+      - run: deploy/pods/why.sh 3 cargo test --locked --no-fail-fast --message-format short -p write-api -p write-converter -p write-doc -p write-endpoints -p confine
 
   pod:
     name: Images and pod tests
@@ -64,14 +64,14 @@ jobs:
         with:
           persist-credentials: false
       - name: The box around the converters
-        run: deploy/pods/box-tests.sh
+        run: deploy/pods/why.sh 1 deploy/pods/box-tests.sh
       # Also after a red box test, so that one run shows everything.
       - name: Build both images
         id: images
         if: ${{ !cancelled() }}
         run: |
-          docker build -q -t "$CONVERTER_IMAGE" -f deploy/converter/Dockerfile .
-          docker build -q -t "$SERVER_IMAGE" .
+          deploy/pods/why.sh 1 docker build -q -t "$SERVER_IMAGE" .
+          deploy/pods/why.sh 1 docker build -q -t "$CONVERTER_IMAGE" -f deploy/converter/Dockerfile .
       - name: All tests of the pod
         if: ${{ !cancelled() && steps.images.outcome == 'success' }}
-        run: deploy/pods/test.sh "$SERVER_IMAGE"
+        run: deploy/pods/why.sh 2 deploy/pods/test.sh "$SERVER_IMAGE"

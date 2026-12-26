@@ -107,7 +107,7 @@ ask checks.mjs sent killed 30 one-more   # only what was being sent when it was 
 ask checks.mjs slow 0
 
 echo "== migrate on a copy of an old database"
-# The database as it is now, taken back to before this version's migration 0012.
+# The database as it is now, taken back to before the migrations 0012 and 0013.
 database=old
 in_postgres() { docker exec -i "$(name postgres)" sh -c "$1"; }
 in_postgres 'createdb -U postgres old && pg_dump -U postgres write | psql -q -U postgres -v ON_ERROR_STOP=1 old >/dev/null && createdb -U postgres first'
