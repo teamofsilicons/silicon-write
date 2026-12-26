@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { InlineEdit } from "@/components/silicon-ui/inline-edit/inline-edit";
+import { InlineEdit } from "@teamofsilicons/silicon-ui/inline-edit";
 import { api, seg } from "@/lib/client/api";
 import { keys, useRefreshLibrary } from "@/lib/write/queries";
 import type { Doc } from "@/lib/write/types";

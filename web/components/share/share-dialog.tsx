@@ -8,11 +8,11 @@
 import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Globe, Link2, LockKeyhole, Mail, UserMinus, Users } from "lucide-react";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Avatar } from "@/components/silicon-ui/avatar/avatar";
-import { Select } from "@/components/silicon-ui/select/select";
-import { CopyButton } from "@/components/silicon-ui/copy-button/copy-button";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Avatar } from "@teamofsilicons/silicon-ui/avatar";
+import { Select } from "@teamofsilicons/silicon-ui/select";
+import { CopyButton } from "@teamofsilicons/silicon-ui/copy-button";
 import { api, seg } from "@/lib/client/api";
 import { ApiError } from "@/lib/errors";
 import { useSessionView } from "@/lib/client/session";

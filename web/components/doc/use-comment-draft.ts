@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import type { MentionValue } from "@/components/silicon-ui/mention-input/mention-input";
+import type { MentionValue } from "@/components/adapted/mention-input/mention-input";
 import { commentDraftKey, createCommentDraftStore, EMPTY_COMMENT_DRAFT } from "@/lib/write/comment-drafts";
 
 const drafts = createCommentDraftStore(() => window.sessionStorage);

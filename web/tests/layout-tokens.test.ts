@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-test("application layout tokens survive a registry foundation update", () => {
+test("application layout tokens survive a Silicon UI update", () => {
   const root = process.cwd();
   const files = ["styles", "components"].flatMap(dir => readdirSync(path.join(root, dir), { recursive: true })
     .filter(name => String(name).endsWith(".css")).map(name => path.join(root, dir, String(name))));

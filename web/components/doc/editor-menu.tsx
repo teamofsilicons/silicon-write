@@ -8,8 +8,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { keys } from "@/lib/write/queries";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { Bold, Italic, Underline, Copy, MessageSquarePlus, ListChecks, TextSelect, Trash2 } from "lucide-react";
-import { DropdownMenuRoot, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/silicon-ui/dropdown-menu/dropdown-menu";
-import { Popover, PopoverContent, PopoverAnchor } from "@/components/silicon-ui/popover/popover";
+import { DropdownMenuRoot, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@teamofsilicons/silicon-ui/dropdown-menu";
+// Silicon UI does not give out the anchor. Radix keeps it in a React context, so this must be the same Radix copy.
+import { Anchor as PopoverAnchor } from "@radix-ui/react-popover";
+import { Popover, PopoverContent } from "@teamofsilicons/silicon-ui/popover";
 import { proposedSlice, suggestionsIn } from "@/components/editor/suggestions";
 import { mathPosition } from "@/components/editor/math";
 import type { LiveDoc } from "@/lib/write/live";

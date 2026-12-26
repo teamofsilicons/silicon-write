@@ -151,7 +151,7 @@ function popupRenderer(empty: string, key: PluginKey) {
         component = new ReactRenderer(MenuList, { props: { items: props.items, command: props.command, empty }, editor: props.editor });
         host = document.createElement("div");
         host.style.position = "fixed";
-        host.style.zIndex = "60";
+        host.style.zIndex = "var(--layer-dropdown)";
         host.appendChild(component.element);
         document.body.appendChild(host);
         observer = new ResizeObserver(schedule);

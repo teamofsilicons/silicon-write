@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Mic, Square, RotateCcw, X, Loader2, Pause, Play, Trash2 } from "lucide-react";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { voiceDrafts } from "@/lib/write/voice-drafts";
 import type { VoiceRecording } from "@/lib/write/types";
 import styles from "./voice-comment.module.css";

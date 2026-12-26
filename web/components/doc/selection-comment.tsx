@@ -7,9 +7,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { MessageSquarePlus } from "lucide-react";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { usePeople, mergePeople, photo } from "@/lib/write/people";
-import { MentionInput, serializeMentions, type MentionInputHandle, type MentionValue } from "@/components/silicon-ui/mention-input/mention-input";
+import { MentionInput, serializeMentions, type MentionInputHandle, type MentionValue } from "@/components/adapted/mention-input/mention-input";
 import { api, seg } from "@/lib/client/api";
 import { notifyError } from "@/lib/notify";
 import { useSharing } from "@/lib/write/queries";

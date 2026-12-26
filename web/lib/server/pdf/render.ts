@@ -10,7 +10,7 @@ function printStyles(): Promise<string> {
   stylesPromise ??= (async () => {
     const root = process.cwd();
     const [foundation, tokens, fonts, editor, print, mathFont, monoFont] = await Promise.all([
-      readFile(join(root, "components/silicon-ui/foundation.css"), "utf8"),
+      readFile(join(root, "node_modules/@teamofsilicons/silicon-ui/styles.css"), "utf8"),
       readFile(join(root, "styles/tokens.css"), "utf8"),
       readFile(join(root, "styles/fonts.css"), "utf8"),
       readFile(join(root, "components/editor/editor.module.css"), "utf8"),

@@ -9,11 +9,11 @@ import {
   Bold, CheckSquare, ChevronDown, Code, Highlighter, Image as ImageIcon, Italic, Link as LinkIcon, List, ListOrdered, MessageSquarePlus, Minus, Palette, Plus, Quote, Redo2, Sigma,
   Strikethrough, Superscript, Table as TableIcon, Underline, Undo2, ListTree, Rows3, Columns3, Trash2,
 } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/silicon-ui/popover/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@teamofsilicons/silicon-ui/popover";
 import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/silicon-ui/dropdown-menu/dropdown-menu";
-import { Tooltip } from "@/components/silicon-ui/tooltip/tooltip";
+} from "@teamofsilicons/silicon-ui/dropdown-menu";
+import { Tooltip } from "@teamofsilicons/silicon-ui/tooltip";
 import styles from "./doc.module.css";
 
 const TEXT_COLOURS = ["#1E1E1C", "#57544D", "#B42318", "#B5531C", "#8F560D", "#2B7148", "#1F5CB1", "#7A4FC4"];

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Mail } from "lucide-react";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { api, seg } from "@/lib/client/api";
 import { denyWorkspaceDoc } from "@/lib/write/workspace-docs";
 import styles from "./email-gate.module.css";

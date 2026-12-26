@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Anchor } from "@radix-ui/react-popover";
 import type { Editor } from "@tiptap/react";
 import { ArrowUpRight, X } from "lucide-react";
-import { Popover, PopoverContent } from "@/components/silicon-ui/popover/popover";
+import { Popover, PopoverContent } from "@teamofsilicons/silicon-ui/popover";
 import type { Account, Thread } from "@/lib/write/types";
 import { focusCommentReply, ThreadCard } from "./comments-panel";
 import { useMentionPeople } from "./selection-comment";

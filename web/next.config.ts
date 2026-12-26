@@ -64,7 +64,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core"],
   outputFileTracingIncludes: {
     "/api/v1/docs/*/beautiful-pdf": [
-      "./components/silicon-ui/foundation.css", "./styles/tokens.css", "./styles/fonts.css",
+      "./node_modules/@teamofsilicons/silicon-ui/styles.css", "./styles/tokens.css", "./styles/fonts.css",
       "./components/editor/editor.module.css", "./lib/server/pdf/print.css", "./lib/server/pdf/fonts/*", "./public/fonts/**/*.woff2",
       "./node_modules/@sparticuz/chromium/bin/**",
     ],

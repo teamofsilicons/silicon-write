@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { MessageSquarePlus } from "lucide-react";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import styles from "./doc.module.css";
 
 export function SectionGutter({ editor, onComment }: { editor: Editor; onComment: (pos: number) => void }) {
