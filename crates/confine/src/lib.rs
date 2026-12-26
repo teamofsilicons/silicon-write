@@ -12,6 +12,9 @@
 //! - **Open files** of the server are closed. The environment starts empty.
 //! - **Limits:** time, memory, file size, the size of the folder, output, and number of processes.
 //!
+//! **LibreOffice** needs two things: start `soffice.bin` itself, because its starter `soffice` insists on a
+//! socket in `/tmp`, and name its folder in `OSL_SOCKET_PATH`. When it ends with 81, start it once more.
+//!
 //! If any part can't be set up, the program does not start. [`check`] tells a server that at its start.
 
 #![cfg(unix)]

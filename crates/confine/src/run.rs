@@ -39,6 +39,7 @@ impl Default for Limits {
 }
 
 /// One run of a program.
+#[derive(Clone)]
 pub struct Confined {
     pub program: OsString,
     pub args: Vec<OsString>,

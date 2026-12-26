@@ -365,17 +365,27 @@ fn converter(program: &str, args: &[&str], limits: Limits) -> Option<Confined> {
 
 const RTF: &str = r"{\rtf1\ansi{\fonttbl{\f0 DejaVu Sans;}}\f0 Hello from \b the box\b0 .\par}";
 
-fn office(to: &str, file: &str, limits: Limits) -> Option<Confined> {
-    converter("soffice", &["--headless", "--norestore", "--convert-to", to, "--outdir", ".", file], limits)
+/// The program itself. Its starter, /usr/bin/soffice, knows only /tmp and /var/tmp for the socket.
+const OFFICE: &str = "/usr/lib/libreoffice/program/soffice.bin";
+
+async fn office(to: &str, file: &str, bytes: &[u8], limits: Limits) -> Option<(Folder, Result<Output, Error>)> {
+    let run = converter(OFFICE, &["--headless", "--norestore", "--convert-to", to, "--outdir", ".", file], limits)?;
+    let folder = run.folder.clone();
+    std::fs::write(folder.path().join(file), bytes).unwrap();
+    let mut result = run.clone().run(None).await;
+    // With 81 it asks to be started again, which the starter would do. It happens with a new profile.
+    if matches!(&result, Ok(output) if output.status.code() == Some(81)) {
+        println!("LibreOffice asked for a second start");
+        result = run.run(None).await;
+    }
+    Some((folder, result))
 }
 
 #[tokio::test]
 async fn office_files_and_pdfs() {
-    let Some(run) = office("pdf", "letter.rtf", Limits::default()) else { return };
-    let folder = run.folder.clone();
-    std::fs::write(folder.path().join("letter.rtf"), RTF).unwrap();
     let started = Instant::now();
-    let output = run.run(None).await.unwrap();
+    let Some((folder, output)) = office("pdf", "letter.rtf", RTF.as_bytes(), Limits::default()).await else { return };
+    let output = output.unwrap();
     let pdf = std::fs::read(folder.path().join("letter.pdf")).unwrap_or_else(|e| panic!("{e}: {} {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)));
     println!("LibreOffice: {:?}, {} bytes", started.elapsed(), pdf.len());
     assert!(output.status.success());
@@ -392,11 +402,10 @@ async fn office_files_and_pdfs() {
 #[tokio::test]
 async fn a_broken_office_file_ends() {
     for (name, bytes) in [("broken.docx", &b"PK\x03\x04 word/ and then nothing that makes sense"[..]), ("broken.doc", &b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1 cut off"[..])] {
-        let Some(run) = office("pdf", name, Limits { time: Duration::from_secs(60), ..Limits::default() }) else { return };
-        let folder = run.folder.clone();
-        std::fs::write(folder.path().join(name), bytes).unwrap();
         let started = Instant::now();
-        let result = run.run(None).await.unwrap();
+        let Some((folder, result)) = office("pdf", name, bytes, Limits { time: Duration::from_secs(60), ..Limits::default() }).await else { return };
+        let result = result.unwrap();
+        assert!(!String::from_utf8_lossy(&result.stderr).contains("pipe"), "{result:?}");
         assert!(gone(&folder.path().display().to_string()).await);
         println!("{name}: {:?} after {:?}, made a PDF: {}, said {:?}", result.status, started.elapsed(), folder.path().join("broken.pdf").exists(), String::from_utf8_lossy(&result.stderr));
     }
@@ -404,11 +413,9 @@ async fn a_broken_office_file_ends() {
 
 #[tokio::test]
 async fn office_out_of_time_leaves_nothing() {
-    let Some(run) = office("pdf", "letter.rtf", Limits { time: Duration::from_millis(400), ..Limits::default() }) else { return };
-    std::fs::write(run.folder.path().join("letter.rtf"), RTF).unwrap();
-    let folder = run.folder.path().to_owned();
-    assert!(matches!(run.run(None).await, Err(Error::TooLong)));
-    assert!(gone(&folder.display().to_string()).await);
+    let Some((folder, result)) = office("pdf", "letter.rtf", RTF.as_bytes(), Limits { time: Duration::from_millis(150), ..Limits::default() }).await else { return };
+    assert!(matches!(result, Err(Error::TooLong)), "{result:?}");
+    assert!(gone(&folder.path().display().to_string()).await);
 }
 
 #[tokio::test]
