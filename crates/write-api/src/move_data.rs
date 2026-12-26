@@ -4,6 +4,10 @@
 //! same name, so no row has to change. Nothing in the bucket is ever replaced: a file that is there already
 //! must have the same content, or the command stops. That makes it safe to run again, after a stop or with
 //! newer data. At the end every copy is read back and compared with the old file.
+//!
+//! It only says that all is well when the numbers fit too: a wrong database names no files, or not the ones in
+//! the folder. Files in the bucket that no row names (their doc was deleted for good after an earlier copy)
+//! are counted and left where they are.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -15,11 +19,12 @@ use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 use crate::config::Database;
-use crate::files::{Files, plain};
+use crate::files::{Files, names_in, plain};
 
-pub const USAGE: &str = "write-api move-data --from <folder> [--known-missing <number>]
+pub const USAGE: &str = "write-api move-data --from <folder> [--known-missing <number>] [--known-extra <number>]
     copies the uploaded files of an old server into the bucket and compares them.
-    --known-missing: how many files are known to be gone from the old folder already";
+    --known-missing: how many files have a row and are known to be gone from the old folder
+    --known-extra: how many files in the old folder are known to have no row";
 
 /// Files copied at the same time.
 const AT_ONCE: usize = 8;
@@ -27,20 +32,23 @@ const AT_ONCE: usize = 8;
 pub struct Asked {
     from: PathBuf,
     known_missing: usize,
+    known_extra: usize,
 }
 
 impl Asked {
     pub fn from_args(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
-        let (mut from, mut known_missing) = (None, 0);
+        let (mut from, mut known_missing, mut known_extra) = (None, 0, 0);
         while let Some(name) = args.next() {
             let value = args.next().ok_or_else(|| format!("{name} needs a value"))?;
+            let number = || value.parse().map_err(|_| format!("{value} isn't a number"));
             match name.as_str() {
                 "--from" => from = Some(PathBuf::from(value)),
-                "--known-missing" => known_missing = value.parse().map_err(|_| format!("{value} isn't a number"))?,
+                "--known-missing" => known_missing = number()?,
+                "--known-extra" => known_extra = number()?,
                 _ => return Err(format!("there is no option {name}")),
             }
         }
-        Ok(Asked { from: from.ok_or("--from is missing")?, known_missing })
+        Ok(Asked { from: from.ok_or("--from is missing")?, known_missing, known_extra })
     }
 }
 
@@ -64,6 +72,7 @@ pub async fn run(asked: Asked, database: &Database, files: &Files) -> anyhow::Re
     let db = PgPoolOptions::new().max_connections(1).connect_with(options.options([("default_transaction_read_only", "on")])).await?;
     let rows: Vec<Asset> = sqlx::query_as("select path, content_type, size from assets order by path").fetch_all(&db).await?;
     db.close().await;
+    ensure!(!rows.is_empty(), "this database names no files, so there is nothing to copy. Is WRITE_DATABASE_URL the right one?");
     tracing::info!(rows = rows.len(), "copying");
 
     let from = &asked.from;
@@ -106,19 +115,24 @@ pub async fn run(asked: Asked, database: &Database, files: &Files) -> anyhow::Re
     let known: HashSet<&str> = rows.iter().map(|row| row.path.as_str()).collect();
     let without_row = names_in(from)?.into_iter().filter(|name| !known.contains(name.as_str())).collect::<Vec<_>>();
     if !without_row.is_empty() {
-        tracing::warn!(files = without_row.len(), examples = ?&without_row[..without_row.len().min(5)], "files without a row were left where they are: nothing in Write uses them");
+        tracing::warn!(files = without_row.len(), examples = ?&without_row[..without_row.len().min(5)], "files in the old folder that this database doesn't name");
     }
     for name in missing.iter().take(20) {
         tracing::warn!(name, "this file was gone from the old folder already");
     }
-    ensure!(
-        missing.len() == asked.known_missing,
-        "{} files have a row but are not in the old folder ({} known). All others are copied and compared. Look at them, then say --known-missing {}",
-        missing.len(),
-        asked.known_missing,
-        missing.len()
-    );
-    tracing::info!(rows = rows.len(), compared, copied, there_already = there, missing = missing.len(), without_row = without_row.len(), "every file is in the bucket, with the same content");
+    let only_in_bucket = files.names().await?.into_iter().filter(|name| !known.contains(name.as_str())).collect::<Vec<_>>();
+    if !only_in_bucket.is_empty() {
+        tracing::warn!(files = only_in_bucket.len(), examples = ?&only_in_bucket[..only_in_bucket.len().min(5)], "files in the bucket that this database doesn't name; nothing was deleted");
+    }
+    let mut open = vec![];
+    if missing.len() != asked.known_missing {
+        open.push(format!("{} files have a row but are not in the old folder ({} known: --known-missing)", missing.len(), asked.known_missing));
+    }
+    if without_row.len() != asked.known_extra {
+        open.push(format!("{} files in the old folder have no row ({} known: --known-extra)", without_row.len(), asked.known_extra));
+    }
+    ensure!(open.is_empty(), "{compared} files are copied and compared, but {}. Is it the right database? Look at them, then name their number", open.join(", and "));
+    tracing::info!(rows = rows.len(), compared, copied, there_already = there, missing = missing.len(), without_row = without_row.len(), only_in_bucket = only_in_bucket.len(), "every file is in the bucket, with the same content");
     Ok(())
 }
 
@@ -133,23 +147,6 @@ async fn old_file(from: &Path, row: &Asset) -> anyhow::Result<Option<Vec<u8>>> {
     Ok(Some(bytes))
 }
 
-/// The names of all files in the old folder, as rows have them.
-fn names_in(from: &Path) -> anyhow::Result<Vec<String>> {
-    let (mut names, mut folders) = (vec![], vec![from.join("assets")]);
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder)? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                folders.push(entry.path());
-            } else if let Ok(name) = entry.path().strip_prefix(from) {
-                names.push(name.to_string_lossy().into_owned());
-            }
-        }
-    }
-    names.sort();
-    Ok(names)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,8 +154,8 @@ mod tests {
     #[test]
     fn the_options_are_read() {
         let asked = |args: &[&str]| Asked::from_args(args.iter().map(|a| a.to_string()));
-        let both = asked(&["--from", "/old", "--known-missing", "2"]).ok().unwrap();
-        assert_eq!((both.from, both.known_missing), (PathBuf::from("/old"), 2));
+        let all = asked(&["--from", "/old", "--known-missing", "2", "--known-extra", "7"]).ok().unwrap();
+        assert_eq!((all.from, all.known_missing, all.known_extra), (PathBuf::from("/old"), 2, 7));
         for wrong in [&[][..], &["--from"], &["--from", "/old", "--known-missing", "x"], &["--to", "/new"]] {
             assert!(asked(wrong).is_err(), "{wrong:?}");
         }

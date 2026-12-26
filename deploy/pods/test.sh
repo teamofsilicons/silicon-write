@@ -34,7 +34,7 @@ part() { # what it is, the script, the fewest checks it must report as "   ok  "
 IMAGE="$1"
 part "One copy: restarts, every API call, messages, migrate" deploy/pods/restart.sh 30
 part "Live writing through a restart" deploy/pods/live-restart.mjs 1
-part "Moving the old server's files" deploy/pods/move-data-test.sh 7
+part "Moving the old server's files" deploy/pods/move-data-test.sh 10
 
 echo; echo "######## Result"
 printf '%s\n' "${verdicts[@]}"

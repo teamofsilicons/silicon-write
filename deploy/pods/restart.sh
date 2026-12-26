@@ -111,7 +111,7 @@ echo "== migrate on a copy of an old database"
 database=old
 in_postgres() { docker exec -i "$(name postgres)" sh -c "$1"; }
 in_postgres 'createdb -U postgres old && pg_dump -U postgres write | psql -q -U postgres -v ON_ERROR_STOP=1 old >/dev/null && createdb -U postgres first'
-sql "alter table email_outbox drop column next_at; drop table files_to_delete, leases; delete from _sqlx_migrations where version >= 12"
+sql "$before_0012"
 for one in migrations/00{01,02,03,04,05,06,07,08,09,10,11}_*.sql; do in_postgres 'psql -q -1 -U postgres -v ON_ERROR_STOP=1 first >/dev/null' < "$one"; done
 shape() { in_postgres "pg_dump -s -U postgres -T _sqlx_migrations $1" | grep -vE '^\\(un)?restrict '; }
 [ "$(shape old)" = "$(shape first)" ] || { diff <(shape old) <(shape first); echo "   NO  that isn't the old database's shape"; exit 1; }

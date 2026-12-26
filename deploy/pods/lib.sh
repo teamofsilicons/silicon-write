@@ -40,13 +40,13 @@ start() { # name, then the arguments of `docker run`
   case " ${started[*]-} " in *" $container "*) ;; *) started+=("$container") ;; esac
 }
 stop_now() { docker rm -f "$(name "$1")" >/dev/null; }
-sql() { docker exec "$(name postgres)" psql -U postgres -d "${database:-write}" -v ON_ERROR_STOP=1 -qtAc "$1"; }
+sql() { docker exec "$(name "${server:-postgres}")" psql -U postgres -d "${database:-write}" -v ON_ERROR_STOP=1 -qtAc "$1"; }
 
 # Runs one step of a test: `ask checks.mjs sharing`. What a step remembers for a later one is in /tmp of that container.
 ask() { docker exec "$(name node)" node "/pods/$1" "${@:2}"; }
 
 # Which database the backend uses. (Not in `settings`: a name given twice to Docker doesn't reliably count once.)
-database_url() { echo "postgres://postgres:test@postgres:5432/$1?sslmode=verify-full&sslrootcert=/certificates/rds.pem"; }
+database_url() { echo "postgres://postgres:test@${2:-postgres}:5432/$1?sslmode=verify-full&sslrootcert=/certificates/rds.pem"; }
 settings=(
   -e WRITE_ENVIRONMENT=development -e WRITE_LOG_FORMAT=json -e WRITE_KEEP_SERVING_SECONDS=5
   # As in production: only over TLS, and only to the server whose certificate that file vouches for.
@@ -98,25 +98,30 @@ certificates() {
     cd "$folder/tls"
     openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=made up for a test" -keyout authority.key -out rds.pem
     openssl req -newkey rsa:2048 -nodes -subj "/CN=postgres" -keyout server.key -out server.csr
-    echo "subjectAltName=DNS:postgres" > names
+    echo "subjectAltName=DNS:postgres,DNS:postgres-16" > names
     openssl x509 -req -in server.csr -CA rds.pem -CAkey authority.key -CAcreateserial -days 2 -extfile names -out server.crt
   ) >/dev/null 2>&1 || { echo "openssl couldn't make the test's certificates"; exit 1; }
   chmod 644 "$folder/tls/rds.pem"
 }
+postgres_server() { # name, image, where it keeps its data
+  start "$1" --network-alias "$1" -e POSTGRES_PASSWORD=test -e POSTGRES_DB=write --tmpfs "$3" \
+    -v "$folder/tls:/tls:ro" --entrypoint sh "$2" -c 'install -o postgres -m 600 /tls/server.key /tls/server.crt /tmp/ &&
+      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key'
+  for _ in $(seq 1 60); do
+    if docker exec "$(name "$1")" pg_isready -q -h 127.0.0.1 -U postgres; then return; fi
+    sleep 0.5
+  done
+  echo "$1 didn't start"; exit 1
+}
+# Takes a database back to before this version's migration 0012, as the old server has it.
+before_0012="alter table email_outbox drop column next_at; drop table files_to_delete, leases; delete from _sqlx_migrations where version >= 12"
 # Where data is kept: Postgres and S3. And the container that sends the requests.
 prepare_data() {
   certificates
   docker network create "$net" >/dev/null
-  start postgres --network-alias postgres -e POSTGRES_PASSWORD=test -e POSTGRES_DB=write --tmpfs /var/lib/postgresql \
-    -v "$folder/tls:/tls:ro" --entrypoint sh postgres:18-alpine -c 'install -o postgres -m 600 /tls/server.key /tls/server.crt /tmp/ &&
-      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key'
+  postgres_server postgres postgres:18-alpine /var/lib/postgresql
   start s3 --network-alias s3 -e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=write-files -e initialBuckets=write-files adobe/s3mock:4.7.0
   start node -v "$PWD/deploy/pods:/pods:ro" -v "$PWD/e2e/api/fixtures:/fixtures:ro" "$NODE_IMAGE" sleep 3600
-  for _ in $(seq 1 60); do
-    if docker exec "$(name postgres)" pg_isready -q -h 127.0.0.1 -U postgres; then return; fi
-    sleep 0.5
-  done
-  echo "Postgres didn't start"; exit 1
 }
 # Everything but the backend.
 prepare() {

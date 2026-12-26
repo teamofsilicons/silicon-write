@@ -80,17 +80,24 @@ GitHub runs all of them, and the Rust tests, when a pull request or a push to `m
 
 The order matters, because rows name files:
 
-1. Make the bucket. Run `migrate` on the new database.
-2. A first copy, while the old server runs: `write-api move-data --from <the old WRITE_DATA_DIR>`.
-3. **Stop the old backend** (its service `write-api`). It is the only program that writes to the database and the folder.
-   The website and the command line can stay as they are; they show an error meanwhile.
-4. Copy Postgres. Afterwards run `migrate` on the copy, then `move-data` again: it copies only what is new and compares
-   everything.
-5. Start the pods.
+| | Step | `WRITE_DATABASE_URL` |
+| --- | --- | --- |
+| 1 | Make the bucket, and an **empty** new database | |
+| 2 | A first copy of the files, while the old server runs: `write-api move-data --from <the old WRITE_DATA_DIR>` | the **old** one, which is only read |
+| 3 | **Stop the old backend** (its service `write-api`). Only it writes to the database and the folder. The website and the command line can stay as they are; they show an error meanwhile | |
+| 4 | Copy Postgres into the empty database. Not after `migrate`, or the tables exist already | from the old one into the new one |
+| 5 | `write-api migrate` | the **new** one |
+| 6 | `write-api move-data` again: it copies what came since step 2, and compares everything | the **new** one |
+| 7 | Start the pods | the **new** one |
 
-`move-data` only reads the old folder and the database. It never replaces a file in the bucket, so it can run as often as
-you like. It stops at the first difference and says which file it is. The old server keeps its data and can go on if the
-pods don't work, but what was written in the pods until then is not there.
+`move-data` only reads the old folder and the database, and never replaces a file in the bucket, so it can run as often
+as you like. It stops with an error at the first difference, when the database names no files at all, and when files
+have no row or rows have no file. If you looked at those and they are fine, say how many: `--known-extra`,
+`--known-missing`. A file whose doc was deleted for good between the two copies stays in the bucket. The last line counts
+these (`only_in_bucket`); nothing is deleted. `move-data-test.sh` goes through these steps.
+
+The old server keeps its data and can go on if the pods don't work, but what was written in the pods until then is not
+there.
 
 For the tool that copies Postgres: today version 16, in pods 18; no extensions, one database user, no row rules. Voice comments are in the
 database as bytes, so a few rows are large (up to 58 MB).

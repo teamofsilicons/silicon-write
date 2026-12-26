@@ -4,7 +4,7 @@
 //! The order keeps every file, even if a copy stops in between: a file is saved before its row, and a row
 //! is deleted before its file. What can be left over is a file without a row, never a row without a file.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -72,6 +72,22 @@ impl Files {
         }
     }
 
+    /// The names of all files.
+    pub async fn names(&self) -> anyhow::Result<Vec<String>> {
+        match self {
+            Files::Folder(folder) => names_in(folder),
+            Files::Bucket { client, bucket } => {
+                let mut pages = client.list_objects_v2().bucket(bucket).prefix("assets/").into_paginator().send();
+                let mut names = vec![];
+                while let Some(page) = pages.next().await {
+                    let page = page.map_err(|e| anyhow::anyhow!("listing the bucket failed: {}", DisplayErrorContext(e)))?;
+                    names.extend(page.contents().iter().filter_map(|object| object.key()).map(str::to_owned));
+                }
+                Ok(names)
+            }
+        }
+    }
+
     /// Deletes the file. One that is gone already is fine.
     pub async fn delete(&self, name: &str) -> anyhow::Result<()> {
         match self {
@@ -122,6 +138,23 @@ pub fn plain(name: &str) -> anyhow::Result<&str> {
         && name.split('/').all(|part| !part.is_empty() && !part.starts_with('.') && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')));
     anyhow::ensure!(fine, "a saved file has a name that isn't ours");
     Ok(name)
+}
+
+/// The names of all files in a folder, as rows have them.
+pub fn names_in(from: &Path) -> anyhow::Result<Vec<String>> {
+    let (mut names, mut folders) = (vec![], vec![from.join("assets")]);
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                folders.push(entry.path());
+            } else if let Ok(name) = entry.path().strip_prefix(from) {
+                names.push(name.to_string_lossy().into_owned());
+            }
+        }
+    }
+    names.sort();
+    Ok(names)
 }
 
 /// Deletes the files of docs that were deleted for good. Their names are written down in the same step
@@ -184,6 +217,7 @@ mod tests {
         assert_eq!(files.read("assets/ab/a_1").await.unwrap(), None);
         files.save("assets/ab/a_1", "image/png", b"bytes".to_vec()).await.unwrap();
         assert_eq!(files.read("assets/ab/a_1").await.unwrap().as_deref(), Some(&b"bytes"[..]));
+        assert_eq!(files.names().await.unwrap(), ["assets/ab/a_1"]);
         files.delete("assets/ab/a_1").await.unwrap();
         files.delete("assets/ab/a_1").await.unwrap();
         assert_eq!(files.read("assets/ab/a_1").await.unwrap(), None);
