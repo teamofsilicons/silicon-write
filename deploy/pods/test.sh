@@ -32,6 +32,10 @@ part() { # what it is, the script, the fewest checks it must report as "   ok  "
   verdicts+=("ok  $1: $checks checks in $((SECONDS - begun)) s")
 }
 IMAGE="$1"
+# On GitHub the box has its own step before this one, which says here how it ended (.github/workflows/pod.yml).
+if [ "${BOX_TESTS:-success}" != success ]; then
+  verdicts+=("NO  The box around the converters: its tests failed, see that step"); failed=1
+fi
 part "One copy: restarts, every API call, messages, migrate" deploy/pods/restart.sh 30
 part "Live writing through a restart" deploy/pods/live-restart.mjs 31
 part "Moving the old server's files" deploy/pods/move-data-test.sh 10

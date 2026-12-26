@@ -13,11 +13,13 @@ node -e '
   const { readFileSync } = require("fs"), [file, pieces] = process.argv.slice(1);
   const lines = readFileSync(file, "utf8").replace(/\x1b\[[0-9;]*m/g, "").split(/\r?\n/)
     .map(line => line.replace(/\bcrates\/([a-z-]+)\/src\//g, "$1/").slice(0, 500)).filter(line => line.trim());
-  // First the lines that name an error, some with what follows them, then the end of the log.
+  // First the parts that failed (test.sh), then the lines that name an error, some with what follows them, and
+  // then the end of the log. Postgres calls it an error when somebody hangs up; that is no reason.
   const chosen = new Set();
   const choose = (pattern, after = 0) => lines.forEach((line, n) => { if (pattern.test(line)) for (let i = n; i <= n + after; i++) if (lines[i]) chosen.add(lines[i]); });
-  choose(/\berror(\[E\d+\])?:/);
-  choose(/^ *NO  /, 2);
+  choose(/^NO  /);
+  choose(/^ +NO  /, 2);
+  choose(/^(?!.* LOG:).*\berror(\[E\d+\])?:/);
   choose(/panicked at/, 3);
   choose(/^test .*FAILED|"level":"(ERROR|WARN)"/);
   for (const line of lines.slice(-30)) chosen.add(line);
