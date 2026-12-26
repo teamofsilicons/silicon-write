@@ -12,6 +12,7 @@
 mod parcel;
 mod pictures;
 
+use std::process::ExitStatus;
 use std::time::Duration;
 
 use confine::Folder;
@@ -223,13 +224,26 @@ impl Converter {
     }
 
     async fn run(&self, folder: &Folder, program: &str, args: &[&str], time: Duration) -> Result<Vec<u8>, Failure> {
-        let (success, stdout, stderr) = if self.boxed { in_the_box(folder, program, args, time).await? } else { openly(folder, program, args, time).await? };
-        if !success {
+        let begun = std::time::Instant::now();
+        let (status, stdout, stderr) = if self.boxed { in_the_box(folder, program, args, time).await? } else { openly(folder, program, args, time).await? };
+        if !status.success() {
+            // Nothing here may quote the file.
+            tracing::warn!(program, ended = %status, ms = begun.elapsed().as_millis() as u64, "a program didn't end well");
+            if program == self.programs.soffice && status.code().is_some_and(office_is_broken) {
+                return Err(Failure::Off(format!("LibreOffice doesn't work here: {status}")));
+            }
             let stderr = String::from_utf8_lossy(&stderr);
             return Err(Failure::Unreadable(stderr.lines().last().unwrap_or("unknown error").to_owned()));
         }
         Ok(stdout)
     }
+}
+
+/// Whether LibreOffice ended with this code because it can't work here, whatever the file is: 1 when it
+/// couldn't start, 77 when it couldn't make its profile, say, and 81 when it asks again to be started again.
+/// It ends with 0 when it can't read a file, and then there is no result.
+fn office_is_broken(code: i32) -> bool {
+    matches!(code, 1 | 77 | 81)
 }
 
 /// What the converters may read besides the system's programs: fonts, LibreOffice's own settings, and who
@@ -238,7 +252,7 @@ impl Converter {
 const SETTINGS: [&str; 7] = ["/etc/fonts", "/etc/alternatives", "/etc/libreoffice", "/etc/passwd", "/etc/group", "/etc/nsswitch.conf", "/var/cache/fontconfig"];
 
 #[cfg(target_os = "linux")]
-async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duration) -> Result<(bool, Vec<u8>, Vec<u8>), Failure> {
+async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duration) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), Failure> {
     let home = folder.path().as_os_str().to_owned();
     let mut read = confine::system_files();
     read.extend(SETTINGS.map(Into::into));
@@ -268,7 +282,7 @@ async fn in_the_box(folder: &Folder, program: &str, args: &[&str], time: Duratio
         show(folder, program, &result);
     }
     match result {
-        Ok(output) => Ok((output.status.success(), output.stdout, output.stderr)),
+        Ok(output) => Ok((output.status, output.stdout, output.stderr)),
         Err(confine::Error::TooLong) => Err(Failure::TooLong),
         Err(confine::Error::TooMuch(what)) => Err(Failure::Unreadable(format!("converting it takes too much {what}"))),
         Err(confine::Error::NotInstalled) => Err(Failure::Off(format!("{program} isn't installed"))),
@@ -295,12 +309,12 @@ fn show(folder: &Folder, program: &str, result: &Result<confine::Output, confine
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn in_the_box(_: &Folder, _: &str, _: &[&str], _: Duration) -> Result<(bool, Vec<u8>, Vec<u8>), Failure> {
+async fn in_the_box(_: &Folder, _: &str, _: &[&str], _: Duration) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), Failure> {
     Err(Failure::Off("the box around the converters is for Linux only".into()))
 }
 
 /// Without the box, on a developer's machine.
-async fn openly(folder: &Folder, program: &str, args: &[&str], time: Duration) -> Result<(bool, Vec<u8>, Vec<u8>), Failure> {
+async fn openly(folder: &Folder, program: &str, args: &[&str], time: Duration) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), Failure> {
     let child = tokio::process::Command::new(program)
         .args(args)
         .current_dir(folder.path())
@@ -312,5 +326,22 @@ async fn openly(folder: &Folder, program: &str, args: &[&str], time: Duration) -
         .spawn()
         .map_err(|e| Failure::Off(format!("{program} couldn't start: {e}")))?;
     let output = tokio::time::timeout(time, child.wait_with_output()).await.map_err(|_| Failure::TooLong)??;
-    Ok((output.status.success(), output.stdout, output.stderr))
+    Ok((output.status, output.stdout, output.stderr))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_broken_libreoffice_is_not_the_files_fault() {
+        // `false` ends with 1, `true` with 0 and without a result.
+        let read = async |soffice: &str| {
+            let converter = Converter::new(Programs { soffice: soffice.into(), ..Programs::default() }, false, 1);
+            converter.convert("office", Parcel::of("input.doc", b"some letter".to_vec())).await
+        };
+        assert!(matches!(read("false").await, Err(Failure::Off(_))));
+        assert!(matches!(read("true").await, Err(Failure::Unreadable(_))));
+        assert!(office_is_broken(77) && !office_is_broken(79));
+    }
 }
