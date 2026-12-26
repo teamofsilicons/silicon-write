@@ -61,7 +61,7 @@ seconds, then the running ones and the message being sent are finished, 25 secon
 
 ## Run it
 
-Docker, openssl and Node are needed. The scripts use no port of your computer and remove everything they started. Without
+Docker and openssl are needed. Node is only needed to start one of the live tests by itself. The scripts use no port of your computer and remove everything they started. Without
 an image they build it.
 
 ```sh

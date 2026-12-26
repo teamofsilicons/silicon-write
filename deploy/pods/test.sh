@@ -2,7 +2,7 @@
 # All tests of the backend against finished images. The deploy workflow calls it before anything goes live:
 #   [CONVERTER_IMAGE=…] deploy/pods/test.sh IMAGE
 # IMAGE is the backend's image, exactly the one that will go live. Without CONVERTER_IMAGE the converter's image is built
-# here. Needs Docker, openssl and Node. It ends with 0 only if every part passed and really tested something.
+# here. Needs Docker and openssl. It ends with 0 only if every part passed and really tested something.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 [ $# = 1 ] || { echo "usage: deploy/pods/test.sh IMAGE"; exit 2; }
@@ -10,6 +10,11 @@ if [ -z "${CONVERTER_IMAGE:-}" ]; then
   export CONVERTER_IMAGE=silicon-write-converter:test
   docker build -q -t "$CONVERTER_IMAGE" -f deploy/converter/Dockerfile . >/dev/null || exit 1
 fi
+
+# The live tests start containers themselves. They run in one with Node, so that no machine's own Node counts.
+node_image=silicon-write-live-node:test
+printf 'FROM %s\nRUN apk add --no-cache docker-cli\n' "${NODE_IMAGE:-node:22-alpine}" | docker build -q -t "$node_image" - >/dev/null || exit 1
+in_node=(docker run --rm --init --network host -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/write:ro" -e SEED -e AWAY_SECONDS -e KEEP_LOGS "$node_image" node --no-warnings)
 
 said="$(mktemp)"
 trap 'rm -f "$said"' EXIT
@@ -21,7 +26,7 @@ part() { # what it is, the script, the fewest checks it must report as "   ok  "
   if [ ! -f "$2" ]; then
     verdicts+=("NO  $1: not done yet, $2 is missing"); failed=1; return
   fi
-  [[ "$2" != *.mjs ]] || command=(node "$2")
+  [[ "$2" != *.mjs ]] || command=("${in_node[@]}" "/write/$2")
   if ! "${command[@]}" "$IMAGE" 2>&1 | tee "$said"; then
     verdicts+=("NO  $1: failed after $((SECONDS - begun)) s"); failed=1; return
   fi

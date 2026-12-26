@@ -15,7 +15,7 @@ import { promisify } from "node:util";
 
 export const sleep = ms => new Promise(done => setTimeout(done, ms));
 const here = fileURLToPath(new URL(".", import.meta.url));
-const name = `silicon-write-live-${process.pid}`;
+const name = `silicon-write-live-${randomBytes(4).toString("hex")}`;
 const run = promisify(execFile);
 const docker = async (...args) => (await run("docker", args, { maxBuffer: 1 << 28 })).stdout.trim();
 
