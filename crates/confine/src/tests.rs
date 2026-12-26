@@ -369,6 +369,7 @@ fn converter(program: &str, args: &[&str], limits: Limits) -> Option<Confined> {
 }
 
 const RTF: &str = r"{\rtf1\ansi{\fonttbl{\f0 DejaVu Sans;}}\f0 Hello from \b the box\b0 .\par}";
+const ODT: &[u8] = include_bytes!("../rich.odt");
 
 /// The program itself. Its starter, /usr/bin/soffice, knows only /tmp and /var/tmp for the socket.
 const OFFICE: &str = "/usr/lib/libreoffice/program/soffice.bin";
@@ -407,10 +408,10 @@ async fn office_files_and_pdfs() {
 /// With the limits the converter gives it (crates/write-converter), and saying what it really needs.
 #[tokio::test]
 async fn office_keeps_to_the_converters_limits() {
-    let limits = Limits { processes: 2, memory: 1 << 30, ..Limits::default() };
-    let Some(run) = converter(OFFICE, &["--headless", "--norestore", "--convert-to", "docx", "--outdir", ".", "letter.rtf"], limits) else { return };
+    let limits = Limits { processes: 6, memory: 448 << 20, ..Limits::default() };
+    let Some(run) = converter(OFFICE, &["--headless", "--norestore", "--convert-to", "docx", "--outdir", ".", "rich.odt"], limits) else { return };
     let folder = run.folder.clone();
-    std::fs::write(folder.path().join("letter.rtf"), RTF).unwrap();
+    std::fs::write(folder.path().join("rich.odt"), ODT).unwrap();
     let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let look = std::thread::spawn({
         let (done, folder) = (done.clone(), folder.clone());
@@ -443,7 +444,7 @@ async fn office_keeps_to_the_converters_limits() {
     done.store(true, std::sync::atomic::Ordering::Relaxed);
     let (most, seen) = look.join().unwrap();
     println!("LibreOffice: at most {most} processes at once; the most address space of each, in MB: {seen:?}");
-    assert!(folder.path().join("letter.docx").exists(), "{result:?}, {most} processes: {seen:?}");
+    assert!(folder.path().join("rich.docx").exists(), "{result:?}, {most} processes: {seen:?}");
 }
 
 #[tokio::test]
