@@ -56,12 +56,12 @@ const paragraphs = ydoc => ydoc.getXmlFragment("default").toArray()
   .filter(block => block instanceof Y.XmlElement && block.nodeName === "paragraph")
   .map(block => block.toArray().find(part => part instanceof Y.XmlText)).filter(Boolean);
 const wordsOf = ydoc => paragraphs(ydoc).flatMap(text => text.toString().split(/\s+/)).filter(Boolean);
-/** Every letter people see, with who wrote it (the Yjs client), which of their letters it is, and where it stands. */
+/** Every letter people see, with who wrote it (the Yjs client), which of their letters it is, where it stands, and what it was typed behind. */
 const letters = ydoc => paragraphs(ydoc).flatMap((text, paragraph) => {
   const found = [];
   for (let item = text._start; item; item = item.right) {
     if (item.deleted || typeof item.content.str !== "string") continue;
-    [...item.content.str].forEach((letter, at) => found.push({ letter, client: item.id.client, clock: item.id.clock + at, paragraph }));
+    [...item.content.str].forEach((letter, at) => found.push({ letter, client: item.id.client, clock: item.id.clock + at, paragraph, behind: at ? null : item.origin }));
   }
   return found.map((one, place) => ({ ...one, place }));
 });
@@ -69,20 +69,34 @@ const letters = ydoc => paragraphs(ydoc).flatMap((text, paragraph) => {
  * The words one person typed, letter by letter in the order of typing. Spaces alone don't tell: while two people type at
  * the same place, the beginning of one's word sticks to the other's word until the rest of it arrives. A word is whole
  * when all its letters and its space came from this person and stand side by side; anything else is a piece.
+ * One thing may come between them: when the next word is deleted while somebody types right before it, Yjs puts the next
+ * letter behind the deleted word, and a word that somebody else just typed there stands in the middle. No letter is lost
+ * then. `apart` has the letters of these words.
  */
 function typedBy(ydoc, client) {
-  const [whole, pieces] = [[], []];
+  const [whole, pieces, apart] = [[], [], []];
   let word = [];
-  const piece = () => { if (word.length) pieces.push(word.map(one => one.letter).join("")); word = []; };
+  let between = false;
+  const piece = () => { if (word.length) pieces.push(word.map(one => one.letter).join("")); word = []; between = false; };
   for (const one of letters(ydoc).filter(one => one.client === client).sort((a, b) => a.clock - b.clock)) {
     const last = word.at(-1);
-    if (last && (one.clock !== last.clock + 1 || one.paragraph !== last.paragraph || one.place !== last.place + 1)) piece();
-    if (one.letter !== " ") word.push(one);
-    else if (word.length) whole.push(word.map(one => one.letter).join("")), word = [];
-    else pieces.push(" ");
+    if (last && (one.clock !== last.clock + 1 || one.paragraph !== last.paragraph || one.place <= last.place)) piece();
+    else if (last && one.place !== last.place + 1) {
+      if (one.behind && Y.getItem(ydoc.store, one.behind).deleted) between = true;
+      else piece();
+    }
+    if (one.letter !== " ") {
+      word.push(one);
+    } else if (word.length) {
+      whole.push(word.map(one => one.letter).join(""));
+      if (between) apart.push([...word, one]);
+      [word, between] = [[], false];
+    } else {
+      pieces.push(" ");
+    }
   }
   piece();
-  return { whole, pieces };
+  return { whole, pieces, apart };
 }
 /** All letters of one person, in the order of typing. */
 const written = (ydoc, { ydoc: { clientID } }) => letters(ydoc).filter(one => one.client === clientID).sort((a, b) => a.clock - b.clock).map(one => one.letter).join("");
@@ -460,9 +474,13 @@ async function main() {
   await compare("all three times together");
   // Whoever lost their right in the middle of a word leaves a piece of it, and it can stick to a word of somebody else.
   const cut = new Set([removed, demoted].map(person => person.ydoc.clientID));
+  // A word with somebody else's word in the middle is counted by itself, and the other word without it.
+  const apart = writers.flatMap(writer => typedBy(final.ydoc, writer.ydoc.clientID).apart);
+  const place = one => `${one.paragraph} ${one.place}`;
+  const counted = new Set(apart.flat().map(place));
   const lines = [];
-  for (const one of letters(final.ydoc)) if (!cut.has(one.client)) lines[one.paragraph] = (lines[one.paragraph] ?? "") + one.letter;
-  const words = lines.flatMap(line => line.split(" ")).filter(Boolean);
+  for (const one of letters(final.ydoc)) if (!cut.has(one.client) && !counted.has(place(one))) lines[one.paragraph] = (lines[one.paragraph] ?? "") + one.letter;
+  const words = [...lines.flatMap(line => line.split(" ")), ...apart.map(word => word.map(one => one.letter).join("").trim())].filter(Boolean);
   const times = new Map();
   for (const word of words) times.set(word, (times.get(word) ?? 0) + 1);
   const expected = [
@@ -479,7 +497,7 @@ async function main() {
   const known = new Set(expected);
   const strange = words.filter(word => !known.has(word));
   const back = writers.flatMap(writer => [...writer.deleted]).filter(word => times.has(word));
-  check("every typed word is there once", wrong.length + strange.length + back.length === 0, wrong.length + strange.length + back.length ? few([...wrong, ...strange, ...back]) : `${expected.length} words`);
+  check("every typed word is there once", wrong.length + strange.length + back.length === 0, wrong.length + strange.length + back.length ? few([...wrong, ...strange, ...back]) : `${expected.length} words, ${apart.length} of them with somebody else's word in the middle`);
   const said = await comments();
   check("every comment is there once", talking.sure.length > 0 && said.length === talking.sure.length && new Set(said).size === said.length && talking.sure.every(body => said.includes(body)), `${said.length} comments`);
 
