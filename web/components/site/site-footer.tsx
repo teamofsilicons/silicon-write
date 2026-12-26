@@ -4,17 +4,20 @@
  * the source when the app names one).
  */
 import { appConfig } from "@/lib/app.config";
+import type { SiteLinks } from "@/lib/endpoints";
+import { siteLinks } from "@/lib/server/site";
 import styles from "./site.module.css";
 
-const LINKS: Array<{ href: string; label: string; external?: boolean }> = [
+const links = ({ store, accounts }: SiteLinks): Array<{ href: string; label: string; external?: boolean }> => [
   { href: appConfig.links.docs, label: "Docs", external: true },
-  { href: appConfig.links.store, label: "Silicon Apps", external: true },
-  { href: "https://accounts.teamofsilicons.com", label: "Silicon Accounts", external: true },
+  { href: store, label: "Silicon Apps", external: true },
+  { href: accounts, label: "Silicon Accounts", external: true },
   { href: "/llms.txt", label: "llms.txt" },
   ...(appConfig.links.source ? [{ href: appConfig.links.source, label: "Source", external: true }] : []),
 ];
 
-export function SiteFooter() {
+export async function SiteFooter() {
+  const LINKS = links(await siteLinks());
   return (
     <footer className={styles.footer}>
       <div className={styles.footerInner}>

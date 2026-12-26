@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use silicon_accounts_client::{DevicePoll, TokenResponse};
 
-use crate::ctx::{Ctx, DOCS_URL, WEB_URL};
+use crate::ctx::Ctx;
 use crate::error::{CliError, CliResult};
 use crate::session::{APP_ID, Session, accounts_client, revoke, rfc3339};
 
@@ -112,7 +112,7 @@ pub async fn login(ctx: &Ctx, options: LoginOptions) -> CliResult<()> {
         // Replacing a sign-in: end the old one.
         let _ = revoke(&old.accounts_url, &refresh).await;
     }
-    ctx.store.save(&session)?;
+    ctx.store.sign_in(&session).await?;
     let value = session_json(&session, &ctx.api_url);
     ctx.emit(&value, || {
         format!(
@@ -218,7 +218,7 @@ pub async fn status(ctx: &Ctx) -> CliResult<()> {
                 .provider
                 .session()
                 .await
-                .ok_or_else(crate::session::signed_out_error)?;
+                .ok_or_else(|| ctx.store.signed_out_error())?;
             let mut value = session_json(&session, &ctx.api_url);
             value["id"] = json!(me.id);
             value["display_name"] = json!(me.display_name);
@@ -318,8 +318,8 @@ pub fn accounts(ctx: &Ctx) -> CliResult<()> {
         "version": env!("CARGO_PKG_VERSION"),
         "accounts_url": ctx.accounts_url,
         "api_url": ctx.api_url,
-        "web_url": WEB_URL,
-        "docs_url": DOCS_URL,
+        "web_url": ctx.web_url,
+        "docs_url": ctx.docs_url(),
         "client": "silicon-accounts-client",
         "rust_package": "silicon-write-client",
         "sign_in": { "carbon": "device", "silicon": "slt", "scope": "email" },
@@ -327,10 +327,11 @@ pub fn accounts(ctx: &Ctx) -> CliResult<()> {
     });
     ctx.emit(&value, || {
         format!(
-            "Silicon Write (app id `write`), version {}\nSilicon Accounts: {}\nAPI: {}\nDocs: {DOCS_URL}",
+            "Silicon Write (app id `write`), version {}\nSilicon Accounts: {}\nAPI: {}\nDocs: {}",
             env!("CARGO_PKG_VERSION"),
             ctx.accounts_url,
-            ctx.api_url
+            ctx.api_url,
+            ctx.docs_url()
         )
     });
     Ok(())

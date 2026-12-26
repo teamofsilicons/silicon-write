@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 
 DOMAIN = "teamofsilicons.com"
 ENDPOINT = "https://api.namecheap.com/xml.response"
-OWNED_HOSTS = {"api.write", "write"}
+OWNED_HOSTS = {"backend.write", "write"}
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -144,7 +144,7 @@ def same_zone(left, right):
 
 
 def plan(zone, api_ip, web_cname):
-    expected = {"api.write": ("A", api_ip), "write": ("CNAME", web_cname)}
+    expected = {"backend.write": ("A", api_ip), "write": ("CNAME", web_cname)}
     additions = []
     for hostname, (kind, address) in expected.items():
         existing = [record for record in zone["records"] if name(record) == hostname]

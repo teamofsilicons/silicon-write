@@ -10,6 +10,7 @@ categories = ["api-bindings"]
 publish = false
 
 [dependencies]
+write-endpoints = { path = "../write-endpoints" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

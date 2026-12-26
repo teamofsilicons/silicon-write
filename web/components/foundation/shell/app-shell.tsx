@@ -19,6 +19,7 @@ import { useSignOut } from "@/lib/client/session";
 import { openCommandPalette, toggleCommandPalette, useRegisterCommands } from "@/lib/commands";
 import { navigationType, navItemFor } from "@/lib/navigation";
 import { notifyError } from "@/lib/notify";
+import { useSiteLinks } from "@/components/foundation/site-links";
 import { AccountMenu } from "./account-menu";
 import { CommandMenu } from "./command-menu";
 import { NavList, OutsideLinks } from "./nav-list";
@@ -44,6 +45,7 @@ export function AppShell({ account, accountsUrl, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { signOut } = useSignOut();
+  const { store } = useSiteLinks();
   const isApple = useSyncExternalStore(subscribeNothing, detectApple, () => false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -75,10 +77,10 @@ export function AppShell({ account, accountsUrl, children }: AppShellProps) {
       return { id: `go.${item.href}`, label: item.label, group: "Go to", icon: <Icon size={16} strokeWidth={1.75} />, keywords: item.keywords, run: () => router.push(item.href, { transitionTypes: [navigationType(window.location.pathname, item.href)] }) };
     }),
     { id: "go.docs", label: `${appConfig.name} docs`, description: "Opens in a new tab", group: "Go to", icon: <BookOpen size={16} strokeWidth={1.75} />, keywords: ["docs", "help", "guide"], run: () => void window.open(appConfig.links.docs, "_blank", "noopener") },
-    { id: "go.store", label: "Write in the Silicon Apps store", description: "Opens in a new tab", group: "Go to", icon: <Store size={16} strokeWidth={1.75} />, keywords: ["store", "install", "cli"], run: () => void window.open(appConfig.links.store, "_blank", "noopener") },
+    { id: "go.store", label: "Write in the Silicon Apps store", description: "Opens in a new tab", group: "Go to", icon: <Store size={16} strokeWidth={1.75} />, keywords: ["store", "install", "cli"], run: () => void window.open(store, "_blank", "noopener") },
     { id: "go.account", label: "Your account", description: "Silicon Accounts, in a new tab", group: "Go to", icon: <CircleUserRound size={16} strokeWidth={1.75} />, keywords: ["account", "profile", "photo"], run: () => void window.open(accountsUrl, "_blank", "noopener") },
     { id: "account.signout", label: "Sign out", description: `Sign this browser out of ${appConfig.name}`, group: "Account", icon: <LogOut size={16} strokeWidth={1.75} />, keywords: ["logout", "log out", "sign out"], run: () => void signOut().catch(failure => notifyError(failure, "Could not sign out")) },
-  ], [router, accountsUrl, signOut]);
+  ], [router, accountsUrl, store, signOut]);
 
   return (
     <div className={styles.shell}>

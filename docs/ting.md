@@ -69,10 +69,10 @@ coalescing, disconnect, expiry, reconnect, sender attribution and content-free p
 Ting WebSocket session and recovery of changes made offline. The test Ting server validates scoped proofs with
 the real local Accounts stack and enforces the 0.4 catalog/type/schema/session contract.
 
-Deploy the API before the web client. The API needs outbound HTTPS and WebSocket access to `WRITE_TING_URL`,
+Deploy the API before the web client. The API needs outbound HTTPS and WebSocket access to `SILICON_TING_BACKEND_URL`,
 plus `types.manage`, `tings.send` and delegated `subscriptions.register` proofs for `WRITE_TING_APP_ID`.
-Existing `WRITE_API_URL`, `WRITE_TING_URL` and proxy WebSocket upgrade support are reused. Apply the migration and
-check failed legacy outbox items before claiming delivery. Disabling `WRITE_TING_URL` leaves durable work queued
+Existing `SILICON_WRITE_BACKEND_URL`, `SILICON_TING_BACKEND_URL` and proxy WebSocket upgrade support are reused. Apply the migration and
+check failed legacy outbox items before claiming delivery. Unsetting `SILICON_TING_BACKEND_URL` leaves durable work queued
 and live clients on their existing fallback paths. Production API and web rollout, real-session checks, and recovery notes are recorded in
 [`deploy/verification-ting-sessions-20261110.json`](../deploy/verification-ting-sessions-20261110.json).
 The service explicitly selects its Rustls crypto provider before starting any clients: Accounts/reqwest and Ting

@@ -19,8 +19,8 @@ fi
 if [ "${1:-}" = "--detach" ]; then
   nohup ./target/debug/write-api >.dev/write-api.log 2>&1 &
   echo $! >.dev/write-api.pid
-  for _ in $(seq 1 50); do curl -sf "$WRITE_API_URL/readyz" >/dev/null && break; sleep 0.2; done
-  curl -sf "$WRITE_API_URL/readyz" >/dev/null && echo "dev: write-api ready on $WRITE_API_URL (log .dev/write-api.log)" || { tail -20 .dev/write-api.log; exit 1; }
+  for _ in $(seq 1 50); do curl -sf "$SILICON_WRITE_BACKEND_URL/readyz" >/dev/null && break; sleep 0.2; done
+  curl -sf "$SILICON_WRITE_BACKEND_URL/readyz" >/dev/null && echo "dev: write-api ready on $SILICON_WRITE_BACKEND_URL (log .dev/write-api.log)" || { tail -20 .dev/write-api.log; exit 1; }
 else
   exec ./target/debug/write-api
 fi

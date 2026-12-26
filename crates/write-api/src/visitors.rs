@@ -168,6 +168,7 @@ pub async fn guard(
                                 "markdown"
                                     | "prosemirror"
                                     | "export"
+                                    | "beautiful-pdf"
                                     | "original"
                                     | "context"
                                     | "events"

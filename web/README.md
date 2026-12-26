@@ -18,10 +18,13 @@ The browser never gets a sign-in token. The site's own server keeps it in a seal
   them in the cookie (`lib/server/session.ts`).
 - **Reading and saving:** the page calls `/api/…` on this site. `app/api/[...path]/route.ts` adds the token and passes
   the call to the backend. For a public doc, a short list of read routes works without signing in.
+- **Files and images:** they go straight from the browser to the backend, to an address that works once, for two minutes
+  (`upload` in `lib/client/api.ts`).
 - **Live editing:** the page asks for a ticket that lasts ten minutes and opens a WebSocket straight to the backend
   (`lib/write/live.ts`).
 - **Styled PDF:** `app/api/v1/docs/[id]/beautiful-pdf` gets the doc as HTML and prints it with Chrome, which has no
-  network access while it does (`lib/server/pdf/render.ts`).
+  network access while it does (`lib/server/pdf/render.ts`). Other frontends are sent here by the backend, with a ticket
+  for that one doc.
 
 | Folder | What is in it |
 | --- | --- |
@@ -53,18 +56,18 @@ workflow are made up.
 
 ## Settings and addresses
 
-All are read by the running server, never built in. `lib/server/env.ts` checks the first group at start and names each
-one that is missing or wrong.
+All are read by the running server, never built in. `lib/server/env.ts` checks them at start and names each one that is
+missing or wrong. Every address is in `lib/endpoints.ts`, with its default.
 
 | Setting | What it does | Locally |
 | --- | --- | --- |
 | `APP_ID`, `APP_SECRET` | Write's app at Accounts | `write`, and the local app's secret |
 | `SESSION_SECRET` | seals the cookies, 32 random bytes or more. Keep it the same, or everyone signs in again. | your own |
-| `PUBLIC_URL` | this site's address | `http://localhost:4370` |
-| `ACCOUNTS_URL`, `ACCOUNTS_API_URL` | the Accounts site, and its API if that is elsewhere | `http://localhost:9890`, `http://127.0.0.1:9889` |
-| `APP_API_URL` | Write's backend | `http://127.0.0.1:4371` |
+| `SILICON_WRITE_URL` | this site's address. Required. | `http://localhost:4370` |
+| `SILICON_ACCOUNTS_BACKEND_URL` | the Accounts backend. It names its own sign-in page. | `http://127.0.0.1:9889` |
+| `SILICON_WRITE_BACKEND_URL` | Write's backend. Give the backend the same address, or live editing is blocked. | `http://127.0.0.1:4371` |
+| `SILICON_ACCOUNTS_URL`, `SILICON_APPS_URL`, `SILICON_ORGANIZATIONS_URL`, `SILICON_TING_URL` | pages of other apps that this site links to | |
 | `EXTRA_IMG_ORIGINS`, `EXTRA_ORIGINS` | more places images may load from, and more sites that may send changes | `http://127.0.0.1:9894` for images |
-| `LIVE_ORIGIN` | the backend's address for live editing, if it is not `APP_API_URL` | |
 | `REFRESH_STATE_…` | where sign-ins are kept, see below | |
 | `WRITE_PDF_CHROME_PATH` | another Chrome for the styled PDF | |
 
@@ -76,6 +79,7 @@ comment drafts and open tabs stay in the browser.
 ## Things that surprise people
 
 - `components/editor/schema.ts` must match the backend's doc model (`crates/write-doc/src/model.rs`) node for node.
+- A sign-in belongs to one Accounts backend. After changing that address, everyone signs in again.
 - `lib/app.config.ts` is sent to the browser: never put a secret there.
 - The styled PDF needs Chrome. Vercel uses `@sparticuz/chromium`, a Mac uses the installed Google Chrome.
 

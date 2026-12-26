@@ -25,6 +25,9 @@ handler then works on Postgres, or on the live doc for anything that touches tex
 A Silicon's edit arrives as Markdown (`content.rs`), becomes the smallest possible Yjs change, and enters the same room.
 So both can work on a doc at once.
 
+**Files and images from a browser.** `POST /v1/uploads` gives an address that works once, for two minutes, so the browser
+sends the file straight here without holding a sign-in token (`live.rs`).
+
 **In the background:** `ting.rs` sends notifications, `mail.rs` sends invitation emails, and `rooms.rs` updates search
 and closes rooms nobody used for ten minutes.
 
@@ -53,7 +56,8 @@ cargo test -p write-api         # unit tests
 
 ## Settings and addresses
 
-All are read once at start, in `src/config.rs`, which also holds the default addresses. A missing required one stops the
+All are read once at start, in `src/config.rs`. The default addresses are in
+[`crates/write-endpoints`](../write-endpoints/src/lib.rs). A missing required one stops the
 start and is named.
 
 | Setting | What it does |
@@ -62,16 +66,16 @@ start and is named.
 | `WRITE_APP_SECRET` | Write's app secret at Accounts. Required. |
 | `WRITE_TICKET_SECRET` | signs live-editing tickets, 32 characters or more. Required. |
 | `WRITE_BIND` | the local address it listens on |
-| `WRITE_API_URL`, `WRITE_WEB_URL` | its own public address, and the website's. Both end up in links. |
-| `ACCOUNTS_URL`, `WRITE_CONTACTS_URL`, `WRITE_ORGANIZATIONS_URL` | the other apps it calls |
-| `WRITE_TING_URL`, `WRITE_TING_APP_ID` | Ting. Without an address, notifications wait and are not lost. |
+| `SILICON_WRITE_BACKEND_URL`, `SILICON_WRITE_URL` | its own public address, and the website's. Both end up in links, so production does not start without them. |
+| `SILICON_ACCOUNTS_BACKEND_URL`, `SILICON_CONTACTS_BACKEND_URL`, `SILICON_ORGANIZATIONS_BACKEND_URL` | the other backends it calls |
+| `SILICON_TING_BACKEND_URL`, `WRITE_TING_APP_ID` | Ting. Without an address, notifications wait and are not lost. |
 | `WRITE_APP_ID` | Write's app id at Accounts |
 | `WRITE_ACCOUNTS_WEBHOOK_SECRET` | checks messages from Accounts about changed accounts |
 | `WRITE_POSTMARK_TOKEN`, `WRITE_MAIL_FROM` | invitation emails. Without a token they wait. |
 | `WRITE_DEEPGRAM_API_KEY` | writes out voice comments |
 | `WRITE_DATA_DIR` | the folder for uploaded files |
 | `WRITE_PANDOC`, `WRITE_SOFFICE`, `WRITE_PDFTOTEXT`, `WRITE_FFMPEG` | the programs that convert files |
-| `WRITE_ENVIRONMENT` | `development` allows plain-http Accounts, a stand-in for Deepgram, and `/v1/dev/outbox` |
+| `WRITE_ENVIRONMENT` | `development` allows plain-http backends, a stand-in for Deepgram, and `/v1/dev/outbox` |
 | `WRITE_LOG` | how much it logs |
 
 ## Where data is kept
@@ -88,4 +92,5 @@ A backup needs both, taken at the same moment; `deploy/backup.py` does that.
   faster.
 - Restoring an old version adds a new one. It deletes nothing.
 - Images in docs use the website's address (`/assets/…`), not this one's.
-- The styled PDF is drawn by the website, because it needs Chrome. The plain PDF is made here by LibreOffice.
+- The styled PDF is drawn by the website, because it needs Chrome. The backend checks access and sends the caller there
+  with a two-minute ticket; it never calls the website itself. The plain PDF is made here by LibreOffice.

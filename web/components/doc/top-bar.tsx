@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSiteLinks } from "@/components/foundation/site-links";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, Copy, Download, Eye, FileInput, FolderInput, History, Link2, MessageSquare, MoreHorizontal, PencilLine, Search, Trash2, RotateCcw, Type as TypeIcon, Users } from "lucide-react";
 import { ThemeSubmenu } from "@/components/foundation/theme/theme-menu";
@@ -18,7 +19,7 @@ import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/silicon-ui/dropdown-menu/dropdown-menu";
 import { Tooltip } from "@/components/silicon-ui/tooltip/tooltip";
-import { api, seg } from "@/lib/client/api";
+import { api, seg, upload } from "@/lib/client/api";
 import { beginSignIn } from "@/lib/client/session";
 import { notify, notifyError } from "@/lib/notify";
 import { currentTheme, type Theme } from "@/lib/theme";
@@ -98,6 +99,7 @@ export interface TopBarProps {
 
 export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canComment, panel, onPanel, onFind, openThreads, formatOpen, onFormat, liveError }: TopBarProps) {
   const client = useQueryClient();
+  const links = useSiteLinks();
   const router = useRouter();
   const refreshLibrary = useRefreshLibrary();
   const people = usePresence(live);
@@ -157,7 +159,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
     form.append("file", file, file.name);
     const toast = notify.loading("Opening the file", file.name);
     try {
-      await api.post(`/v1/docs/${seg(doc.id)}/import`, undefined, { raw: form });
+      await upload(`/v1/docs/${seg(doc.id)}/import`, form);
       notify.update(toast, { type: "success", title: "The file is now this doc's latest version", description: "The earlier version is in the history." });
     } catch (error) {
       notify.dismiss(toast);
@@ -312,7 +314,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
                 Move to a folder
               </DropdownMenuItem>
             ) : null}
-            {account && <DropdownMenuItem onSelect={()=>window.open("https://ting.teamofsilicons.com/#inbox","_blank","noopener,noreferrer")}>Ting inbox</DropdownMenuItem>}
+            {account && <DropdownMenuItem onSelect={()=>window.open(links.tingInbox,"_blank","noopener,noreferrer")}>Ting inbox</DropdownMenuItem>}
             {canUseSource && <DropdownMenuItem shortcut="⌘⇧M" onSelect={()=>setSourceOpen(true)}>Edit Markdown…</DropdownMenuItem>}
             {doc.kind === "doc" ? (
               <DropdownMenuItem icon={<Search size={16} />} shortcut="⌘F" onSelect={onFind}>

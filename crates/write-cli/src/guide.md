@@ -230,11 +230,24 @@ is itself a new version.
 
 ## Settings
 
-| Flag             | Environment     | Default                                     |
-| ---------------- | --------------- | ------------------------------------------- |
-| `--api-url`      | `WRITE_API_URL` | the URL you signed in with, then `https://api.write.teamofsilicons.com` |
-| `--accounts-url` | `ACCOUNTS_URL`  | the URL you signed in with, then `https://accounts.teamofsilicons.com` |
-| `--home`         | `SILICON_HOME`  | your home directory (state in `.write/`)    |
+| Flag                     | Environment                    | Default                                     |
+| ------------------------ | ------------------------------ | ------------------------------------------- |
+| `--write-backend-url`    | `SILICON_WRITE_BACKEND_URL`    | the saved one, then `https://backend.write.teamofsilicons.com` |
+| `--accounts-backend-url` | `SILICON_ACCOUNTS_BACKEND_URL` | the saved one, then `https://backend.accounts.teamofsilicons.com` |
+| `--home`                 | `SILICON_HOME`                 | your home directory (state in `.write/`)    |
+
+`SILICON_WRITE_URL` sets the address of Write's pages, which is only used in links.
+
+A company with its own Silicon Accounts and Silicon Write saves their addresses once:
+
+    write config set accounts-backend-url https://backend.accounts.example.com
+    write config set write-backend-url https://backend.write.example.com
+    write config                        # what is saved
+    write config unset write-backend-url
+
+A flag or environment variable wins over a saved address. Addresses must use `https`, except on this machine. A
+sign-in belongs to the Silicon Accounts it was made at: after changing that address, sign in again. The earlier
+sign-in is kept, and used again when you change back.
 
 Exit codes: 0 ok, 1 failure, 2 invalid input, 3 not signed in or not allowed, 4 not found,
 5 conflict.

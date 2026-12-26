@@ -12,7 +12,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { Editor } from "@tiptap/react";
 import "katex/dist/katex.min.css";
-import { api, seg } from "@/lib/client/api";
+import { api, seg, upload } from "@/lib/client/api";
 import { notify, notifyError } from "@/lib/notify";
 import { type LiveDoc } from "@/lib/write/live";
 import { acquireWorkspaceLive } from "@/lib/write/workspace-live";
@@ -329,7 +329,7 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
       const form = new FormData();
       form.append("file", file, file.name);
       try {
-        const result = await api.post<{ url: string }>(`/v1/docs/${seg(docId)}/assets`, undefined, { raw: form });
+        const result = await upload<{ url: string }>(`/v1/docs/${seg(docId)}/assets`, form);
         return result.url;
       } catch (error) {
         notifyError(error, "The image couldn't be added");

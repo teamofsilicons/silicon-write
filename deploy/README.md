@@ -26,7 +26,7 @@ Test the scripts with `python3 -m unittest discover -s deploy -p 'test_*.py'`. I
 ## Where Write runs
 
 Silicon Write is deployed at <https://write.teamofsilicons.com>. The API is at
-<https://api.write.teamofsilicons.com>. See `production.json` for deployed revisions and verification,
+<https://backend.write.teamofsilicons.com>. See `production.json` for deployed revisions and verification,
 and `identity-release-20261017.json` for Accounts, Ting and the published CLI receipts.
 
 **The API moved on 2026-12-25** to a server it shares with other apps. [live/README.md](live/README.md) describes its
@@ -40,8 +40,8 @@ ran Write and no longer exists. Do not run `install.py` on the shared server.
   previous server; `install.py` installed immutable, checksum-verified releases and systemd services on it.
   Administration uses SSM.
 - **The web editor** (`web/`): Vercel project `silicon-write-web`, at `https://write.teamofsilicons.com`, with
-  `APP_ID=write`, `APP_SECRET`, `SESSION_SECRET`, `ACCOUNTS_URL=https://accounts.teamofsilicons.com`,
-  `APP_API_URL=https://api.write.teamofsilicons.com`, `PUBLIC_URL=https://write.teamofsilicons.com`.
+  `APP_ID=write`, `APP_SECRET`, `SESSION_SECRET`, `SILICON_WRITE_URL=https://write.teamofsilicons.com`. The
+  backends of Write and Accounts are the defaults in `web/lib/endpoints.ts`.
 - **The CLI** (`write`): version 0.2.0 published in Silicon Apps for Linux x86_64, aarch64, i686 and armv7hf, macOS
   aarch64 and Windows x86_64.
 
@@ -54,12 +54,12 @@ ran Write and no longer exists. Do not run `install.py` on the shared server.
 | `WRITE_DATABASE_URL` | the Postgres URL |
 | `WRITE_APP_SECRET` | the `write` app's secret (`~/.silicon-release/accounts-apps/write/app-secret` on the release machine) |
 | `WRITE_TICKET_SECRET` | 48+ random bytes (`openssl rand -base64 48`) |
-| `WRITE_API_URL` | `https://api.write.teamofsilicons.com` |
-| `WRITE_WEB_URL` | `https://write.teamofsilicons.com` |
-| `ACCOUNTS_URL` | `https://accounts.teamofsilicons.com` |
-| `WRITE_TING_URL` | `https://backend.ting.teamofsilicons.com` |
+| `SILICON_WRITE_BACKEND_URL` | `https://backend.write.teamofsilicons.com` |
+| `SILICON_WRITE_URL` | `https://write.teamofsilicons.com` |
+| `SILICON_ACCOUNTS_BACKEND_URL` | `https://backend.accounts.teamofsilicons.com` (the default) |
+| `SILICON_TING_BACKEND_URL` | `https://backend.ting.teamofsilicons.com` |
 | `WRITE_POSTMARK_TOKEN`, `WRITE_MAIL_FROM` | for invitation emails (a Postmark sender for write@teamofsilicons.com) |
-| `WRITE_ACCOUNTS_WEBHOOK_SECRET` | from `silicon-accounts app webhook` once the webhook is set to `https://api.write.teamofsilicons.com/v1/webhooks/accounts` |
+| `WRITE_ACCOUNTS_WEBHOOK_SECRET` | from `silicon-accounts app webhook` once the webhook is set to `https://backend.write.teamofsilicons.com/v1/webhooks/accounts` |
 
 Install `ffmpeg` on existing hosts before upgrading to voice comments. Local tests may set
 `WRITE_ENVIRONMENT=development`, `WRITE_DEEPGRAM_URL=http://127.0.0.1:4373/listen` and
@@ -84,7 +84,7 @@ The application service itself retains network access for Accounts, Ting and Pos
    `0009_ting_sessions.sql` and reconcile any uncertain legacy outbox requests before resending. See
    [the integration/rollout guide](../docs/ting.md). The local integration checks are not production delivery evidence.
 
-3. Namecheap DNS: `write` CNAME points to `7365698a83a53afa.vercel-dns-017.com`; `api.write` A points to the
+3. Namecheap DNS: `write` CNAME points to `7365698a83a53afa.vercel-dns-017.com`; `backend.write` A points to the
    shared server.
    `dns.py` defaults to a dry run, snapshots the zone privately, preserves unrelated records and mail mode,
    and checks for changes immediately before applying. DNS changes must use the current verified provider targets.

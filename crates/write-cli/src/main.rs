@@ -7,6 +7,7 @@ mod error;
 mod live;
 mod resolve;
 mod session;
+mod settings;
 mod sync;
 
 #[cfg(test)]
@@ -102,8 +103,8 @@ QUICK START
 Every command has --help with examples, and --json for machine output (errors too:
 {\"error\":{\"code\",\"message\",\"hint\"}} on stdout). `write docs` is the full guide.
 
-State lives in <home>/.write/ (session.json, mode 0600). URLs: a flag or environment variable
-wins, then the URLs you signed in with, then production.
+State lives in <home>/.write/ (session.json, mode 0600). Addresses: a flag or environment variable
+wins, then `write config`, then the addresses you signed in with, then Team of Silicons' own.
 
 Exit codes: 0 ok, 1 failure, 2 invalid input, 3 not signed in or not allowed, 4 not found,
 5 conflict.
@@ -129,15 +130,23 @@ struct Global {
     /// Print machine-readable JSON on stdout (errors too: {"error":{"code","message","hint"}})
     #[arg(long, global = true)]
     json: bool,
-    /// Silicon Write API URL [default: the one you signed in with, then https://api.write.teamofsilicons.com]
-    #[arg(long, global = true, env = "WRITE_API_URL", value_name = "URL")]
-    api_url: Option<String>,
-    /// Silicon Accounts URL [default: the one you signed in with, then https://accounts.teamofsilicons.com]
-    #[arg(long, global = true, env = "ACCOUNTS_URL", value_name = "URL")]
-    accounts_url: Option<String>,
+    /// Silicon Write's service [default: the saved one, then https://backend.write.teamofsilicons.com]
+    #[arg(long, global = true, env = "SILICON_WRITE_BACKEND_URL", value_name = "URL")]
+    write_backend_url: Option<String>,
+    /// Silicon Accounts' service [default: the saved one, then https://backend.accounts.teamofsilicons.com]
+    #[arg(long, global = true, env = "SILICON_ACCOUNTS_BACKEND_URL", value_name = "URL")]
+    accounts_backend_url: Option<String>,
     /// Directory that holds .write/ [default: ~]
     #[arg(long, global = true, env = "SILICON_HOME", value_name = "DIR")]
     home: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum ConfigCmd {
+    /// Save an address
+    Set { key: settings::Key, url: String },
+    /// Forget a saved address
+    Unset { key: settings::Key },
 }
 
 #[derive(Subcommand)]
@@ -160,6 +169,19 @@ Examples:
     /// Show this app's Silicon Accounts identity (app id, URLs, version)
     #[command(after_help = "Example:\n  write accounts --json")]
     Accounts,
+    /// Show or change the addresses saved for every command, such as your own Silicon Accounts
+    #[command(after_help = "\
+Examples:
+  write config                                                             what is saved
+  write config set accounts-backend-url https://backend.accounts.example.com
+  write config unset accounts-backend-url                                  back to the default
+
+A sign-in belongs to one Silicon Accounts: after changing it, sign in again. The other sign-in is
+kept and used again when you change back.")]
+    Config {
+        #[command(subcommand)]
+        action: Option<ConfigCmd>,
+    },
     /// Print the guide to using Silicon Write from the command line
     #[command(after_help = "Example:\n  write docs | less")]
     Docs,
@@ -947,6 +969,7 @@ async fn run(ctx: &Ctx, command: Command) -> CliResult<()> {
         Command::Logout => auth::logout(ctx).await,
         Command::Whoami => auth::whoami(ctx).await,
         Command::Accounts => auth::accounts(ctx),
+        Command::Config { .. } => unreachable!("handled before the addresses are resolved"),
         Command::Docs => {
             ctx.emit(&serde_json::json!({ "markdown": GUIDE }), || {
                 GUIDE.to_owned()
@@ -1130,6 +1153,11 @@ async fn run(ctx: &Ctx, command: Command) -> CliResult<()> {
     }
 }
 
+/// An address from its flag or environment variable; a blank one is not set.
+fn address(given: Option<String>) -> Option<String> {
+    given.filter(|url| !url.trim().is_empty())
+}
+
 fn report(json: bool, err: &CliError) -> ExitCode {
     if json {
         println!(
@@ -1186,6 +1214,17 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     };
     let json = cli.global.json;
+    // Works even when a saved address or sign-in doesn't.
+    if let Command::Config { action } = command {
+        let change = action.map(|action| match action {
+            ConfigCmd::Set { key, url } => settings::Change::Set(key, url),
+            ConfigCmd::Unset { key } => settings::Change::Unset(key),
+        });
+        return match settings::run(json, cli.global.home, change) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => report(json, &e),
+        };
+    }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1201,8 +1240,9 @@ fn main() -> ExitCode {
     let options = Options {
         dangerously_use_em_dash: cli.global.dangerously_use_em_dash,
         json,
-        api_url: cli.global.api_url,
-        accounts_url: cli.global.accounts_url,
+        api_url: address(cli.global.write_backend_url),
+        accounts_url: address(cli.global.accounts_backend_url),
+        web_url: write_endpoints::from_env(write_endpoints::env::WRITE_PAGES),
         home: cli.global.home,
     };
     let result = runtime.block_on(async {
@@ -1211,7 +1251,7 @@ fn main() -> ExitCode {
         run(&ctx, command).await.map_err(|e| {
             // Without a session, a 401 means "sign in", not "your token is bad".
             if e.code == "unauthorized" && !signed_in && e.status == Some(401) {
-                session::signed_out_error()
+                ctx.store.signed_out_error()
             } else {
                 e
             }

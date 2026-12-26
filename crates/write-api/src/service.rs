@@ -10,11 +10,17 @@ use crate::accounts;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-pub async fn openapi() -> impl axum::response::IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE,"application/json")], include_str!("../../../docs/openapi.json"))
+/// The published guides name Team of Silicons' addresses; readers of this service get its own.
+fn with_own_addresses(state: &AppState, text: &str) -> String {
+    text.replace(write_endpoints::WRITE_BACKEND, state.config.api_url.trim_end_matches('/'))
+        .replace(write_endpoints::WRITE_PAGES, state.config.web_url.trim_end_matches('/'))
 }
-pub async fn interface_guide() -> impl axum::response::IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE,"text/markdown; charset=utf-8")], include_str!("../../../docs/api.md"))
+
+pub async fn openapi(State(state): State<AppState>) -> impl axum::response::IntoResponse {
+    ([(axum::http::header::CONTENT_TYPE,"application/json")], with_own_addresses(&state, include_str!("../../../docs/openapi.json")))
+}
+pub async fn interface_guide(State(state): State<AppState>) -> impl axum::response::IntoResponse {
+    ([(axum::http::header::CONTENT_TYPE,"text/markdown; charset=utf-8")], with_own_addresses(&state, include_str!("../../../docs/api.md")))
 }
 
 pub async fn healthz() -> &'static str {

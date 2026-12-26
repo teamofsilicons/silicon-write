@@ -2,22 +2,23 @@
  * GET /auth/sign-in?return_to=/items: starts signing a Carbon in. A fresh state and PKCE verifier are sealed into a
  * short-lived httpOnly cookie (up to three at once, for three tabs), and the browser goes to the hosted sign-in:
  *
- *   {ACCOUNTS_URL}/authorize?app_id=…&redirect_uri={PUBLIC_URL}/auth/callback&response_type=code&scope=…&state=…
+ *   {the sign-in page Silicon Accounts names}?app_id=…&redirect_uri={SILICON_WRITE_URL}/auth/callback&response_type=code&scope=…&state=…
  *     &code_challenge=…&code_challenge_method=S256
  *
  * `prompt=login|select_account` and `intent=signup` pass through. A request that reached this site under another host
- * than PUBLIC_URL's (127.0.0.1 for localhost, a deployment URL for the custom domain) is sent to PUBLIC_URL first:
+ * than SILICON_WRITE_URL's (127.0.0.1 for localhost, a deployment URL for the custom domain) is sent to SILICON_WRITE_URL first:
  * the pending cookie must live on the host the callback comes back to.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { appConfig } from "@/lib/app.config";
+import { signInPage } from "@/lib/server/accounts";
 import { callbackUrl, EnvError, serverEnv } from "@/lib/server/env";
 import { randomToken, readPending, s256, safeReturnPath, writePending } from "@/lib/server/session";
 import { misconfigured } from "@/lib/server/responses";
 
 export const dynamic = "force-dynamic";
 
-export function GET(request: NextRequest) {
+export async function GET(request: NextRequest) {
   // A router prefetch must not start a sign-in (it would set a pending cookie nobody uses).
   if (request.headers.get("next-router-prefetch") || request.headers.get("purpose") === "prefetch" || request.headers.get("rsc")) {
     return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
@@ -38,23 +39,26 @@ export function GET(request: NextRequest) {
     return NextResponse.redirect(there, { status: 307, headers: { "Cache-Control": "no-store" } });
   }
 
+  const page = await signInPage(env);
+  if (!page) return NextResponse.redirect(new URL("/sign-in?error=accounts_unreachable", env.publicUrl), { status: 303, headers: { "Cache-Control": "no-store" } });
+
   const state = randomToken(16);
   const verifier = randomToken(32);
-  const query = new URLSearchParams({
-    app_id: env.appId,
-    redirect_uri: callbackUrl(env),
-    response_type: "code",
-    state,
-    code_challenge: s256(verifier),
-    code_challenge_method: "S256",
-  });
+  const target = new URL(page);
+  const query = target.searchParams;
+  query.set("app_id", env.appId);
+  query.set("redirect_uri", callbackUrl(env));
+  query.set("response_type", "code");
+  query.set("state", state);
+  query.set("code_challenge", s256(verifier));
+  query.set("code_challenge_method", "S256");
   const scopes = appConfig.signIn.scopes.filter(scope => /^[a-z_]+$/.test(scope));
   if (scopes.length) query.set("scope", scopes.join(" "));
   const prompt = params.get("prompt");
   if (prompt === "login" || prompt === "select_account") query.set("prompt", prompt);
   if (params.get("intent") === "signup") query.set("intent", "signup");
 
-  const response = NextResponse.redirect(`${env.accountsUrl}/authorize?${query.toString()}`, 303);
+  const response = NextResponse.redirect(target, 303);
   writePending(response, [...readPending(request), { s: state, v: verifier, r: safeReturnPath(params.get("return_to") ?? appConfig.home), t: Date.now() }]);
   response.headers.set("Cache-Control", "no-store");
   return response;

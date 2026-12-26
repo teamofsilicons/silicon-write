@@ -16,7 +16,7 @@ use crate::error::{Error, Result};
 use crate::types::*;
 
 /// The production API.
-pub const DEFAULT_API_URL: &str = "https://api.write.teamofsilicons.com";
+pub const DEFAULT_API_URL: &str = write_endpoints::WRITE_BACKEND;
 
 /// This crate's version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -238,7 +238,7 @@ pub(crate) fn network_error(source: reqwest::Error) -> Error {
         .unwrap_or_default();
     Error::Network {
         message: format!("The request to Silicon Write{url} {what}: {source}."),
-        hint: "Check your connection and the API URL (WRITE_API_URL); the service answers GET /healthz when it is up.".into(),
+        hint: "Check your connection and the address of the service (SILICON_WRITE_BACKEND_URL); it answers GET /healthz when it is up.".into(),
         source,
     }
 }
@@ -298,14 +298,12 @@ impl ClientBuilder {
                 format!("Use a full URL such as {DEFAULT_API_URL} or http://127.0.0.1:4371."),
             )
         })?;
-        if !matches!(base.scheme(), "http" | "https") {
-            return Err(Error::invalid_input(
-                format!(
-                    "The Silicon Write API URL `{trimmed}` must use https (or http for this machine)."
-                ),
+        write_endpoints::check(trimmed).map_err(|problem| {
+            Error::invalid_input(
+                format!("The Silicon Write API URL {problem}"),
                 format!("Use a URL such as {DEFAULT_API_URL}."),
-            ));
-        }
+            )
+        })?;
         let user_agent = match &self.user_agent {
             Some(product) => format!("{product} silicon-write-client/{VERSION}"),
             None => format!("silicon-write-client/{VERSION}"),

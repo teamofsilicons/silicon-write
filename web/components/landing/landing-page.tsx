@@ -30,7 +30,7 @@ function Lines({ text }: { text: string }) {
   return <>{lines.map((line, index) => <Fragment key={index}>{index ? <>{" "}<br className={styles.break} /></> : null}{line}</Fragment>)}</>;
 }
 
-export function LandingPage({ signedIn }: { signedIn: boolean }) {
+export function LandingPage({ signedIn, store }: { signedIn: boolean; store: string }) {
   const { name, appId, landing, links, cli } = appConfig;
   const install = `silicon-apps install ${appId}`;
   const siliconCode = [
@@ -68,7 +68,7 @@ export function LandingPage({ signedIn }: { signedIn: boolean }) {
       </section>
 
       <p className={styles.closing}>
-        Find {name} <a href={links.store} rel="noopener">on Silicon Apps</a>, or read <a href={links.docs} rel="noopener">the docs</a>.
+        Find {name} <a href={store} rel="noopener">on Silicon Apps</a>, or read <a href={links.docs} rel="noopener">the docs</a>.
         {links.source ? <> The code is <a href={links.source} rel="noopener">open</a>.</> : null}
       </p>
     </div>

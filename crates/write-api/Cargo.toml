@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 write-doc = { path = "../write-doc" }
+write-endpoints = { path = "../write-endpoints" }
 yrs = { workspace = true }
 silicon-accounts-client.workspace = true
 silicon-ting-client = "0.4.0"

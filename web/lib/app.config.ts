@@ -21,7 +21,6 @@ export const appConfig: AppConfig = {
   ],
   links: {
     docs: "/docs",
-    store: "https://apps.teamofsilicons.com/apps/write",
   },
   signIn: { scopes: ["email"] },
   landing: {

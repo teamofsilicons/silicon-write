@@ -89,6 +89,30 @@ where
     }
 }
 
+/// Someone sending a file: signed in, or sent here with a ticket for this one upload.
+pub struct Uploader(pub Caller);
+
+#[derive(serde::Deserialize)]
+struct UploadTicket {
+    ticket: Option<String>,
+}
+
+impl<S> FromRequestParts<S> for Uploader
+where
+    AppState: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let query = axum::extract::Query::<UploadTicket>::try_from_uri(&parts.uri).ok();
+        if let Some(ticket) = query.and_then(|q| q.0.ticket) {
+            let state = AppState::from_ref(state);
+            return Ok(Uploader(crate::live::upload_caller(&state, parts.uri.path(), &ticket).await?));
+        }
+        Ok(Uploader(Auth::from_request_parts(parts, state).await?.0))
+    }
+}
+
 impl<S> FromRequestParts<S> for MaybeAuth
 where
     AppState: FromRef<S>,

@@ -17,14 +17,14 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 WRITE=${WRITE:-$ROOT/target/cli/debug/write}
 ACCOUNTS_CLI=${ACCOUNTS_CLI:-/Users/codanium/Documents/silicon/silicon-accounts/target/integration/debug/silicon-accounts}
-ACCOUNTS_URL=${ACCOUNTS_URL:-http://localhost:9890}
-WRITE_API_URL=${WRITE_API_URL:-http://127.0.0.1:4371}
+SILICON_ACCOUNTS_BACKEND_URL=${SILICON_ACCOUNTS_BACKEND_URL:-http://localhost:9890}
+SILICON_WRITE_BACKEND_URL=${SILICON_WRITE_BACKEND_URL:-http://127.0.0.1:4371}
 INBOX=${INBOX:-http://127.0.0.1:9892}
 TING=${TING:-http://127.0.0.1:4372}       # the local Ting stand-in (GET /_tings); skipped when absent
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/write-e2e.XXXXXX")
 [ -n "${KEEP:-}" ] || trap 'rm -rf "$WORK"' EXIT
-export ACCOUNTS_URL WRITE_API_URL
+export SILICON_ACCOUNTS_BACKEND_URL SILICON_WRITE_BACKEND_URL
 unset SILICON_HOME ACCOUNTS_HOME
 
 PASS=0
@@ -58,7 +58,7 @@ C1="$WRITE --home $WORK/carbon"     # Carbon 1 (owner)
 C2="$WRITE --home $WORK/carbon2"    # Carbon 2
 SI="$WRITE --home $WORK/silicon"    # the Silicon
 ANON="$WRITE --home $WORK/anon"     # never signs in
-acc() { local home=$1; shift; "$ACCOUNTS_CLI" --url "$ACCOUNTS_URL" --home "$WORK/$home" "$@"; }
+acc() { local home=$1; shift; "$ACCOUNTS_CLI" --url "$SILICON_ACCOUNTS_BACKEND_URL" --home "$WORK/$home" "$@"; }
 
 section() { printf '\n== %s\n' "$1"; }
 
@@ -66,8 +66,8 @@ section() { printf '\n== %s\n' "$1"; }
 section "Preflight"
 [ -x "$WRITE" ] || { echo "Build first: CARGO_TARGET_DIR=$ROOT/target/cli cargo build -p write-cli"; exit 1; }
 [ -x "$ACCOUNTS_CLI" ] || { echo "Missing the Silicon Accounts CLI at $ACCOUNTS_CLI (set ACCOUNTS_CLI)."; exit 1; }
-curl -fsS -m 3 "$WRITE_API_URL/healthz" >/dev/null || { echo "Silicon Write is not answering at $WRITE_API_URL/healthz."; exit 1; }
-curl -fsS -m 3 "$ACCOUNTS_URL/v1/meta" >/dev/null || { echo "Silicon Accounts is not answering at $ACCOUNTS_URL."; exit 1; }
+curl -fsS -m 3 "$SILICON_WRITE_BACKEND_URL/healthz" >/dev/null || { echo "Silicon Write is not answering at $SILICON_WRITE_BACKEND_URL/healthz."; exit 1; }
+curl -fsS -m 3 "$SILICON_ACCOUNTS_BACKEND_URL/v1/meta" >/dev/null || { echo "Silicon Accounts is not answering at $SILICON_ACCOUNTS_BACKEND_URL."; exit 1; }
 pass "service and Silicon Accounts are up"
 
 check "accounts --json" $C1 --json accounts
@@ -236,7 +236,7 @@ section "Live co-writing"
 check "context, resumable watch, guarded edits and cancellable joined presence" \
   python3 "$ROOT/crates/write-cli/e2e/live.py" --write "$WRITE" \
   --owner-home "$WORK/carbon" --silicon-home "$WORK/silicon" --viewer-home "$WORK/carbon2" \
-  --api-url "$WRITE_API_URL" --output "$WORK/live-e2e"
+  --write-backend-url "$SILICON_WRITE_BACKEND_URL" --output "$WORK/live-e2e"
 
 # ── reading and editing (Silicon) ──────────────────────────────────────────────────────────
 section "Editing"

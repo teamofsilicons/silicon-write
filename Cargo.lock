@@ -2644,6 +2644,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "url",
+ "write-endpoints",
 ]
 
 [[package]]
@@ -3818,6 +3819,7 @@ dependencies = [
  "unicode-segmentation",
  "uuid",
  "write-doc",
+ "write-endpoints",
  "yrs",
 ]
 
@@ -3837,6 +3839,7 @@ dependencies = [
  "time",
  "tokio",
  "url",
+ "write-endpoints",
 ]
 
 [[package]]
@@ -3850,6 +3853,13 @@ dependencies = [
  "similar",
  "thiserror",
  "yrs",
+]
+
+[[package]]
+name = "write-endpoints"
+version = "0.2.0"
+dependencies = [
+ "url",
 ]
 
 [[package]]
