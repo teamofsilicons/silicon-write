@@ -26,7 +26,7 @@ on:
       - docs/openapi.json
       - docs/api.md
   push:
-    branches: [main]
+    branches: [staging]
     paths: *backend
 
 permissions:
