@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The two copies test: two copies of the backend side by side. Write goes live with one copy, so nothing waits for this
-# test; restart.sh is the one that counts. What two copies still can't do is live writing (README.md).
+# The two copies test: two copies of the backend side by side, and everything they share besides live writing, which is
+# in live-copies.mjs.
 # Needs Docker and openssl. Start it from anywhere:
 #   deploy/pods/two-copies.sh [IMAGE]
 # IMAGE is the backend's image and CONVERTER_IMAGE the converter's; without them it builds them.
@@ -34,14 +34,7 @@ docker exec "$(name node)" node /pods/checks.mjs retry &   # the converter dies 
 sleep 1; docker kill "$(name converter)" >/dev/null; docker start "$(name converter)" >/dev/null
 wait $!
 
-echo "== 2. A message for a live connection on copy 1 also arrives when copy 2 sends it"
-if [ -x deploy/pods/live.sh ]; then
-  NET="$net" COPY_1="$(name copy-1)" COPY_2="$(name copy-2)" NODE="$(name node)" deploy/pods/live.sh
-  live="passed"
-else
-  echo "   not done yet"
-  live="not done yet"
-fi
+echo "== 2. A message for a live connection on copy 1 also arrives when copy 2 sends it: live-copies.mjs"
 
 echo "== 3. Timed work happens once"
 ask checks.mjs slow 30
@@ -80,4 +73,4 @@ check_log copy-1; check_log copy-2
 echo "   ok  only JSON lines, and no token"
 
 echo
-echo "Passed: 1, 3, 4, 5. Point 2 (live connections): $live."
+echo "Passed: 1, 3, 4, 5"

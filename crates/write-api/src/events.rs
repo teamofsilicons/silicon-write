@@ -1,9 +1,11 @@
 //! Agent workflow: finite structured context, resumable changes, and explicit connected presence.
-//! A cursor is an in-memory room epoch and offset, not a durable revision or a global timestamp.
+//! A cursor says how far someone has read a doc's stored events ([`journal`]), so it carries on at any copy of the
+//! service. It is neither a revision nor a timestamp.
 //! Snapshot cursors precede their reads: replay may repeat represented changes, never skip them.
 
 pub mod journal;
 
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,9 +27,10 @@ use crate::access::{self, Role};
 use crate::accounts::{self, Account};
 use crate::auth::{Auth, Caller};
 use crate::error::{ApiError, ApiResult};
-use crate::rooms::Room;
+use crate::rooms::{Here, Room};
 use crate::state::AppState;
 use crate::{comments, content, views};
+use journal::Position;
 
 const ACCESS_RECHECK: Duration = Duration::from_secs(1);
 const STREAM_LIFETIME: Duration = Duration::from_secs(240);
@@ -123,6 +126,10 @@ mod tests {
 
 async fn snapshot(state: &AppState, caller: &Caller, room: &Arc<Room>) -> ApiResult<Value> {
     let (row, role) = access::require_doc(state, Some(caller), &room.doc_id, Role::Viewer).await?;
+    // Who is here right now, on every copy; without it, who was a moment ago.
+    if let Err(error) = crate::rooms::look(state, room).await {
+        tracing::warn!(doc = %room.doc_id, error = %error.message, "couldn't read who is on the other copies");
+    }
     // Nothing asynchronous after capture may advance this cursor: the stream replays all
     // changes published during the independent content/comment/metadata reads below.
     let (mut doc, seq, clients, per_block, cursor, presence) = {
@@ -137,7 +144,7 @@ async fn snapshot(state: &AppState, caller: &Caller, room: &Arc<Room>) -> ApiRes
             inner.seq,
             inner.clients.clone(),
             ydoc::block_authors(&copy),
-            inner.events.cursor(),
+            inner.position().cursor(&room.doc_id),
             inner.presence(),
         )
     };
@@ -250,7 +257,11 @@ struct Session {
     state: AppState,
     caller: Caller,
     room: Arc<Room>,
+    /// Keeps this copy following the doc.
+    here: Here,
     after: Option<String>,
+    /// Read, but not sent yet.
+    waiting: VecDeque<Value>,
     presence: Option<Presence>,
     last_presence: Option<Value>,
     role: Role,
@@ -282,7 +293,10 @@ async fn open(
     {
         return Err(ApiError::invalid("That event cursor is invalid."));
     }
+    let room = state.rooms.open(&state, &id).await?;
+    let here = Here::new(&state, &room);
     let room = state.rooms.get(&state, &id).await?;
+    let here = if here.is_in(&room) { here } else { Here::new(&state, &room) };
     let presence = if joined {
         let account = accounts::one(&state, &caller.uuid).await?;
         let id = room.inner.lock().await.join(account, caller.clone());
@@ -298,7 +312,9 @@ async fn open(
         state,
         caller,
         room,
+        here,
         after,
+        waiting: VecDeque::new(),
         presence,
         last_presence: None,
         role,
@@ -369,9 +385,11 @@ impl Session {
             let mut gate_caller = self.caller.clone();
             gate_caller.token.clear();
             crate::visitors::ensure(&self.state, Some(&gate_caller), &doc, &self.view_headers, false).await?;
-            let current = self.state.rooms.get(&self.state, &self.room.doc_id).await?;
+            // This stream makes the room follow the other copies, so it needn't be compared each time.
+            let current = self.state.rooms.open(&self.state, &self.room.doc_id).await?;
             if !Arc::ptr_eq(&current, &self.room) {
                 let joined = self.presence.take().is_some();
+                self.here = Here::new(&self.state, &current);
                 self.room = current;
                 if joined {
                     let account = accounts::one(&self.state, &self.caller.uuid).await?;
@@ -388,13 +406,25 @@ impl Session {
             }
             // Register before inspecting the journal so a change between the read and wait
             // cannot be lost. Idle streams only query permissions once per second.
-            let notifier = self.room.inner.lock().await.events.notifier();
+            let notifier = self.room.inner.lock().await.changed();
             let notified = notifier.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            let replay = {
-                let inner = self.room.inner.lock().await;
-                self.after.as_deref().map(|after| inner.events.after(after))
+            let replay = match self.after.as_deref() {
+                None => None,
+                Some(_) if !self.waiting.is_empty() => Some(Ok(())),
+                Some(after) => {
+                    let now = self.room.inner.lock().await.position();
+                    match Position::parse(after, &self.room.doc_id).and_then(|from| Ok((from, from.behind(now)?))) {
+                        Ok((from, true)) => {
+                            let mut db = self.state.db.acquire().await?;
+                            let events = journal::between(&mut db, &self.room.doc_id, from, now).await?;
+                            Some(events.map(|events| self.waiting = events.into()))
+                        }
+                        Ok((_, false)) => Some(Ok(())),
+                        Err(reason) => Some(Err(reason)),
+                    }
+                }
             };
             match replay {
                 None | Some(Err(_)) => {
@@ -409,8 +439,8 @@ impl Session {
                         json!({"type":if reason.is_some() {"reset"} else {"snapshot"},"cursor":self.after,"reason":reason,"context":context}),
                     );
                 }
-                Some(Ok(events)) => {
-                    for event in events {
+                Some(Ok(())) => {
+                    while let Some(event) = self.waiting.pop_front() {
                         self.after = event["cursor"].as_str().map(str::to_owned);
                         if event["type"] == "comments" && role < Role::Commenter {
                             continue;

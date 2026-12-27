@@ -5,10 +5,11 @@ WORKDIR /src
 COPY . .
 
 FROM source AS build
+# `touch`: see ../../Dockerfile.
 RUN --mount=type=cache,id=silicon-write-cargo,sharing=locked,target=/usr/local/cargo/registry \
     --mount=type=cache,id=silicon-write-git,sharing=locked,target=/usr/local/cargo/git \
     --mount=type=cache,id=silicon-write-target,target=/src/target \
-    cargo build --release --locked -p write-converter && install -D target/release/write-converter /out/converter
+    find crates -type f -exec touch {} + && cargo build --release --locked -p write-converter && install -D target/release/write-converter /out/converter
 
 # LibreOffice without a screen, Poppler (pdftotext, pdfinfo), ffmpeg, a font, and the Pandoc production uses,
 # checked by its checksum. Debian's own Pandoc is years older.
@@ -37,7 +38,7 @@ FROM source AS box-tests-build
 RUN --mount=type=cache,id=silicon-write-cargo,sharing=locked,target=/usr/local/cargo/registry \
     --mount=type=cache,id=silicon-write-git,sharing=locked,target=/usr/local/cargo/git \
     --mount=type=cache,id=silicon-write-target,target=/src/target \
-    program="$(cargo test --locked -p confine --no-run --message-format=json | grep -o '"executable":"[^"]*confine-[^"]*"' | tail -1 | cut -d'"' -f4)" \
+    find crates -type f -exec touch {} + && program="$(cargo test --locked -p confine --no-run --message-format=json | grep -o '"executable":"[^"]*confine-[^"]*"' | tail -1 | cut -d'"' -f4)" \
  && install -D "$program" /out/box-tests
 FROM programs AS box-tests
 COPY --from=box-tests-build /out/box-tests /box-tests

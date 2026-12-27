@@ -7,7 +7,7 @@ serve: ["/write-api", "serve"]
 migrate: ["/write-api", "migrate"]
 port: 8080
 needs:
-  postgres: true
+  postgres: true   # a direct connection, never through PgBouncer or RDS Proxy: live writing uses LISTEN
   files:
     - name: uploads
       holds: Pictures in docs, and the originals of files people opened
@@ -19,7 +19,7 @@ env:
   WRITE_ENVIRONMENT: production. Then a missing address, bucket or secret stops the start
   WRITE_FILES_BUCKET: The bucket for uploaded files
   WRITE_CONVERTER_URL: Where the converter answers, http://write-converter:8080
-  WRITE_DATABASE_CONNECTIONS: The most database connections of one copy, 5 if not set
+  WRITE_DATABASE_CONNECTIONS: The most database connections of one copy, 5 if not set. One more is only for LISTEN
   WRITE_MAIL_FROM: Who invitation emails come from
   WRITE_LOG: How much is logged, "info" if not set
   SILICON_WRITE_BACKEND_URL: This backend's own public address. It ends up in docs and notifications
@@ -41,10 +41,8 @@ optional: [WRITE_DATABASE_CONNECTIONS, WRITE_MAIL_FROM, WRITE_LOG, SILICON_ACCOU
 practice_stand_ins: [SILICON_TING_BACKEND_URL, SILICON_ACCOUNTS_BACKEND_URL, SILICON_CONTACTS_BACKEND_URL, SILICON_ORGANIZATIONS_BACKEND_URL, WRITE_POSTMARK_TOKEN, WRITE_DEEPGRAM_API_KEY]
 calls: [accounts, contacts, organizations, ting]   # and outside: Postmark for emails, Deepgram for voice comments
 size: { cpu: 100m, memory: 192Mi, memory_limit: 1Gi, tmp: 16Mi }   # an uploaded file is held in memory while it is saved
-# One copy: live writing is only in its memory for now, so two people in one doc must be on the same copy. Everything
-# else works with several (deploy/pods/README.md).
-scale: { min: 1, max: 1 }
-update: stop_first
+# People in one doc may be on different copies (deploy/pods/README.md).
+scale: { min: 1, max: 6, cpu_percent: 70 }
 live_connections: true
 max_request_mb: 60
 max_request_seconds: 300   # opening or downloading a large file waits for the converter

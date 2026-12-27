@@ -39,7 +39,7 @@ pub async fn beautiful_pdf(State(state): State<AppState>, MaybeAuth(caller): May
     if !matches!(theme, "light" | "dark") {
         return Err(ApiError::invalid("Choose light or dark for the PDF."));
     }
-    let ticket = crate::live::pdf_ticket(&state, caller.as_ref(), &doc);
+    let ticket = crate::live::pdf_ticket(&state, caller.as_ref(), &doc).await?;
     let pages = state.config.web_url.trim_end_matches('/');
     Response::builder()
         .status(StatusCode::TEMPORARY_REDIRECT)
@@ -566,7 +566,7 @@ pub async fn convert_pdf(State(state): State<AppState>, Auth(caller): Auth, Path
     })
     .await?;
     activity::record(&state, Some(&id), None, &caller.uuid, "doc.converted", json!({})).await?;
-    state.rooms.notify(&id, json!({ "type": "meta" })).await;
+    state.rooms.notify(&state, &id, json!({ "type": "meta" })).await;
     let (doc_row, role) = access::require_doc(&state, Some(&caller), &id, Role::Viewer).await?;
     Ok(Json(serde_json::to_value(views::doc_view(&state, &doc_row, role, Some(&caller)).await?).unwrap()))
 }

@@ -8,25 +8,25 @@ A pod is one running copy of a program in its own small box. It keeps nothing fo
 moment, a new one starts with nothing, and everything that was saved is there. [`deploy/pod.yaml`](../pod.yaml) says
 what the pods need. This folder tests that it is true.
 
-Write runs as **one copy**. At an update the old copy stops first and then the new one starts, so Write is away for some
-seconds.
-
-**What is missing for two copies: live writing.** An open doc and who is looking at it are in the memory of the copy
-people are connected to, so two people in one doc must be on the same copy. So are the one-time addresses for uploads.
-This is being changed on the branch `next/live-copies`. Everything else works with two; `two-copies.sh` tests it.
+Write runs as **one to six copies**, and any copy can answer any request. People who write in one doc may be on different
+copies: Postgres puts their changes in order, and tells every copy about them
+([how](../../crates/write-api/README.md#how-it-works)). At an update new copies start before the old ones stop.
 
 | File | What it does |
 | --- | --- |
 | `test.sh` | runs everything that must pass before the backend goes live |
+| `live-copies.mjs` | live writing with two copies: people on both write in one doc while one copy is stopped, one is killed, one freezes, and Postgres is away for a moment and breaks down once |
+| `two-copies.sh` | two copies side by side: everything besides live writing |
 | `restart.sh` | one copy, stopped in the middle of work, gently and hard; messages; every API call; `migrate`; a start with production's settings |
 | `live-restart.mjs` | live writing through a restart: several people type while the backend is stopped and then killed |
-| `unfinished-edits.mjs` | an edit whose caller is gone before it is saved: everybody goes on with what is stored, and no connection to Postgres keeps an open transaction |
+| `live-update.mjs` | an update while people write: the version before, with its own tables, next to the new one. Run it by hand with two images |
+| `unfinished-edits.mjs` | an edit whose caller is gone before it is saved, and a connection to Postgres that breaks during the commit: every change is there once or not at all, and no connection keeps an open transaction |
 | `check-docs.mjs` | `write-api check-docs`, which checks that every doc loads completely from its stored changes |
 | `move-data-test.sh` | tests the command that copies the old server's files into the bucket |
 | `every-call.mjs` | makes every call of `docs/openapi.json`: the normal case, without a sign-in, with somebody else's, with wrong input |
 | `checks.mjs` | the other steps of the tests |
-| `two-copies.sh` | two copies side by side. Nothing waits for it |
 | `box-tests.sh` | tests the box around the converters, in Docker as a pod runs |
+| `live-stack.mjs`, `live-people.mjs`, `live-browser.mjs`, `between.mjs` | what the live tests share: copies behind a load balancer, people who type, the website's own live connection, and something between Write and Postgres that can break |
 | `stand-ins.mjs` | stands in for Accounts, Ting, Contacts, Organizations, Postmark and Deepgram |
 | `lib.sh` | what the scripts share |
 
@@ -50,11 +50,12 @@ a file and one of seven fixed operations, and gets the result back. Around each 
 | Docs, comments, sharing, voice comments, waiting tings and emails | Postgres |
 | Pictures and original files | an S3 bucket, named as in the column `assets.path` |
 | Files of docs that were deleted for good | on a list in Postgres (`files_to_delete`) until they are gone |
-| Signing keys of Accounts, open rooms | memory, as copies of something stored elsewhere |
+| Who has a doc open and their cursors, tickets, page notifications | unlogged tables in Postgres |
+| Signing keys of Accounts, open docs | memory, as copies of something stored elsewhere |
 
 **Work that runs by the clock** takes each ting, email or file from its table with a lease of a minute
 (`crates/write-api/src/timed.rs`), and no transaction is open while it asks somebody else. So nothing is sent twice when
-a copy stops, and two copies could share the work.
+a copy stops, and the copies share the work.
 
 **Stopping** (`SIGTERM`): `/readyz` says 503 and nothing new is taken from the lists. Requests are answered for five more
 seconds, then the running ones and the message being sent are finished, 25 seconds at most.

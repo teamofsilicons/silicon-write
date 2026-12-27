@@ -17,9 +17,17 @@ const file = (name, bytes, fields = {}) => {
   form.append("file", new Blob([bytes]), name);
   return form;
 };
+/** The service refuses an address before it reads the file, and hangs up. Node may still be sending then, and doesn't look at the answer. */
+const hungUp = error => ["EPIPE", "ECONNRESET", "UND_ERR_SOCKET"].includes(error.cause?.code);
 /** As a browser on another site: no token, no cookies. */
-const send = async (url, form) => {
-  const response = await fetch(url, { method: "POST", body: form, headers: elsewhere });
+const send = async (url, form, tries = 5) => {
+  let response;
+  try {
+    response = await fetch(url, { method: "POST", body: form, headers: elsewhere });
+  } catch (error) {
+    if (tries > 1 && hungUp(error)) return send(url, form, tries - 1);
+    throw error;
+  }
   return { status: response.status, headers: response.headers, body: await response.json() };
 };
 

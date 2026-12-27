@@ -52,13 +52,13 @@ function put(name, folder) {
   }));
 }
 
-/** Opens a doc as this person, as the website's editor does. */
+/** Opens a doc as this person, as the website's editor does. All of it goes to `url`, whatever address Write names. */
 export async function open(url, person, doc) {
   const number = people.push({
     async post(path) {
       const { status, body } = await request(url, "POST", path, { token: person.token });
       if (status !== 200) throw Object.assign(new Error(body?.error?.message ?? `${status}`), { status, code: body?.error?.code });
-      return body;
+      return { ...body, url: body.url.replace(/^ws:\/\/[^/]+/, url.replace(/^http/, "ws")) };
     },
   }) - 1;
   const folder = join(at, `person-${number}`);

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # All tests of the backend against finished images. The deploy workflow calls it before anything goes live:
-#   [CONVERTER_IMAGE=…] deploy/pods/test.sh IMAGE
+#   [CONVERTER_IMAGE=…] [ONLY=live-copies] deploy/pods/test.sh IMAGE
 # IMAGE is the backend's image, exactly the one that will go live. Without CONVERTER_IMAGE the converter's image is built
-# here. Needs Docker and openssl. It ends with 0 only if every part passed and really tested something.
+# here. ONLY runs just the parts with this in their file's name. Needs Docker and openssl. It ends with 0 only if every part passed and really tested something.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 [ $# = 1 ] || { echo "usage: deploy/pods/test.sh IMAGE"; exit 2; }
@@ -21,6 +21,7 @@ trap 'rm -f "$said"' EXIT
 verdicts=()
 failed=0
 part() { # what it is, the script, the fewest checks it must report as "   ok  "
+  [[ "$2" == *"${ONLY:-}"* ]] || return 0
   local checks begun=$SECONDS command=("$2")
   echo; echo "######## $1"
   if [ ! -f "$2" ]; then
@@ -43,7 +44,9 @@ if [ "${BOX_TESTS:-success}" != success ]; then
 fi
 part "One copy: restarts, every API call, messages, migrate" deploy/pods/restart.sh 30
 part "Live writing through a restart" deploy/pods/live-restart.mjs 31
-part "Edits that end while they are saved" deploy/pods/unfinished-edits.mjs 15
+part "Live writing with two copies" deploy/pods/live-copies.mjs 43
+part "Two copies: everything else" deploy/pods/two-copies.sh 20
+part "Edits that end while they are saved" deploy/pods/unfinished-edits.mjs 24
 part "check-docs" deploy/pods/check-docs.mjs 13
 part "Moving the old server's files" deploy/pods/move-data-test.sh 10
 

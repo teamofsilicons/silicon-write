@@ -28,6 +28,7 @@ mod mail;
 mod move_data;
 mod notify;
 mod rooms;
+mod sealed;
 mod service;
 mod sharing;
 mod state;
@@ -269,7 +270,6 @@ async fn serve(config: Config) {
         accounts,
         jwks: Default::default(),
         rooms: Default::default(),
-        live_sessions: Default::default(),
         http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(30)).build().expect("http client"),
         voice_slots: tokio::sync::Semaphore::new(2),
         ting: Default::default(),
@@ -284,22 +284,14 @@ async fn serve(config: Config) {
         }
     });
     tokio::spawn(ting::sessions::worker(state.clone()));
+    // What the copies share. Its tables may be newer than this copy's start too.
     tokio::spawn({
         let state = state.clone();
         async move {
             database::wait(&state).await;
-            rooms::index_what_was_left(state).await;
+            rooms::shared::start(&state);
         }
     });
-    {
-        let state = state.clone();
-        tokio::spawn(async move {
-            loop {
-                state.rooms.maintain(&state).await;
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
-        });
-    }
     let listener = tokio::net::TcpListener::bind(&bind).await.unwrap_or_else(|e| stop([format!("can't listen on {bind}: {e}")]));
     tracing::info!(%bind, "Silicon Write is listening");
     // Asked to stop: finish what runs, within a limit.
@@ -329,5 +321,6 @@ async fn serve(config: Config) {
             tokio::time::sleep(stopping::AT_MOST).await;
         } => tracing::warn!("stopped with work still running"),
     }
+    rooms::shared::leave(&state).await;
     tracing::info!("stopped");
 }

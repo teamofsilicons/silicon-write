@@ -113,8 +113,9 @@ postgres_server() { # name, image, where it keeps its data
   done
   echo "$1 didn't start"; exit 1
 }
-# Takes a database back to before the migrations 0012 and 0013, as the old server has it.
-before_0012="alter table docs drop column indexed_seq; alter table email_outbox drop column next_at; drop table files_to_delete, leases; delete from _sqlx_migrations where version >= 12"
+# Takes a database back to before the migrations 0012 to 0014, as the old server has it.
+before_0012="alter table docs drop column indexed_seq, drop column event_seq, drop column access_version;
+  drop table doc_events, doc_index_due, live_copies, live_presence, live_tickets, ting_watches, ting_receivers; alter table email_outbox drop column next_at; drop table files_to_delete, leases; delete from _sqlx_migrations where version >= 12"
 # Where data is kept: Postgres and S3. And the container that sends the requests.
 prepare_data() {
   certificates
