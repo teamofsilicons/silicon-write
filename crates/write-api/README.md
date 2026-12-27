@@ -6,7 +6,7 @@ Last updated: 2026-12-26
 
 One Rust program (axum) that holds all docs, folders, comments and sharing. The website's server, the `write` command
 line, and interfaces and apps made by others call it. The routes are in [`docs/api.md`](../../docs/api.md) and
-[`docs/openapi.json`](../../docs/openapi.json); a running backend serves the same two at `/v1/interface-api` and
+[`docs/openapi.json`](../../docs/openapi.json); a running backend serves the same two at `/interface-api` and
 `/openapi.json`.
 
 ## How it works
@@ -18,8 +18,8 @@ handler then works on Postgres, or on the live doc for anything that touches tex
 **A doc's text.** The numbered list of changes in `doc_updates` is the doc. A copy of the program that has the doc open
 keeps it in memory as one Yjs document, called a room (`rooms.rs`).
 
-1. The browser asks `POST /v1/docs/{id}/live` for a ticket that lasts ten minutes (`live.rs`).
-2. It opens the WebSocket `/v1/live/{id}` with that ticket, on any copy. The role is checked again.
+1. The browser asks `POST /docs/{id}/live` for a ticket that lasts ten minutes (`live.rs`).
+2. It opens the WebSocket `/live/{id}` with that ticket, on any copy. The role is checked again.
 3. Each change locks the doc's row in Postgres and takes over what other copies stored meanwhile. Then it is checked: a
    viewer can't write, and a commenter can only suggest.
 4. The change is stored under the next number, with its author. After the commit the room moves on, and everyone in it
@@ -32,7 +32,7 @@ keeps it in memory as one Yjs document, called a room (`rooms.rs`).
 A Silicon's edit arrives as Markdown (`content.rs`), becomes the smallest possible Yjs change, and enters the same room.
 So both can work on a doc at once.
 
-**Files and images from a browser.** `POST /v1/uploads` gives an address that works once, for two minutes, so the browser
+**Files and images from a browser.** `POST /uploads` gives an address that works once, for two minutes, so the browser
 sends the file straight here without holding a sign-in token (`live.rs`).
 
 **In the background:** `ting.rs` sends notifications, `mail.rs` sends invitation emails, `files.rs` deletes the files of
@@ -99,7 +99,7 @@ start and is named. [`.env.example`](../../.env.example) lists all of them with 
 | `WRITE_CONVERTER_URL` | where the converter answers. Without it, files can't be converted and voice comments not saved. |
 | `WRITE_DATA_DIR` | development only: the folder for uploaded files when there is no bucket |
 | `WRITE_PANDOC`, `WRITE_SOFFICE`, `WRITE_PDFTOTEXT`, `WRITE_FFMPEG` | development only: the converters, when there is no `WRITE_CONVERTER_URL` |
-| `WRITE_ENVIRONMENT` | `development` allows plain-http backends, stand-ins for Deepgram and Postmark, and `/v1/dev/outbox` |
+| `WRITE_ENVIRONMENT` | `development` allows plain-http backends, stand-ins for Deepgram and Postmark, and `/dev/outbox` |
 | `WRITE_LOG`, `WRITE_LOG_FORMAT` | how much it logs, and as `json` or `text` |
 | `WRITE_KEEP_SERVING_SECONDS` | how long a stopping copy still takes requests: 5, in development 0 |
 

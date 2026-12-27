@@ -14,7 +14,7 @@ export function EmailGate({ docId }: { docId: string }) {
   return <main className={styles.page}>
     <form className={styles.card} onSubmit={async event => {
       event.preventDefault(); setBusy(true); setError(null);
-      try { await api.post(`/v1/docs/${seg(docId)}/visits`, { email }); window.location.reload(); }
+      try { await api.post(`/docs/${seg(docId)}/visits`, { email }); window.location.reload(); }
       catch (error) { setError(error instanceof Error ? error.message : "Couldn’t open this file. Try again."); setBusy(false); }
     }}>
       <Mail size={24} aria-hidden="true" />

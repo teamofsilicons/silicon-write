@@ -204,7 +204,7 @@ export class Program {
 export function events(person, doc, after, url = stack.address.url) {
   const stream = { list: [], ended: false };
   stream.done = new Promise((done, fail) => {
-    const path = `/v1/docs/${doc}/events${after ? `?after=${encodeURIComponent(after)}` : ""}`;
+    const path = `/docs/${doc}/events${after ? `?after=${encodeURIComponent(after)}` : ""}`;
     stream.request = http.get(url + path, { agent: false, headers: { authorization: `Bearer ${person.token}` } }, response => {
       stream.status = response.statusCode;
       let text = "";

@@ -65,7 +65,7 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
   const docId = initialDoc.id;
   const { data: doc = initialDoc } = useQuery({
     queryKey: keys.doc(docId),
-    queryFn: () => api.get<Doc>(`/v1/docs/${seg(docId)}`),
+    queryFn: () => api.get<Doc>(`/docs/${seg(docId)}`),
     initialData: initialDoc,
   });
   useEffect(() => {
@@ -329,7 +329,7 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
       const form = new FormData();
       form.append("file", file, file.name);
       try {
-        const result = await upload<{ url: string }>(`/v1/docs/${seg(docId)}/assets`, form);
+        const result = await upload<{ url: string }>(`/docs/${seg(docId)}/assets`, form);
         return result.url;
       } catch (error) {
         notifyError(error, "The image couldn't be added");

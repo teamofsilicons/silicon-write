@@ -58,7 +58,7 @@ export function ShareDialog({ kind, id, title, open, onOpenChange }: { kind: "do
   const personal = (a: NonNullable<Member["account"]>) => people.find(p=>p.uuid===a.uuid) ?? a;
   const [groupRole,setGroupRole] = useState<{key:string;org:string} | null>(null);
   const defaults = useQuery({queryKey:["write-org-settings",me,groupRole?.org],enabled:!!groupRole && open,
-    queryFn:({signal})=>api.get<OrgSettings>(`/v1/organizations/${seg(groupRole!.org)}/settings`,{signal})});
+    queryFn:({signal})=>api.get<OrgSettings>(`/organizations/${seg(groupRole!.org)}/settings`,{signal})});
   const chooseGroup = (g: Group) => setGroupRole({key:`${g.type}:${g.id}`,org:g.org_id});
   const selectedRole = groupRole && groupRole.key === to ? defaults.data?.default_role ?? "viewer" : role;
   const refresh = () => Promise.all([
@@ -74,7 +74,7 @@ export function ShareDialog({ kind, id, title, open, onOpenChange }: { kind: "do
     if (!target) return;
     setInviting(true);
     try {
-      await api.post(`/v1/${kind}/${seg(id)}/sharing`, { to: target, role: selectedRole });
+      await api.post(`/${kind}/${seg(id)}/sharing`, { to: target, role: selectedRole });
       notify.success(target.includes("@") && !target.startsWith("@") ? `Invited ${target}` : `Shared with ${target}`, target.includes("@") ? "They get access when they sign in with this email." : undefined);
       setTo("");
       refresh();
@@ -87,7 +87,7 @@ export function ShareDialog({ kind, id, title, open, onOpenChange }: { kind: "do
 
   const change = async (member: Member, next: string) => {
     try {
-      await api.patch(`/v1/${kind}/${seg(id)}/sharing/${seg(member.id)}`, { role: next });
+      await api.patch(`/${kind}/${seg(id)}/sharing/${seg(member.id)}`, { role: next });
       refresh();
     } catch (error) {
       notifyError(error, "Couldn't change the role");
@@ -96,7 +96,7 @@ export function ShareDialog({ kind, id, title, open, onOpenChange }: { kind: "do
 
   const remove = async (member: Member) => {
     try {
-      await api.delete(`/v1/${kind}/${seg(id)}/sharing/${seg(member.id)}`);
+      await api.delete(`/${kind}/${seg(id)}/sharing/${seg(member.id)}`);
       refresh();
     } catch (error) {
       notifyError(error, "Couldn't remove access");
@@ -107,7 +107,7 @@ export function ShareDialog({ kind, id, title, open, onOpenChange }: { kind: "do
     setSavingLink(true);
     setPendingEmail(requireEmail);
     try {
-      await api.put(`/v1/docs/${seg(id)}/public`, { access, require_email: requireEmail });
+      await api.put(`/docs/${seg(id)}/public`, { access, require_email: requireEmail });
       await refresh();
     } catch (error) {
       notifyError(error, "Couldn't change who can open the link");
@@ -122,7 +122,7 @@ export function ShareDialog({ kind, id, title, open, onOpenChange }: { kind: "do
     const recipient = selectedPerson(transferTo, people)?.id ?? transferTo.trim();
     if (!recipient) return;
     try {
-      await api.post(`/v1/${kind}/${seg(id)}/transfer`, { to: recipient });
+      await api.post(`/${kind}/${seg(id)}/transfer`, { to: recipient });
       notify.success(`Asked ${recipient} to take it over`, "It moves once they accept.");
       setTransferTo("");
     } catch (error) {
@@ -274,7 +274,7 @@ function ViewerList({ docId }: { docId: string }) {
   const [offset, setOffset] = useState(0);
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ["doc-viewers", docId, offset],
-    queryFn: () => api.get<ViewerPage>(`/v1/docs/${seg(docId)}/viewers?offset=${offset}`),
+    queryFn: () => api.get<ViewerPage>(`/docs/${seg(docId)}/viewers?offset=${offset}`),
     enabled: expanded,
     staleTime: 0,
   });

@@ -43,7 +43,7 @@ export function PdfView({ doc, canComment, canEdit, threads, activeThread, pendi
       try {
         const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        const response = await fetch(`/api/v1/docs/${seg(doc.id)}/original`, { credentials: "same-origin" });
+        const response = await fetch(`/api/docs/${seg(doc.id)}/original`, { credentials: "same-origin" });
         if (!response.ok) throw new Error("The PDF couldn't be loaded.");
         const data = new Uint8Array(await response.arrayBuffer());
         const pdf = await pdfjs.getDocument({ data }).promise;
@@ -71,7 +71,7 @@ export function PdfView({ doc, canComment, canEdit, threads, activeThread, pendi
   const convert = async () => {
     setConverting(true);
     try {
-      await api.post(`/v1/docs/${seg(doc.id)}/convert`);
+      await api.post(`/docs/${seg(doc.id)}/convert`);
       notify.success("It's a doc now", "The PDF stays as its original.");
       window.location.reload();
     } catch (e) {

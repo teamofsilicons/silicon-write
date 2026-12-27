@@ -39,7 +39,7 @@ fn unauthorized() -> axum::response::Response {
 
 #[tokio::test]
 async fn event_stream_refreshes_auth_and_preserves_independent_comment_cursor() {
-    let base = serve(Router::new().route("/v1/docs/{id}/join", get(|headers: HeaderMap, Query(query): Query<std::collections::HashMap<String, String>>| async move {
+    let base = serve(Router::new().route("/docs/{id}/join", get(|headers: HeaderMap, Query(query): Query<std::collections::HashMap<String, String>>| async move {
         if bearer(&headers).as_deref() != Some("fresh") { return unauthorized(); }
         assert_eq!(query.get("after").map(String::as_str), Some("epoch:42+resume"));
         assert_eq!(headers[header::ACCEPT], "text/event-stream");
@@ -69,7 +69,7 @@ async fn event_stream_refreshes_auth_and_preserves_independent_comment_cursor() 
 #[tokio::test]
 async fn event_stream_rejects_non_stream_response() {
     let base = serve(Router::new().route(
-        "/v1/docs/{id}/events",
+        "/docs/{id}/events",
         get(|| async { "<html>Login</html>" }),
     ))
     .await;
@@ -84,7 +84,7 @@ async fn event_stream_rejects_non_stream_response() {
 async fn expected_version_conflict_is_returned_without_retry() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
-    let base = serve(Router::new().route("/v1/docs/{id}/edits", post(move |Json(body): Json<Value>| {
+    let base = serve(Router::new().route("/docs/{id}/edits", post(move |Json(body): Json<Value>| {
         let counter = counter.clone();
         async move {
             counter.fetch_add(1, Ordering::SeqCst);
@@ -122,7 +122,7 @@ async fn structured_context_retains_permissions_locations_and_thread_activity() 
     });
     let expected = snapshot.clone();
     let base = serve(Router::new().route(
-        "/v1/docs/{id}/context",
+        "/docs/{id}/context",
         get(move || {
             let value = snapshot.clone();
             async { Json(value) }
@@ -161,7 +161,7 @@ impl TokenProvider for Rotating {
 #[tokio::test]
 async fn refreshes_once_after_a_401_and_retries() {
     let router = Router::new().route(
-        "/v1/me",
+        "/me",
         get(|headers: HeaderMap| async move {
             if bearer(&headers).as_deref() == Some("fresh") {
                 Json(json!({ "account": { "uuid": "u1", "id": "si:writer", "kind": "silicon", "display_name": "Writer" } }))
@@ -198,7 +198,7 @@ async fn refreshes_once_after_a_401_and_retries() {
 async fn edits_imports_and_downloads() {
     let router = Router::new()
         .route(
-            "/v1/docs/{id}/edits",
+            "/docs/{id}/edits",
             post(|Path(id): Path<String>, Json(body): Json<Value>| async move {
                 assert_eq!(id, "d_1");
                 let edits = body["edits"].as_array().unwrap();
@@ -214,7 +214,7 @@ async fn edits_imports_and_downloads() {
             }),
         )
         .route(
-            "/v1/docs/import",
+            "/docs/import",
             post(|mut multipart: Multipart| async move {
                 let mut file = None;
                 let mut title = None;
@@ -237,7 +237,7 @@ async fn edits_imports_and_downloads() {
             }),
         )
         .route(
-            "/v1/docs/{id}/export",
+            "/docs/{id}/export",
             get(|Query(q): Query<std::collections::HashMap<String, String>>| async move {
                 assert_eq!(q.get("format").map(String::as_str), Some("docx"));
                 assert_eq!(q.get("seq").map(String::as_str), Some("3"));
@@ -248,7 +248,7 @@ async fn edits_imports_and_downloads() {
             }),
         )
         .route(
-            "/v1/docs/{id}/markdown",
+            "/docs/{id}/markdown",
             put(|Json(body): Json<Value>| async move {
                 assert_eq!(body["base_seq"], 4);
                 Json(json!({ "seq": 9, "markdown": body["markdown"] }))

@@ -1,6 +1,6 @@
 //! Invitation emails, for people invited by an email address that isn't on Silicon Accounts yet.
 //! Sent through Postmark when `WRITE_POSTMARK_TOKEN` is set; otherwise they stay in the outbox
-//! (local development reads them from `GET /v1/dev/outbox`).
+//! (local development reads them from `GET /dev/outbox`).
 
 use std::time::Duration;
 

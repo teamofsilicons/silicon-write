@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { NextRequest } from "next/server";
-import { GET as pdf, OPTIONS as pdfOptions } from "../app/api/v1/docs/[id]/beautiful-pdf/route";
+import { GET as pdf, OPTIONS as pdfOptions } from "../app/api/docs/[id]/beautiful-pdf/route";
 import { GET as signIn } from "../app/auth/sign-in/route";
 import { GET as apiDescription } from "../app/reference/api.yaml/route";
 import { upload } from "../lib/client/api";
@@ -63,29 +63,29 @@ test("links to other apps' pages follow the settings", async () => {
 test("a PDF ticket reads the doc from the service without this site's cookies, for any frontend", async () => {
   const mock = mockFetch(() => json(403, { error: { code: "email_required", message: "Enter your email to view this file." } }));
   restore = mock.restore;
-  const get = (query: string) => pdf(new NextRequest(`http://127.0.0.1:4260/api/v1/docs/d_1/beautiful-pdf?theme=dark&ticket=${query}`, { headers: { cookie: "webkit_session=x", origin: "null" } }), { params: Promise.resolve({ id: "d_1" }) });
+  const get = (query: string) => pdf(new NextRequest(`http://127.0.0.1:4260/api/docs/d_1/beautiful-pdf?theme=dark&ticket=${query}`, { headers: { cookie: "webkit_session=x", origin: "null" } }), { params: Promise.resolve({ id: "d_1" }) });
   const refused = await get("abc.def");
   assert.equal(refused.status, 403);
   assert.equal(((await refused.json()) as { error: { code: string } }).error.code, "email_required");
   assert.equal(refused.headers.get("access-control-allow-origin"), "*");
   assert.equal(refused.headers.get("access-control-allow-credentials"), null);
-  assert.equal(mock.calls[0]!.url, "http://127.0.0.1:4261/v1/docs/d_1/beautiful-pdf/source?ticket=abc.def");
+  assert.equal(mock.calls[0]!.url, "http://127.0.0.1:4261/docs/d_1/beautiful-pdf/source?ticket=abc.def");
   assert.equal(new Headers(mock.calls[0]!.init.headers).get("cookie"), null);
-  const preflight = (query: string) => pdfOptions(new NextRequest(`http://127.0.0.1:4260/api/v1/docs/d_1/beautiful-pdf${query}`, { method: "OPTIONS" }));
+  const preflight = (query: string) => pdfOptions(new NextRequest(`http://127.0.0.1:4260/api/docs/d_1/beautiful-pdf${query}`, { method: "OPTIONS" }));
   assert.equal(preflight("?ticket=abc.def").headers.get("access-control-allow-origin"), "*");
   assert.equal(preflight("").headers.get("access-control-allow-origin"), null, "this site's own downloads stay on this site");
 });
 
 test("a file goes from the browser straight to the service, at an address this site only asked for", async () => {
-  const mock = mockFetch(url => url === "/api/v1/uploads"
-    ? json(200, { url: "http://127.0.0.1:4261/v1/docs/import?ticket=abc.def", expires_in: 120 })
+  const mock = mockFetch(url => url === "/api/uploads"
+    ? json(200, { url: "http://127.0.0.1:4261/docs/import?ticket=abc.def", expires_in: 120 })
     : json(201, { id: "d_new" }));
   restore = mock.restore;
   const form = new FormData();
-  assert.deepEqual(await upload("/v1/docs/import", form), { id: "d_new" });
+  assert.deepEqual(await upload("/docs/import", form), { id: "d_new" });
   const [asked, sent] = mock.calls;
-  assert.equal(asked!.init.body, '{"path":"/v1/docs/import"}');
-  assert.equal(sent!.url, "http://127.0.0.1:4261/v1/docs/import?ticket=abc.def");
+  assert.equal(asked!.init.body, '{"path":"/docs/import"}');
+  assert.equal(sent!.url, "http://127.0.0.1:4261/docs/import?ticket=abc.def");
   assert.equal(sent!.init.body, form);
   assert.equal(sent!.init.credentials, "omit");
   assert.equal(new Headers(sent!.init.headers).get("authorization"), null);

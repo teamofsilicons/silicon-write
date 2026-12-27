@@ -241,7 +241,7 @@ export function SelectionComment({
     if (!pending || (!body && !voice.ready) || voice.postingBlocked || sending) return;
     setSending(true);
     try {
-      const thread = await api.post<Thread>(`/v1/docs/${seg(docId)}/threads`, { anchor: pending.anchor, body, recording_id: voice.draft.recording?.id });
+      const thread = await api.post<Thread>(`/docs/${seg(docId)}/threads`, { anchor: pending.anchor, body, recording_id: voice.draft.recording?.id });
       voice.clear();
       // A late response must not erase newer writing or reopen a dismissed composer.
       const cleared = clear(current);

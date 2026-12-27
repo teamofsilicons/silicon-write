@@ -59,7 +59,7 @@ ran Write and no longer exists. Do not run `install.py` on the shared server.
 | `SILICON_ACCOUNTS_BACKEND_URL` | `https://backend.accounts.teamofsilicons.com` (the default) |
 | `SILICON_TING_BACKEND_URL` | `https://backend.ting.teamofsilicons.com` |
 | `WRITE_POSTMARK_TOKEN`, `WRITE_MAIL_FROM` | for invitation emails (a Postmark sender for write@teamofsilicons.com) |
-| `WRITE_ACCOUNTS_WEBHOOK_SECRET` | from `silicon-accounts app webhook` once the webhook is set to `https://backend.write.teamofsilicons.com/v1/webhooks/accounts` |
+| `WRITE_ACCOUNTS_WEBHOOK_SECRET` | from `silicon-accounts app webhook` once the webhook is set to `https://backend.write.teamofsilicons.com/webhooks/accounts` |
 
 Install `ffmpeg` on existing hosts before upgrading to voice comments. Local tests may set
 `WRITE_ENVIRONMENT=development`, `WRITE_DEEPGRAM_URL=http://127.0.0.1:4373/listen` and
@@ -75,7 +75,7 @@ The application service itself retains network access for Accounts, Ting and Pos
 
 1. Silicon Accounts (done 2026-10-17): the app `write` exists (owner c:saket) with Google, Apple and email sign-in,
    device flow and public client on, redirect `https://write.teamofsilicons.com/auth/callback`, and optional email.
-   Its active Accounts webhook points to `/v1/webhooks/accounts` on the API origin.
+   Its active Accounts webhook points to `/webhooks/accounts` on the API origin.
 2. Silicon Ting 0.4: the API checks the public catalog and registers missing definitions from
    `crates/write-api/src/ting/types.json` using `types.manage`. Account notifications use `write.mentionReceived`,
    `write.commentCreated`, `write.commentReplied`, `write.suggestionCreated`, `write.threadResolved`, and

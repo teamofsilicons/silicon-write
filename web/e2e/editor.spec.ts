@@ -1,7 +1,7 @@
 /**
  * The doc page, end to end in a real browser (UNDERSTANDING.md: "Editing", "Suggestions", "Comments", "Versions",
  * "Formats"). Every test makes its own docs (and its own Silicon where it needs one), drives the web editor the way a
- * Carbon does, and checks that the service's Markdown (GET /api/v1/docs/{id}/markdown) reflects each change exactly.
+ * Carbon does, and checks that the service's Markdown (GET /api/docs/{id}/markdown) reflects each change exactly.
  *
  * The run's two Carbons come from the setup project (e2e/accounts.setup.ts): each test continues as them on the hosted
  * sign-in, so no email code is spent here. Screenshots of every state go to test-results/web-editor/.
@@ -129,15 +129,15 @@ async function ok<T>(page: Page, method: Method, path: string, data?: unknown): 
 }
 
 async function newDoc(page: Page, title: string, markdown?: string): Promise<Doc> {
-  return ok<Doc>(page, "POST", "/v1/docs", markdown === undefined ? { title } : { title, markdown });
+  return ok<Doc>(page, "POST", "/docs", markdown === undefined ? { title } : { title, markdown });
 }
 
 async function share(page: Page, docId: string, to: string, role: "editor" | "commenter" | "viewer") {
-  await ok(page, "POST", `/v1/docs/${docId}/sharing`, { to, role });
+  await ok(page, "POST", `/docs/${docId}/sharing`, { to, role });
 }
 
 async function markdownOf(page: Page, docId: string, query = ""): Promise<string> {
-  return (await ok<{ markdown: string }>(page, "GET", `/v1/docs/${docId}/markdown${query}`)).markdown;
+  return (await ok<{ markdown: string }>(page, "GET", `/docs/${docId}/markdown${query}`)).markdown;
 }
 
 /** Waits for the service's Markdown of the doc to be exactly `expected`. */
@@ -146,16 +146,16 @@ async function expectMarkdown(page: Page, docId: string, expected: string, query
 }
 
 async function threadsOf(page: Page, docId: string, status: "open" | "resolved" | "all" = "all"): Promise<Thread[]> {
-  return (await ok<{ threads: Thread[] }>(page, "GET", `/v1/docs/${docId}/threads?status=${status}`)).threads;
+  return (await ok<{ threads: Thread[] }>(page, "GET", `/docs/${docId}/threads?status=${status}`)).threads;
 }
 
 async function versionsOf(page: Page, docId: string): Promise<Version[]> {
-  return (await ok<{ versions: Version[] }>(page, "GET", `/v1/docs/${docId}/versions`)).versions;
+  return (await ok<{ versions: Version[] }>(page, "GET", `/docs/${docId}/versions`)).versions;
 }
 
 /** Uploads an image for a doc and returns the address the doc refers to it by. */
 async function uploadImage(page: Page, docId: string, name: string, bytes: Buffer): Promise<string> {
-  const response = await page.request.post(`/api/v1/docs/${docId}/assets`, { headers: sameOrigin(), multipart: { file: { name, mimeType: "image/png", buffer: bytes } } });
+  const response = await page.request.post(`/api/docs/${docId}/assets`, { headers: sameOrigin(), multipart: { file: { name, mimeType: "image/png", buffer: bytes } } });
   expect(response.status(), await response.text()).toBeLessThan(300);
   return ((await response.json()) as { url: string }).url;
 }
@@ -202,7 +202,7 @@ async function newSilicon(label: string) {
   const custodian = await waitingOutCodeLimit(() => kit.signUpCarbon("custodian"));
   const silicon = await waitingOutCodeLimit(() => kit.createSilicon(custodian, label));
   const api = kit.writeApi((await kit.siliconTokens(silicon)).access_token);
-  const account = ((await api.get("/v1/me")).body as { account: Account }).account;
+  const account = ((await api.get("/me")).body as { account: Account }).account;
   return { silicon, api, account };
 }
 
@@ -815,7 +815,7 @@ test.describe("writing", () => {
     await inline.fill("y^3");
     await inline.press("Enter");
     await expectMarkdown(page, doc.id, "Area $x^2$ here.\n\n$$\na+b\n$$\n");
-    await expect.poll(async () => (await ok<{ suggestions: Suggestion[] }>(page, "GET", `/v1/docs/${doc.id}/suggestions`)).suggestions.length).toBeGreaterThan(0);
+    await expect.poll(async () => (await ok<{ suggestions: Suggestion[] }>(page, "GET", `/docs/${doc.id}/suggestions`)).suggestions.length).toBeGreaterThan(0);
     await context.close();
   });
 
@@ -953,7 +953,7 @@ test.describe("writing", () => {
     const panel = page.getByRole("complementary", { name: "Linked from", exact: true });
     await expect(panel).toBeVisible();
     // …the service has the link within about two seconds of the typing (docs/api.md)…
-    await expect.poll(async () => (await ok<{ docs: Doc[] }>(page, "GET", `/v1/docs/${target.id}/backlinks`)).docs.map(d => d.id), { timeout: 10_000 }).toEqual([source.id]);
+    await expect.poll(async () => (await ok<{ docs: Doc[] }>(page, "GET", `/docs/${target.id}/backlinks`)).docs.map(d => d.id), { timeout: 10_000 }).toEqual([source.id]);
     // …and the open panel should catch up, or at least show it when opened again.
     await expect.soft(panel.getByRole("link", { name: source.title }), "the open Linked from panel, once the service has the link").toBeVisible({ timeout: 5_000 });
     await shot(page, "linked-from-right-away");
@@ -1013,7 +1013,7 @@ test.describe("writing", () => {
     expect(shown.status()).toBe(200);
     expect(Buffer.from(await shown.body()).equals(picture)).toBe(true);
     const id = src.split("/assets/")[1];
-    const stored = await page.request.get(`/api/v1/assets/${id}`);
+    const stored = await page.request.get(`/api/assets/${id}`);
     expect(stored.status()).toBe(200);
     expect(stored.headers()["content-type"]).toBe("image/png");
     expect(Buffer.from(await stored.body()).equals(picture)).toBe(true);
@@ -1164,7 +1164,7 @@ test.describe("together", () => {
     let dropNextUpdate = false;
     let dropped = false;
     let refusals = 0;
-    await page.routeWebSocket(/\/v1\/live\//, ws => {
+    await page.routeWebSocket(/\/live\//, ws => {
       const server = ws.connectToServer();
       ws.onMessage(message => {
         const bytes = Buffer.from(message);
@@ -1208,7 +1208,7 @@ test.describe("together", () => {
     let hold = false;
     let refusals = 0;
     const held: (() => void)[] = [];
-    await page.routeWebSocket(/\/v1\/live\//, ws => {
+    await page.routeWebSocket(/\/live\//, ws => {
       socket = ws;
       const server = ws.connectToServer();
       server.onMessage(message => {
@@ -1226,7 +1226,7 @@ test.describe("together", () => {
       await page.keyboard.type(" Offline.");
       await expect.poll(() => held.length).toBeGreaterThan(0);
       await page.keyboard.type(" During handshake.");
-      await ok(page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "Draft.", new: "Updated draft." }] });
+      await ok(page, "POST", `/docs/${doc.id}/edits`, { edits: [{ old: "Draft.", new: "Updated draft." }] });
       hold = false;
       for (const send of held.splice(0)) send();
       await expectMarkdown(page, doc.id, "Updated draft. Offline. During handshake.\n");
@@ -1246,7 +1246,7 @@ test.describe("together", () => {
     const doc = await newDoc(page, `Refused edit ${tag()}`, "Draft.");
     let armed = false;
     let connections = 0;
-    await page.routeWebSocket(/\/v1\/live\//, ws => {
+    await page.routeWebSocket(/\/live\//, ws => {
       connections++;
       const server = ws.connectToServer();
       ws.onMessage(message => {
@@ -1281,7 +1281,7 @@ test.describe("together", () => {
     // The live connection goes through the test, which can drop it and refuse new ones while "offline".
     let online = true;
     const sockets: WebSocketRoute[] = [];
-    await page.routeWebSocket(/\/v1\/live\//, ws => {
+    await page.routeWebSocket(/\/live\//, ws => {
       if (!online) return ws.close({ code: 4000, reason: "offline (test)" });
       sockets.push(ws);
       ws.connectToServer();
@@ -1293,7 +1293,7 @@ test.describe("together", () => {
     await caretAfter(page, "Typed online.");
     await page.keyboard.type(" Typed while offline.");
     // Meanwhile the doc changes elsewhere.
-    await ok(page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "Changed elsewhere.", new: "Changed elsewhere, meanwhile." }] });
+    await ok(page, "POST", `/docs/${doc.id}/edits`, { edits: [{ old: "Changed elsewhere.", new: "Changed elsewhere, meanwhile." }] });
     await page.waitForTimeout(1_500);
     expect(await markdownOf(page, doc.id), "nothing reaches the service while the connection is down").toBe("Typed online.\n\nChanged elsewhere, meanwhile.\n");
     await expect(docSyncState(page)).not.toHaveAccessibleName("Connected and synced");
@@ -1329,7 +1329,7 @@ test.describe("together", () => {
     // Record every highlight and every state of the text while the change arrives.
     const flashes = await watchFlashes(page);
     const before = frames.length;
-    const edited = await api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Draft paragraph.", new: "Draft paragraph, reviewed and tightened by the Silicon." }] });
+    const edited = await api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Draft paragraph.", new: "Draft paragraph, reviewed and tightened by the Silicon." }] });
     expect(edited.status).toBe(200);
     await expect.poll(() => docText(page)).toContain("Draft paragraph, reviewed and tightened by the Silicon.");
     await page.waitForTimeout(300);
@@ -1343,7 +1343,7 @@ test.describe("together", () => {
     expect.soft(seen.flashed, `the change was highlighted (frames after the edit: ${arrived})`).toBe(true);
     expect.soft(seen.labels, `the highlight's name label (frames after the edit: ${arrived})`).toContain(me.display_name || me.id);
     // A second change by the same Silicon (its author now known to the page) is highlighted too.
-    await api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Closing line.", new: "Closing line, also by the Silicon." }] });
+    await api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Closing line.", new: "Closing line, also by the Silicon." }] });
     await expect.poll(() => docText(page)).toContain("Closing line, also by the Silicon.");
     await page.waitForTimeout(300);
     const again = await flashes();
@@ -1358,7 +1358,7 @@ test.describe("together", () => {
     await share(page, doc.id, silicon.id, "editor");
     await openDoc(page, doc.id);
     // The Silicon joins live with a ticket of its own, the way the web editor does.
-    const ticket = (await api.post(`/v1/docs/${doc.id}/live`)).body as { url: string; ticket: string; role: string };
+    const ticket = (await api.post(`/docs/${doc.id}/live`)).body as { url: string; ticket: string; role: string };
     expect(ticket.role).toBe("editor");
     const ydoc = new Y.Doc();
     const provider = new WebsocketProvider(ticket.url.slice(0, ticket.url.lastIndexOf("/")), doc.id, ydoc, {
@@ -1620,8 +1620,8 @@ test.describe("comments", () => {
 
   test("Back always returns Home for owned and shared documents, including documents in folders", async ({ browser }) => {
     const owner = await signedIn(browser, "carbon"), friend = await signedIn(browser, "friend");
-    const folder = await ok<{ id: string }>(owner.page, "POST", "/v1/folders", { name: `Back home ${tag()}` });
-    const docs = [await newDoc(owner.page, `Home root ${tag()}`, "Root document."), await ok<Doc>(owner.page, "POST", "/v1/docs", { title: `Home folder ${tag()}`, folder_id: folder.id, markdown: "Nested document." })];
+    const folder = await ok<{ id: string }>(owner.page, "POST", "/folders", { name: `Back home ${tag()}` });
+    const docs = [await newDoc(owner.page, `Home root ${tag()}`, "Root document."), await ok<Doc>(owner.page, "POST", "/docs", { title: `Home folder ${tag()}`, folder_id: folder.id, markdown: "Nested document." })];
     for (const doc of docs) {
       await share(owner.page, doc.id, friend.account.id, "commenter");
       for (const { page } of [owner, friend]) {
@@ -1689,7 +1689,7 @@ test.describe("comments", () => {
     const { page, context } = await signedIn(browser, "carbon");
     const doc = await newDoc(page, `Image controls ${tag()}`, "Image review.");
     const src = await uploadImage(page, doc.id, "chart.png", png(480, 480));
-    await ok(page, "PUT", `/v1/docs/${doc.id}/markdown`, { markdown: `Image review.\n\n![chart](${src})\n\n${Array.from({ length: 20 }, () => "More document text.").join("\n\n")}\n` });
+    await ok(page, "PUT", `/docs/${doc.id}/markdown`, { markdown: `Image review.\n\n![chart](${src})\n\n${Array.from({ length: 20 }, () => "More document text.").join("\n\n")}\n` });
     await openDoc(page, doc.id);
     const image = editorOf(page).locator("img");
     await image.click();
@@ -1718,7 +1718,7 @@ test.describe("comments", () => {
     const { page, context } = await signedIn(browser, "carbon");
     const doc = await newDoc(page, `Image avatar ${tag()}`, "A tall image to review.");
     const src = await uploadImage(page, doc.id, "tall-chart.png", png(480, 1800));
-    await ok(page, "PUT", `/v1/docs/${doc.id}/markdown`, { markdown: `A tall image to review.\n\n![Tall chart](${src})\n\nEnd of review.\n` });
+    await ok(page, "PUT", `/docs/${doc.id}/markdown`, { markdown: `A tall image to review.\n\n![Tall chart](${src})\n\nEnd of review.\n` });
     await openDoc(page, doc.id);
     const image = editorOf(page).locator("img");
     await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalHeight)).toBe(1800);
@@ -1754,7 +1754,7 @@ test.describe("comments", () => {
 
     // A grouped avatar must keep the same origin after choosing a conversation,
     // including whole-image comments and a narrow screen.
-    await ok(page, "POST", `/v1/docs/${doc.id}/threads`, { anchor: { kind: "image", start: thread.anchor.start }, body: "Review the whole image." });
+    await ok(page, "POST", `/docs/${doc.id}/threads`, { anchor: { kind: "image", start: thread.anchor.start }, body: "Review the whole image." });
     const group = page.locator(`[data-comment-marker~="${thread.id}"]`);
     await expect(group).toHaveAccessibleName(/^2 comment threads/);
     for (const width of [1440, 390]) {
@@ -1786,7 +1786,7 @@ test.describe("comments", () => {
     const { page, context } = await signedIn(browser, "carbon");
     const doc = await newDoc(page, `Image draft highlight ${tag()}`, "Image review.");
     const src = await uploadImage(page, doc.id, "chart.png", png(480, 240));
-    await ok(page, "PUT", `/v1/docs/${doc.id}/markdown`, { markdown: `Image review.\n\n![chart](${src})\n\n${Array.from({ length: 20 }, () => "More document text.").join("\n\n")}\n` });
+    await ok(page, "PUT", `/docs/${doc.id}/markdown`, { markdown: `Image review.\n\n![chart](${src})\n\n${Array.from({ length: 20 }, () => "More document text.").join("\n\n")}\n` });
     await openDoc(page, doc.id);
     const image = editorOf(page).locator("img");
     await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(480);
@@ -1911,7 +1911,7 @@ test.describe("comments", () => {
     const { page, context } = await signedIn(browser, "carbon");
     const doc = await newDoc(page, `Cells and images ${tag()}`, "Intro line.");
     const src = await uploadImage(page, doc.id, "chart.png", png(240, 120));
-    await ok(page, "PUT", `/v1/docs/${doc.id}/markdown`, { markdown: `Intro line.\n\n| Name | Role |\n| --- | --- |\n| Ada | Writer |\n\n![chart](${src})\n\nOutro line.\n` });
+    await ok(page, "PUT", `/docs/${doc.id}/markdown`, { markdown: `Intro line.\n\n| Name | Role |\n| --- | --- |\n| Ada | Writer |\n\n![chart](${src})\n\nOutro line.\n` });
     await openDoc(page, doc.id);
     await openFormatting(page);
     const editor = editorOf(page);
@@ -1992,7 +1992,7 @@ test.describe("comments", () => {
   test("replying, reacting, editing and resolving in the panel, and reopening a resolved thread", async ({ browser }) => {
     const { page, context, account } = await signedIn(browser, "carbon");
     const doc = await newDoc(page, `Threads ${tag()}`, "A sentence that needs work.\n\nAnother line.");
-    const created = await ok<Thread>(page, "POST", `/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "needs work" }, body: "What kind of work?" });
+    const created = await ok<Thread>(page, "POST", `/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "needs work" }, body: "What kind of work?" });
     const thread = async () => (await threadsOf(page, doc.id)).find(t => t.id === created.id)!;
     await openDoc(page, doc.id);
     await expect(page.getByRole("complementary", { name: "All comments", exact: true })).toBeHidden();
@@ -2051,8 +2051,8 @@ test.describe("comments", () => {
   test("a photo opens only its conversation in place, with a separate complete list", async ({ browser }) => {
     const { page, context } = await signedIn(browser, "carbon");
     const doc = await newDoc(page, `Focused comments ${tag()}`, "Alpha paragraph here.\n\nBeta paragraph here.");
-    const first = await ok<Thread>(page, "POST", `/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Alpha paragraph" }, body: "Only the first note." });
-    const second = await ok<Thread>(page, "POST", `/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Beta paragraph" }, body: "Only the second note." });
+    const first = await ok<Thread>(page, "POST", `/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Alpha paragraph" }, body: "Only the first note." });
+    const second = await ok<Thread>(page, "POST", `/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Beta paragraph" }, body: "Only the second note." });
     await openDoc(page, doc.id);
     const marker = page.locator(`[data-comment-marker="${first.id}"]`);
     await expect(marker).toBeVisible();
@@ -2120,7 +2120,7 @@ test.describe("comments", () => {
     const doc = await newDoc(page, `Keys ${tag()}`, "Alpha paragraph here.\n\nBeta paragraph here.\n\nGamma paragraph here.");
     const ids: string[] = [];
     for (const word of ["Alpha", "Beta", "Gamma"]) {
-      ids.push((await ok<Thread>(page, "POST", `/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: `${word} paragraph` }, body: `About ${word}.` })).id);
+      ids.push((await ok<Thread>(page, "POST", `/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: `${word} paragraph` }, body: `About ${word}.` })).id);
     }
     await openDoc(page, doc.id);
     await openComments(page);
@@ -2195,7 +2195,7 @@ test.describe("suggestions and roles", () => {
     await expect.poll(async () => (await adds.locator("ins").allTextContents()).join("")).toBe(" today");
     expect.soft(await list.locator('[class*="panelSubhead"]').textContent(), "the panel's count").toContain("2 suggestions");
     await shot(page, "suggestions");
-    const listed = (await ok<{ suggestions: Suggestion[] }>(page, "GET", `/v1/docs/${doc.id}/suggestions`)).suggestions;
+    const listed = (await ok<{ suggestions: Suggestion[] }>(page, "GET", `/docs/${doc.id}/suggestions`)).suggestions;
     expect(listed.filter(s => s.deleted).map(s => [s.deleted, s.author?.uuid])).toEqual([["draft ", account.uuid]]);
     expect(listed.map(s => s.inserted).join("")).toBe(" today");
     expect(listed.every(s => s.author?.uuid === account.uuid)).toBe(true);
@@ -2225,8 +2225,8 @@ test.describe("suggestions and roles", () => {
     await openComments(page);
     const list = suggestionsList(page);
     // Two suggestions arrive while the doc is open (made through the API, as the write CLI makes them).
-    await ok(page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "two", new: "2" }], suggest: true });
-    await ok(page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "five", new: "5" }], suggest: true });
+    await ok(page, "POST", `/docs/${doc.id}/edits`, { edits: [{ old: "two", new: "2" }], suggest: true });
+    await ok(page, "POST", `/docs/${doc.id}/edits`, { edits: [{ old: "five", new: "5" }], suggest: true });
     await expect(list).toContainText("2 suggestions");
     await expect(editorOf(page).locator("ins.suggest-insert")).toHaveText(["2", "5"]);
     await shot(page, "suggestions-all");
@@ -2236,8 +2236,8 @@ test.describe("suggestions and roles", () => {
     await expect(list).toBeHidden();
     await expect.poll(() => docText(page)).toBe("One 2 three.\nFour 5 six.");
 
-    await ok(page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "three", new: "3" }], suggest: true });
-    await ok(page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "six", new: "6" }], suggest: true });
+    await ok(page, "POST", `/docs/${doc.id}/edits`, { edits: [{ old: "three", new: "3" }], suggest: true });
+    await ok(page, "POST", `/docs/${doc.id}/edits`, { edits: [{ old: "six", new: "6" }], suggest: true });
     await expect(list).toContainText("2 suggestions");
     await list.getByRole("button", { name: "Reject all", exact: true }).click();
     await expectMarkdown(page, doc.id, "One 2 three.\n\nFour 5 six.\n", "?suggestions=critic");
@@ -2347,7 +2347,7 @@ test.describe("suggestions and roles", () => {
     const title = owner.page.getByRole("textbox", { name: "Title", exact: true });
     await title.fill("A phone review with a long title and room to rename it");
     await owner.page.getByRole("button", { name: "Save title", exact: true }).click();
-    await expect.poll(async () => (await ok<Doc>(owner.page, "GET", `/v1/docs/${doc.id}`)).title).toBe("A phone review with a long title and room to rename it");
+    await expect.poll(async () => (await ok<Doc>(owner.page, "GET", `/docs/${doc.id}`)).title).toBe("A phone review with a long title and room to rename it");
     await share(owner.page, doc.id, friend.account.id, "commenter");
     const page = friend.page;
     await page.setViewportSize({ width: 390, height: 844 });
@@ -2370,7 +2370,7 @@ test.describe("suggestions and roles", () => {
     await expect(editorOf(page)).toHaveAttribute("contenteditable", "false");
     await popupGone(page);
     await shot(page, "phone-commenter");
-    await ok(owner.page, "PUT", `/v1/docs/${doc.id}/public`, { access: "view" });
+    await ok(owner.page, "PUT", `/docs/${doc.id}/public`, { access: "view" });
     const publicContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const publicPage = await publicContext.newPage();
     await publicPage.goto(new URL(`/d/${doc.id}`, owner.page.url()).href);
@@ -2425,7 +2425,7 @@ test.describe("versions", () => {
     await caretAfter(page, "Version one text.");
     await page.keyboard.type(" Typed live.");
     await expectMarkdown(page, doc.id, "Version one text. Typed live.\n");
-    await ok(page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "Typed live.", new: "Typed live, then edited." }] });
+    await ok(page, "POST", `/docs/${doc.id}/edits`, { edits: [{ old: "Typed live.", new: "Typed live, then edited." }] });
     await expect(editorOf(page)).toContainText("Typed live, then edited.");
     const versions = await versionsOf(page, doc.id);
     expect(versions.map(v => v.origin)).toEqual(["edit", "live", "create"]);
@@ -2476,7 +2476,7 @@ test.describe("versions", () => {
     expect(after[0].summary).toBe(`${account.id} restored an earlier version`);
     expect(after.length).toBe(4);
     // Nothing after it is lost: the edited text is still in the history.
-    const edited = await ok<{ markdown: string }>(page, "GET", `/v1/docs/${doc.id}/versions/${versions[0].seq}/markdown`);
+    const edited = await ok<{ markdown: string }>(page, "GET", `/docs/${doc.id}/versions/${versions[0].seq}/markdown`);
     expect(edited.markdown).toBe("Version one text. Typed live, then edited.\n");
 
     // Back to the list: the named version, and who wrote what.
@@ -2499,8 +2499,8 @@ test.describe("versions", () => {
     const doc = await newDoc(owner.page, `Going back ${tag()}`, "Intro paragraph.\n\nMiddle paragraph.\n\nOutro paragraph.");
     await share(owner.page, doc.id, friend.account.id, "editor");
     // The friend rewrites the middle; the owner deletes the outro and adds a line.
-    await ok(friend.page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "Middle paragraph.", new: "Middle paragraph, rewritten by the friend." }] });
-    await ok(owner.page, "POST", `/v1/docs/${doc.id}/edits`, { edits: [{ old: "\n\nOutro paragraph.", new: "\n\nA new closing line." }] });
+    await ok(friend.page, "POST", `/docs/${doc.id}/edits`, { edits: [{ old: "Middle paragraph.", new: "Middle paragraph, rewritten by the friend." }] });
+    await ok(owner.page, "POST", `/docs/${doc.id}/edits`, { edits: [{ old: "\n\nOutro paragraph.", new: "\n\nA new closing line." }] });
     await expectMarkdown(owner.page, doc.id, "Intro paragraph.\n\nMiddle paragraph, rewritten by the friend.\n\nA new closing line.\n");
     await openDoc(owner.page, doc.id);
     const page = owner.page;
@@ -2550,7 +2550,7 @@ test.describe("versions", () => {
 
 test.describe("PDFs", () => {
   async function importPdf(page: Page, title: string): Promise<Doc> {
-    const response = await page.request.post("/api/v1/docs/import", {
+    const response = await page.request.post("/api/docs/import", {
       headers: sameOrigin(),
       multipart: { file: { name: "plan.pdf", mimeType: "application/pdf", buffer: pdf(["Page one of the plan", "Page two of the plan"]) }, title },
     });
@@ -2612,7 +2612,7 @@ test.describe("PDFs", () => {
   test("a comment on a PDF area shows on its page and in the comments", async ({ browser }) => {
     const { page, context } = await signedIn(browser, "carbon");
     const doc = await importPdf(page, `PDF threads ${tag()}`);
-    const thread = await ok<Thread>(page, "POST", `/v1/docs/${doc.id}/threads`, { anchor: { kind: "pdf", rect: { x: 0.1, y: 0.1, w: 0.4, h: 0.1, page: 2 } }, body: "Check this figure." });
+    const thread = await ok<Thread>(page, "POST", `/docs/${doc.id}/threads`, { anchor: { kind: "pdf", rect: { x: 0.1, y: 0.1, w: 0.4, h: 0.1, page: 2 } }, body: "Check this figure." });
     await page.goto(`/d/${doc.id}?thread=${thread.id}`);
     await expect(page.getByText("PDF, shown as it is · 2 pages")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Comments", exact: true })).toContainText("1");
@@ -2648,10 +2648,10 @@ test.describe("PDFs", () => {
     await expect(editorOf(page)).toBeVisible({ timeout: 30_000 });
     await expect(editorOf(page)).toContainText("Page one of the plan");
     await expect(editorOf(page)).toContainText("Page two of the plan");
-    expect((await ok<Doc>(page, "GET", `/v1/docs/${doc.id}`)).kind).toBe("doc");
+    expect((await ok<Doc>(page, "GET", `/docs/${doc.id}`)).kind).toBe("doc");
     const markdown = await markdownOf(page, doc.id);
     expect(markdown).toContain("Page one of the plan");
-    const original = await page.request.get(`/api/v1/docs/${doc.id}/original`);
+    const original = await page.request.get(`/api/docs/${doc.id}/original`);
     expect(original.status()).toBe(200);
     expect(Buffer.from(await original.body()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
     await shot(page, "pdf-turned-into-doc");

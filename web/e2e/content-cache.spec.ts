@@ -5,7 +5,7 @@ const KEY = "silicon-write:content-cache:v1";
 const passage = "Read these words when the editor is ready.";
 
 async function newDoc(page: Page) {
-  const response = await page.request.post("/api/v1/docs", { headers: sameOrigin(), data: { title: `Loading doc ${Date.now()}`, markdown: `# Saved heading\n\n${passage}` } });
+  const response = await page.request.post("/api/docs", { headers: sameOrigin(), data: { title: `Loading doc ${Date.now()}`, markdown: `# Saved heading\n\n${passage}` } });
   expect(response.ok()).toBeTruthy();
   return await response.json() as { id: string };
 }
@@ -45,9 +45,9 @@ test("reload prepares live access on the server and keeps content loading until 
     localStorage.setItem(key, JSON.stringify(value));
   }, { key: KEY, id: doc.id });
   let ticketRequests = 0;
-  await page.route(`**/api/v1/docs/${doc.id}/live`, route => { ticketRequests++; return route.abort(); });
+  await page.route(`**/api/docs/${doc.id}/live`, route => { ticketRequests++; return route.abort(); });
   let release: (() => void) | undefined;
-  await page.routeWebSocket(`**/v1/live/${doc.id}**`, ws => {
+  await page.routeWebSocket(`**/live/${doc.id}**`, ws => {
     const server = ws.connectToServer();
     const queued: (string | Buffer)[] = [];
     let held = true;
@@ -81,7 +81,7 @@ test("opening a workspace doc keeps loading through its ticket request and recon
   await expect(peer.locator('.ProseMirror[contenteditable="true"]')).toContainText(passage);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route(`**/api/v1/docs/${doc.id}/live`, async route => { await gate; await route.continue(); });
+  await page.route(`**/api/docs/${doc.id}/live`, async route => { await gate; await route.continue(); });
   // Workspace tab navigation uses history without a new server page.
   await page.evaluate(id => window.history.pushState(null, "", `/d/${id}`), doc.id);
   await loading(page);
@@ -92,7 +92,7 @@ test("opening a workspace doc keeps loading through its ticket request and recon
   release();
   await ready(page);
   await expect(page.locator('.ProseMirror[aria-label="Doc"]')).toContainText("A newer sentence from another writer.");
-  const response = await page.request.get(`/api/v1/docs/${doc.id}/markdown`);
+  const response = await page.request.get(`/api/docs/${doc.id}/markdown`);
   const result = await response.json() as { markdown: string };
   expect(result.markdown.match(/Read these words/g)).toHaveLength(1);
   await context.close();
@@ -101,7 +101,7 @@ test("opening a workspace doc keeps loading through its ticket request and recon
 test("a refused workspace ticket ends loading and removes cached metadata", async ({ browser }) => {
   const { context, page } = await openDoc(browser);
   const doc = await newDoc(page);
-  await page.route(`**/api/v1/docs/${doc.id}/live`, route => route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: { code: "forbidden", message: "Access removed" } }) }));
+  await page.route(`**/api/docs/${doc.id}/live`, route => route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: { code: "forbidden", message: "Access removed" } }) }));
   await page.evaluate(id => window.history.pushState(null, "", `/d/${id}`), doc.id);
   await expect(page.getByRole("heading", { name: "You no longer have access" })).toBeVisible();
   await expect(page.getByRole("status", { name: "Loading content…", exact: true })).toHaveCount(0);
@@ -115,7 +115,7 @@ test("a refused workspace ticket ends loading and removes cached metadata", asyn
 test("an expired prepared ticket falls back to a fresh browser request", async ({ browser }) => {
   const { context, page, doc } = await openDoc(browser);
   let requests = 0;
-  page.on("request", request => { if (request.url().endsWith(`/api/v1/docs/${doc.id}/live`)) requests++; });
+  page.on("request", request => { if (request.url().endsWith(`/api/docs/${doc.id}/live`)) requests++; });
   await page.clock.setFixedTime(Date.now() + 11 * 60_000);
   await page.reload();
   await ready(page);
@@ -135,13 +135,13 @@ test("signing out clears saved document metadata", async ({ browser }) => {
 
 test("a commenter sees loading until Suggesting and its first context menu are ready", async ({ browser }) => {
   const { context, page, doc } = await openDoc(browser);
-  const shared = await page.request.post(`/api/v1/docs/${doc.id}/sharing`, { headers: sameOrigin(), data: { to: runAccounts().friend.id, role: "commenter" } });
+  const shared = await page.request.post(`/api/docs/${doc.id}/sharing`, { headers: sameOrigin(), data: { to: runAccounts().friend.id, role: "commenter" } });
   expect(shared.ok()).toBeTruthy();
   const friend = await accountsSession(browser, "friend");
   const reader = await friend.newPage();
   await signIn(reader, runAccounts().friend.email, "/library");
   let release: (() => void) | undefined;
-  await reader.routeWebSocket(`**/v1/live/${doc.id}**`, ws => {
+  await reader.routeWebSocket(`**/live/${doc.id}**`, ws => {
     const server = ws.connectToServer();
     const queued: (string | Buffer)[] = [];
     let held = true;
@@ -161,7 +161,7 @@ test("a commenter sees loading until Suggesting and its first context menu are r
 test("a failed connection ends loading with a retry action", async ({ browser }) => {
   const { context, page } = await openDoc(browser);
   const doc = await newDoc(page);
-  await page.route(`**/api/v1/docs/${doc.id}/live`, route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "unavailable", message: "The doc could not connect." } }) }));
+  await page.route(`**/api/docs/${doc.id}/live`, route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "unavailable", message: "The doc could not connect." } }) }));
   await page.evaluate(id => window.history.pushState(null, "", `/d/${id}`), doc.id);
   await expect(page.getByRole("alert").filter({ hasText: "The doc could not connect." })).toBeVisible();
   await expect(page.getByRole("status", { name: "Loading content…", exact: true })).toHaveCount(0);

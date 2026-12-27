@@ -31,14 +31,14 @@ Never automatically resend an uncertain legacy request under a new key.
 
 ## Live receiver sessions
 
-The browser connects to Write's receiver-only `/v1/ting/live` gateway. The server uses `silicon-ting-client 0.4`
+The browser connects to Write's receiver-only `/ting/live` gateway. The server uses `silicon-ting-client 0.4`
 to open an anonymous Ting socket and register only `write`. No Accounts credential, Ting sign-in cookie or app
 proof reaches browser JavaScript. This also uses the existing Write API WebSocket origin and CSP; it does not
 require a second cross-site login or adding Write to Ting's credentialed browser-origin allowlist.
 
 The gateway returns the actual Ting `session_id` and a random, in-memory binding capability. A browser cannot bind
 an arbitrary guessed/observed Ting session: the capability proves possession of this gateway socket. Each
-`POST /v1/docs/{id}/notifications` separately checks Write permissions and the email gate. The subscription stores
+`POST /docs/{id}/notifications` separately checks Write permissions and the email gate. The subscription stores
 the gate version, expiry and a memory-only caller session so Write can recheck revocation and organization membership. Write never sends the bearer to Ting. Anonymous public readers can subscribe
 only where their public/email-gated read access allows. Viewer subscriptions receive no thread-change hints.
 

@@ -60,7 +60,7 @@ const OLD_PHOTOS: &str = "https://accounts.teamofsilicons.com/v1/photos/";
 /// address, and saved links stay as they were saved. Every other link is given out unchanged.
 fn photo_address(saved: &str, accounts: &str) -> String {
     match saved.strip_prefix(OLD_PHOTOS) {
-        Some(photo) => format!("{}/v1/photos/{photo}", accounts.trim_end_matches('/')),
+        Some(photo) => format!("{}/photos/{photo}", accounts.trim_end_matches('/')),
         None => saved.to_owned(),
     }
 }
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn old_photo_links_get_the_address_of_today() {
         let now = |saved: &str| photo_address(saved, "https://backend.accounts.example.test/");
-        assert_eq!(now("https://accounts.teamofsilicons.com/v1/photos/p_1?v=2"), "https://backend.accounts.example.test/v1/photos/p_1?v=2");
+        assert_eq!(now("https://accounts.teamofsilicons.com/v1/photos/p_1?v=2"), "https://backend.accounts.example.test/photos/p_1?v=2");
         for same in [
             "",
             "https://accounts.teamofsilicons.com/v1/users/p_1",

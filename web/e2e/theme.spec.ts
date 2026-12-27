@@ -10,7 +10,7 @@ test('saved appearance carries from the account menu into editing, comments, sug
   await page.getByRole('group', { name: 'Theme' }).getByRole('menuitemradio', { name: 'Dark', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.keyboard.press('Escape');
-  const made = await page.request.post('/api/v1/docs', { headers: sameOrigin(), data: { title: 'Appearance check', markdown: 'A quiet place to write.' } });
+  const made = await page.request.post('/api/docs', { headers: sameOrigin(), data: { title: 'Appearance check', markdown: 'A quiet place to write.' } });
   const { id } = await made.json();
   try {
     await page.goto(`/d/${id}`);
@@ -33,7 +33,7 @@ test('saved appearance carries from the account menu into editing, comments, sug
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(editor).toContainText('A new thought.');
   } finally {
-    await page.request.delete(`/api/v1/docs/${id}`, { headers: sameOrigin() });
+    await page.request.delete(`/api/docs/${id}`, { headers: sameOrigin() });
     await context.close();
   }
 });

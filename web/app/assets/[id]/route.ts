@@ -29,7 +29,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       if (state.rotated) rotated = state;
     }
   }
-  const upstream = await fetch(`${serverEnv().appApiUrl}/v1/assets/${id}`, { headers, cache: "no-store" }).catch(() => null);
+  const upstream = await fetch(`${serverEnv().appApiUrl}/assets/${id}`, { headers, cache: "no-store" }).catch(() => null);
   if (!upstream || !upstream.ok) {
     const status = !upstream || upstream.status >= 500 ? 502 : 404;
     return new NextResponse(status === 404 ? "Not found" : "The image couldn't be loaded", { status });

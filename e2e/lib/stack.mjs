@@ -102,19 +102,19 @@ export async function signUpCarbon(label = "carbon", options = {}) {
     if (answer.status >= 300) throw new Error(`signing up ${email}: ${what} answered ${answer.status} ${JSON.stringify(answer.body).slice(0, 300)}`);
     return answer;
   };
-  const created = await step("POST /v1/flows", "POST", "/v1/flows", { app_id: "silicon-accounts", redirect_uri: `${env.site}/`, state: `w-${t}`, timezone: "Asia/Kolkata" });
+  const created = await step("POST /flows", "POST", "/flows", { app_id: "silicon-accounts", redirect_uri: `${env.site}/`, state: `w-${t}`, timezone: "Asia/Kolkata" });
   const flowId = created.body.flow.id;
   const after = await lastSeq();
-  await step("email", "POST", `/v1/flows/${flowId}/email`, { email });
+  await step("email", "POST", `/flows/${flowId}/email`, { email });
   const code = await codeEmail(email, after);
-  const verified = await step("code", "POST", `/v1/flows/${flowId}/verify`, { code });
+  const verified = await step("code", "POST", `/flows/${flowId}/verify`, { code });
   const prefill = verified.body.flow.signup;
   if (!prefill?.id) throw new Error(`signing up ${email}: no sign-up step (${JSON.stringify(verified.body).slice(0, 300)})`);
   const handle = options.handle ?? `${label.replace(/[^a-z0-9]/g, "").slice(0, 12)}_${t}`;
-  await step("sign-up details", "POST", `/v1/flows/${flowId}/signup`, { display_name: options.name ?? `${label[0].toUpperCase()}${label.slice(1)} ${t}`, id: `c:${handle}`, timezone: prefill.timezone, dob: prefill.dob });
+  await step("sign-up details", "POST", `/flows/${flowId}/signup`, { display_name: options.name ?? `${label[0].toUpperCase()}${label.slice(1)} ${t}`, id: `c:${handle}`, timezone: prefill.timezone, dob: prefill.dob });
   const session = jar.cookies.get("sa_session");
   if (!session) throw new Error(`signing up ${email}: no session cookie`);
-  const me = await step("me", "GET", "/v1/me");
+  const me = await step("me", "GET", "/me");
   return { kind: "carbon", email, id: me.body.id, uuid: me.body.uuid, ip, session, display_name: me.body.display_name };
 }
 
@@ -132,16 +132,16 @@ async function approveSignIn(carbon, request, options = {}) {
     if (answer.status >= 300) throw new Error(`signing ${carbon.id} into write: ${what} answered ${answer.status} ${JSON.stringify(answer.body).slice(0, 300)}`);
     return answer.body.flow;
   };
-  let flow = await step("POST /v1/flows", "POST", "/v1/flows", request);
+  let flow = await step("POST /flows", "POST", "/flows", request);
   const id = flow.id;
-  if (flow.step === "choose_method") flow = await step("continue as", "POST", `/v1/flows/${id}/continue`, {});
-  if (flow.step === "select_account") flow = await step("select account", "POST", `/v1/flows/${id}/select-account`, { account_uuid: options.accountUuid ?? carbon.uuid });
+  if (flow.step === "choose_method") flow = await step("continue as", "POST", `/flows/${id}/continue`, {});
+  if (flow.step === "select_account") flow = await step("select account", "POST", `/flows/${id}/select-account`, { account_uuid: options.accountUuid ?? carbon.uuid });
   for (let i = 0; i < 12 && flow.step === "details"; i++) {
     const fields = flow.details?.fields ?? [];
     const share = options.share ?? fields.filter(f => f.mode === "optional").map(f => f.field);
-    flow = await step("details", "POST", `/v1/flows/${id}/details/continue`, { share });
+    flow = await step("details", "POST", `/flows/${id}/details/continue`, { share });
   }
-  if (flow.step === "review") flow = await step("review", "POST", `/v1/flows/${id}/review`, { approve: true });
+  if (flow.step === "review") flow = await step("review", "POST", `/flows/${id}/review`, { approve: true });
   if (flow.step !== "complete" || !flow.redirect_to) throw new Error(`signing ${carbon.id} into write ended at ${flow.step}`);
   return flow.redirect_to;
 }
@@ -156,7 +156,7 @@ export async function carbonTokens(carbon, options = {}) {
   }, options);
   const code = new URL(back).searchParams.get("code");
   const secret = appSecret("write");
-  const token = await fetch(`${env.site}/v1/oauth/token`, {
+  const token = await fetch(`${env.site}/oauth/token`, {
     method: "POST",
     headers: { authorization: `Basic ${Buffer.from(`write:${secret}`).toString("base64")}`, "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: redirect, code_verifier: verifier }).toString(),
@@ -246,12 +246,12 @@ export async function createSilicon(carbon, label = "writer") {
   return { kind: "silicon", id: `si:${handle}`, uuid: me.json?.uuid, stk, home };
 }
 
-/** POST /v1/me/silicons as the Carbon, through the account site: the new Silicon's STK, or null. */
+/** POST /me/silicons as the Carbon, through the account site: the new Silicon's STK, or null. */
 async function createSiliconOnSite(carbon, handle) {
   const jar = new Jar();
   jar.cookies.set("sa_session", carbon.session);
   const name = `${handle[0].toUpperCase()}${handle.slice(1).replace(/_/g, " ")}`;
-  const answer = await siteCall(jar, carbon.ip, "POST", "/v1/me/silicons", { id: `si:${handle}`, display_name: name, timezone: "Asia/Kolkata" });
+  const answer = await siteCall(jar, carbon.ip, "POST", "/me/silicons", { id: `si:${handle}`, display_name: name, timezone: "Asia/Kolkata" });
   return answer.status === 201 && typeof answer.body?.stk === "string" ? answer.body.stk : null;
 }
 
@@ -266,7 +266,7 @@ export async function siliconSlt(silicon) {
 /** Swaps a Silicon's short-lived token for `write` tokens (public client), as the `write` CLI does. */
 export async function siliconTokens(silicon) {
   const slt = await siliconSlt(silicon);
-  const r = await fetch(`${env.site}/v1/oauth/token`, {
+  const r = await fetch(`${env.site}/oauth/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:silicon:params:oauth:grant-type:slt", slt, client_id: "write" }).toString(),

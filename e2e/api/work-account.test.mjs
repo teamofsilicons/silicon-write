@@ -42,7 +42,7 @@ test(
         ...(select ? ["--account", select] : []),
         "-q",
       ]);
-      const r = await fetch(api + "/v1/oauth/token", {
+      const r = await fetch(api + "/oauth/token", {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
@@ -57,7 +57,7 @@ test(
     }
     async function admin(path, method, body) {
       const r = await fetch(
-        api + "/v1/internal/organizations/" + orgid + path,
+        api + "/internal/organizations/" + orgid + path,
         {
           method,
           headers: {
@@ -146,32 +146,32 @@ test(
       assert.equal(res.status, s, res.body?.error?.message);
       return res.body;
     };
-    assert.equal((await ok(a.get("/v1/me"))).account.uuid, work.uuid);
-    assert.equal((await ok(b.get("/v1/me"))).account.id, agent.account.id);
+    assert.equal((await ok(a.get("/me"))).account.uuid, work.uuid);
+    assert.equal((await ok(b.get("/me"))).account.id, agent.account.id);
     assert.notEqual(work.uuid, who.uuid);
     assert.ok(
-      (await ok(a.get("/v1/organizations"))).organizations.some(
+      (await ok(a.get("/organizations"))).organizations.some(
         (o) => o.org_id === orgid && o.capabilities.admin,
       ),
     );
-    const settings = "/v1/organizations/" + orgid + "/settings";
+    const settings = "/organizations/" + orgid + "/settings";
     await ok(
       a.put(settings, { members_can_share: true, default_role: "commenter" }),
     );
     await ok(personal.get(settings), 403);
-    const doc = await ok(a.post("/v1/docs", { title: "Work minutes" }), 201);
+    const doc = await ok(a.post("/docs", { title: "Work minutes" }), 201);
     await ok(
-      a.post("/v1/docs/" + doc.id + "/sharing", {
+      a.post("/docs/" + doc.id + "/sharing", {
         to: "team:" + orgid + "/studio",
       }),
       201,
     );
-    assert.equal((await ok(b.get("/v1/docs/" + doc.id))).role, "commenter");
-    await ok(personal.get("/v1/docs/" + doc.id), 404);
+    assert.equal((await ok(b.get("/docs/" + doc.id))).role, "commenter");
+    await ok(personal.get("/docs/" + doc.id), 404);
     assert.equal(
       (
         await ok(
-          a.get("/v1/people/lookup?q=" + encodeURIComponent(agent.account.id)),
+          a.get("/people/lookup?q=" + encodeURIComponent(agent.account.id)),
         )
       ).person.uuid,
       agent.account.uuid,

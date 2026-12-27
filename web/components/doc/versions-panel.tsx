@@ -77,7 +77,7 @@ function ChangeList({ blocks, onRestorePart }: { blocks: CompareBlock[]; onResto
 }
 
 function Preview({ docId, seq }: { docId: string; seq: number }) {
-  const { data } = useQuery({ queryKey: ["prosemirror", docId, seq], queryFn: () => api.get<{ doc: unknown }>(`/v1/docs/${seg(docId)}/prosemirror`, { query: { seq } }) });
+  const { data } = useQuery({ queryKey: ["prosemirror", docId, seq], queryFn: () => api.get<{ doc: unknown }>(`/docs/${seg(docId)}/prosemirror`, { query: { seq } }) });
   const editor = useEditor({ extensions: contentExtensions({ collaborative: false }), editable: false, immediatelyRender: false, editorProps: {
     attributes: { class: editorStyles.prose },
     handleDOMEvents: { click: (view, event) => {
@@ -134,7 +134,7 @@ export function VersionsPanel({ doc, editor, live, onClose }: { doc: Doc; editor
     }
     let cancelled = false;
     api
-      .get<{ blocks: { index: number; authors: Account[] }[] }>(`/v1/docs/${seg(doc.id)}/authorship`)
+      .get<{ blocks: { index: number; authors: Account[] }[] }>(`/docs/${seg(doc.id)}/authorship`)
       .then(result => {
         if (!cancelled) showAuthorship(editor, result.blocks.map(b => b.authors));
       })
@@ -182,10 +182,10 @@ export function VersionsPanel({ doc, editor, live, onClose }: { doc: Doc; editor
           <p className={styles.meta}>{formatDateTime(selected.created_at)}{selected.name ? ` · ${selected.summary}` : ""}</p>
         </div>
         <div className={styles.versionActions}>
-          <Button variant="secondary" size="sm" onClick={() => void run("The version wasn't restored", () => api.post(`/v1/docs/${seg(doc.id)}/restore-version`, { seq: selected.seq }), "Restored: it's the newest version now")}>
+          <Button variant="secondary" size="sm" onClick={() => void run("The version wasn't restored", () => api.post(`/docs/${seg(doc.id)}/restore-version`, { seq: selected.seq }), "Restored: it's the newest version now")}>
             <RotateCcw size={14} aria-hidden="true" /> Restore this version
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => void run("The copy wasn't made", async () => { const d = await api.post<Doc>(`/v1/docs/${seg(doc.id)}/copy`, { seq: selected.seq, title: `${doc.title} (${formatDateTime(selected.created_at)})` }); window.open(`/d/${d.id}`, "_blank"); }, "Copied into a new doc")}>
+          <Button variant="ghost" size="sm" onClick={() => void run("The copy wasn't made", async () => { const d = await api.post<Doc>(`/docs/${seg(doc.id)}/copy`, { seq: selected.seq, title: `${doc.title} (${formatDateTime(selected.created_at)})` }); window.open(`/d/${d.id}`, "_blank"); }, "Copied into a new doc")}>
             <Copy size={14} aria-hidden="true" /> Copy to a new doc
           </Button>
         </div>
@@ -194,7 +194,7 @@ export function VersionsPanel({ doc, editor, live, onClose }: { doc: Doc; editor
           onSubmit={e => {
             e.preventDefault();
             if (!naming.trim()) return;
-            void run("The name wasn't saved", () => api.put(`/v1/docs/${seg(doc.id)}/versions/${selected.seq}/name`, { name: naming.trim() }), "Version named");
+            void run("The name wasn't saved", () => api.put(`/docs/${seg(doc.id)}/versions/${selected.seq}/name`, { name: naming.trim() }), "Version named");
             setSelected({ ...selected, name: naming.trim() });
             setNaming("");
           }}
@@ -211,7 +211,7 @@ export function VersionsPanel({ doc, editor, live, onClose }: { doc: Doc; editor
                 key={a.uuid}
                 type="button"
                 className={styles.chipButton}
-                onClick={() => void run("The changes weren't undone", () => api.post(`/v1/docs/${seg(doc.id)}/undo`, { account: a.id, since: selected.seq }), `Undid ${a.id}'s changes since this version`)}
+                onClick={() => void run("The changes weren't undone", () => api.post(`/docs/${seg(doc.id)}/undo`, { account: a.id, since: selected.seq }), `Undid ${a.id}'s changes since this version`)}
               >
                 {saved.get(a.uuid)?.display_name ?? a.id}
               </button>
@@ -244,7 +244,7 @@ export function VersionsPanel({ doc, editor, live, onClose }: { doc: Doc; editor
         ) : compare.data ? (
           <ChangeList
             blocks={compare.data.blocks}
-            onRestorePart={index => void run("That part wasn't brought back", () => api.post(`/v1/docs/${seg(doc.id)}/restore-version`, { seq: compare.data!.from, blocks: [index, index] }), "Brought back")}
+            onRestorePart={index => void run("That part wasn't brought back", () => api.post(`/docs/${seg(doc.id)}/restore-version`, { seq: compare.data!.from, blocks: [index, index] }), "Brought back")}
           />
         ) : null}
       </aside>

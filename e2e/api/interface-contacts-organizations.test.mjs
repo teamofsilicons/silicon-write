@@ -58,7 +58,7 @@ before(async () => {
   ]) {
     person.token = (await tokens(person)).access_token;
     person.api = writeApi(person.token);
-    person.uuid = ok(await person.api.get("/v1/me")).account.uuid;
+    person.uuid = ok(await person.api.get("/me")).account.uuid;
   }
 });
 test(
@@ -75,7 +75,7 @@ test(
     const verifier = randomBytes(40).toString("base64url"),
       state = unique();
     async function accounts(path, data, session = false) {
-      const res = await fetch(api + "/v1/interface-auth/" + path, {
+      const res = await fetch(api + "/interface-auth/" + path, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -118,7 +118,7 @@ test(
       code_verifier: verifier,
     });
     const iface = writeApi(grant.apps.write.access_token);
-    const preflight = await fetch(env.api + "/v1/docs", {
+    const preflight = await fetch(env.api + "/docs", {
       method: "OPTIONS",
       headers: {
         origin: "https://interface.example.test",
@@ -129,31 +129,31 @@ test(
     assert.ok(preflight.ok);
     assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
     const doc = ok(
-      await iface.post("/v1/docs", {
+      await iface.post("/docs", {
         markdown: "First draft",
         title: "Stand-alone",
       }),
       201,
     );
-    const text = ok(await iface.get("/v1/docs/" + doc.id + "/markdown"));
+    const text = ok(await iface.get("/docs/" + doc.id + "/markdown"));
     assert.ok(
       ok(
-        await iface.post("/v1/docs/" + doc.id + "/edits", {
+        await iface.post("/docs/" + doc.id + "/edits", {
           expect_seq: text.seq,
           edits: [{ old: "draft", new: "review" }],
         }),
       ).markdown.includes("First review"),
     );
-    assert.equal((await peer.api.get("/v1/docs/" + doc.id)).status, 404);
-    ok(await iface.put("/v1/docs/" + doc.id + "/public", { access: "view" }));
-    ok(await writeApi().get("/v1/docs/" + doc.id));
+    assert.equal((await peer.api.get("/docs/" + doc.id)).status, 404);
+    ok(await iface.put("/docs/" + doc.id + "/public", { access: "view" }));
+    ok(await writeApi().get("/docs/" + doc.id));
     await accounts("revoke", {
       interface_id: id,
       refresh_token: grant.refresh_token,
     });
-    assert.equal((await iface.get("/v1/me")).status, 401);
-    assert.equal((await iface.get("/v1/docs/" + doc.id)).status, 401);
-    ok(await owner.api.get("/v1/docs/" + doc.id));
+    assert.equal((await iface.get("/me")).status, 401);
+    assert.equal((await iface.get("/docs/" + doc.id)).status, 401);
+    ok(await owner.api.get("/docs/" + doc.id));
   },
 );
 test(
@@ -161,16 +161,16 @@ test(
   { skip: !fixtures },
   async () => {
     const a = owner.api,
-      url = "/v1/contacts/connection";
+      url = "/contacts/connection";
     assert.equal(ok(await a.get(url)).connected, false);
     assert.equal(
-      (await a.post("/v1/contacts", { id: peer.id, name: "Reader", trust: 7 }))
+      (await a.post("/contacts", { id: peer.id, name: "Reader", trust: 7 }))
         .status,
       403,
     );
     ok(await a.put(url, { connected: true }));
     ok(
-      await a.post("/v1/contacts", {
+      await a.post("/contacts", {
         id: peer.id,
         name: "Research Reader",
         trust: 9,
@@ -178,7 +178,7 @@ test(
       201,
     );
     const added = ok(
-      await a.post("/v1/contacts", {
+      await a.post("/contacts", {
         id: silicon.id,
         name: "Research Writer",
         trust: 230,
@@ -188,7 +188,7 @@ test(
     assert.equal(added.person.id, silicon.id);
     assert.equal(
       (
-        await a.post("/v1/contacts", {
+        await a.post("/contacts", {
           id: silicon.id,
           name: "Other",
           trust: 1,
@@ -197,7 +197,7 @@ test(
       409,
     );
     // Save a custom photo through Contacts itself. It must appear immediately in the authorized Write response.
-    const proofRes = await fetch(api + "/v1/proofs/user-verification", {
+    const proofRes = await fetch(api + "/proofs/user-verification", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -224,14 +224,14 @@ test(
       ),
       "contact.png",
     );
-    const upload = await fetch("http://127.0.0.1:4374/v1/photos", {
+    const upload = await fetch("http://127.0.0.1:4374/photos", {
       method: "POST",
       headers: auth,
       body: image,
     });
     assert.ok(upload.ok, String(upload.status));
     const photo = (await upload.json()).id;
-    const save = await fetch("http://127.0.0.1:4374/v1/contacts", {
+    const save = await fetch("http://127.0.0.1:4374/contacts", {
       method: "POST",
       headers: { ...auth, "content-type": "application/json" },
       body: JSON.stringify({
@@ -243,14 +243,14 @@ test(
       }),
     });
     assert.ok(save.ok);
-    const results = ok(await a.get("/v1/people?q=rsr"));
+    const results = ok(await a.get("/people?q=rsr"));
     assert.equal(results.contacts_status, "connected");
     assert.deepEqual(
       results.items.map((p) => p.id),
       [silicon.id, peer.id],
     );
     const found = ok(
-      await a.get("/v1/people/lookup?q=" + encodeURIComponent(silicon.id)),
+      await a.get("/people/lookup?q=" + encodeURIComponent(silicon.id)),
     ).person;
     assert.equal(found.display_name, "Research Writer");
     assert.ok(found.photo_url.endsWith(photo));
@@ -261,7 +261,7 @@ test(
     assert.equal(photoRes.body.subarray(1, 4).toString(), "PNG");
     assert.equal((await peer.api.get(found.photo_url)).status, 403);
     ok(await a.put(url, { connected: false }));
-    assert.equal(ok(await a.get("/v1/people?q=rsr")).items.length, 0);
+    assert.equal(ok(await a.get("/people?q=rsr")).items.length, 0);
   },
 );
 test(
@@ -296,31 +296,31 @@ test(
         { id, state: JSON.stringify(org) },
       );
     upsert();
-    const ctx = ok(await owner.api.get("/v1/organizations"));
+    const ctx = ok(await owner.api.get("/organizations"));
     assert.ok(
       ctx.organizations.find((o) => o.org_id === id)?.capabilities.admin,
     );
     assert.ok(
-      ok(await peer.api.get("/v1/organizations")).groups.includes(team),
+      ok(await peer.api.get("/organizations")).groups.includes(team),
     );
-    const settings = "/v1/organizations/" + id + "/settings",
+    const settings = "/organizations/" + id + "/settings",
       value = { default_role: "commenter", members_can_share: false };
     assert.equal((await peer.api.put(settings, value)).status, 403);
     ok(await owner.api.put(settings, value));
     assert.deepEqual(ok(await peer.api.get(settings)), value);
     const folder = ok(
-      await owner.api.post("/v1/folders", { name: "Design" }),
+      await owner.api.post("/folders", { name: "Design" }),
       201,
     );
     const doc = ok(
-      await owner.api.post("/v1/docs", {
+      await owner.api.post("/docs", {
         title: "Team minutes",
         folder_id: folder.id,
       }),
       201,
     );
-    const folderPath = "/v1/folders/" + folder.id,
-      docPath = "/v1/docs/" + doc.id;
+    const folderPath = "/folders/" + folder.id,
+      docPath = "/docs/" + doc.id;
     const entry = ok(
       await owner.api.post(folderPath + "/sharing", {
         to: team,
@@ -338,7 +338,7 @@ test(
       403,
     );
     assert.ok(
-      ok(await peer.api.get("/v1/docs")).docs.some((d) => d.id === doc.id),
+      ok(await peer.api.get("/docs")).docs.some((d) => d.id === doc.id),
     );
     assert.equal((await silicon.api.get(docPath)).status, 404);
     ok(
@@ -348,12 +348,12 @@ test(
     );
     ok(await peer.api.put(docPath + "/markdown", { markdown: "Team edit" }));
     const own = ok(
-      await peer.api.post("/v1/docs", { title: "Member doc" }),
+      await peer.api.post("/docs", { title: "Member doc" }),
       201,
     );
     assert.equal(
       (
-        await peer.api.post("/v1/docs/" + own.id + "/sharing", {
+        await peer.api.post("/docs/" + own.id + "/sharing", {
           to: team,
           role: "viewer",
         })
@@ -374,14 +374,14 @@ test(
   },
 );
 test("a Silicon receives a transfer Ting without configuring a webhook", async () => {
-  const doc = ok(await owner.api.post("/v1/docs", { title: "Ownership" }), 201);
+  const doc = ok(await owner.api.post("/docs", { title: "Ownership" }), 201);
   ok(
-    await owner.api.post("/v1/docs/" + doc.id + "/transfer", {
+    await owner.api.post("/docs/" + doc.id + "/transfer", {
       to: silicon.id,
     }),
   );
   for (let i = 0; i < 75; i++) {
-    const res = ok(await owner.api.get("/v1/dev/outbox"));
+    const res = ok(await owner.api.get("/dev/outbox"));
     if (
       res.tings.some(
         (n) =>

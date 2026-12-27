@@ -43,7 +43,7 @@ pub async fn beautiful_pdf(State(state): State<AppState>, MaybeAuth(caller): May
     let pages = state.config.web_url.trim_end_matches('/');
     Response::builder()
         .status(StatusCode::TEMPORARY_REDIRECT)
-        .header(header::LOCATION, format!("{pages}/api/v1/docs/{}/beautiful-pdf?theme={theme}&ticket={ticket}", doc.id))
+        .header(header::LOCATION, format!("{pages}/api/docs/{}/beautiful-pdf?theme={theme}&ticket={ticket}", doc.id))
         .header(header::CACHE_CONTROL, "private, no-store")
         .body(Body::empty())
         .map_err(ApiError::internal)
@@ -393,11 +393,11 @@ pub fn asset_id_from_src(state: &AppState, src: &str) -> Option<String> {
     let api = state.config.api_url.trim_end_matches('/');
     let mut candidates = vec![
         format!("{}/assets/", state.config.web_url.trim_end_matches('/')),
-        format!("{api}/v1/assets/"),
+        format!("{api}/assets/"),
         "/assets/".to_owned(),
     ];
     if write_endpoints::saved_is(write_endpoints::SAVED_BEFORE_2027, api) {
-        candidates.push(format!("{}/v1/assets/", write_endpoints::SAVED_BEFORE_2027));
+        candidates.push(format!("{}/assets/", write_endpoints::SAVED_BEFORE_2027));
     }
     candidates.iter().find_map(|prefix| src.strip_prefix(prefix.as_str())).map(|id| id.split(['?', '#']).next().unwrap_or("").to_owned()).filter(|id| id.starts_with("a_"))
 }
@@ -518,7 +518,7 @@ pub async fn import_into(State(state): State<AppState>, Uploader(caller): Upload
 pub fn refuse_pdf(doc: &DocRow) -> ApiResult<()> {
     if doc.kind == "pdf" {
         return Err(ApiError::conflict("This is a PDF shown as it is, and its text can't be changed.")
-            .hint("Turn it into a doc first (POST /v1/docs/{id}/convert, or `write convert`); the PDF stays as its original."));
+            .hint("Turn it into a doc first (POST /docs/{id}/convert, or `write convert`); the PDF stays as its original."));
     }
     Ok(())
 }

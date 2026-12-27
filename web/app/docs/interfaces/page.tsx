@@ -16,7 +16,7 @@ export default async function InterfacesGuide() {
   const origin = serverEnv().appApiUrl;
   const [session, guide] = await Promise.all([
     getSession(),
-    fetch(origin + "/v1/interface-api", { next: { revalidate: 300 } }),
+    fetch(origin + "/interface-api", { next: { revalidate: 300 } }),
   ]);
   if (!guide.ok)
     throw new Error("The Write API guide is temporarily unavailable.");

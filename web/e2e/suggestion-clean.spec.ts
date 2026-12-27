@@ -34,14 +34,14 @@ async function select(page: Page, text: string, end: boolean | "start" = false) 
 }
 const visible = (page: Page) => page.locator('.ProseMirror').innerText();
 async function markdown(page: Page, id: string) {
-  const response = await page.request.get(`/api/v1/docs/${id}/markdown`);
+  const response = await page.request.get(`/api/docs/${id}/markdown`);
   expect(response.ok()).toBeTruthy(); return (await response.json()).markdown as string;
 }
 
 test('replacements are clean to type through, one before/after review, and accept or reject correctly', async ({ browser }) => {
   const context = await accountsSession(browser, 'carbon'); const page = await context.newPage();
   await signIn(page, runAccounts().carbon.email, '/library');
-  const made = await page.request.post('/api/v1/docs', { headers: sameOrigin(), data: { title: 'Clean suggested writing', markdown: 'The original passage stays here.' } });
+  const made = await page.request.post('/api/docs', { headers: sameOrigin(), data: { title: 'Clean suggested writing', markdown: 'The original passage stays here.' } });
   const { id } = await made.json(); await page.goto(`/d/${id}`);
   await expect(docSyncState(page)).toHaveAccessibleName('Connected and synced');
   await chooseDocMode(page, 'Suggesting');
@@ -69,13 +69,13 @@ test('replacements are clean to type through, one before/after review, and accep
   await review.getByRole('button', { name: 'Reject', exact: true }).click();
   await expect.poll(() => visible(page)).toBe('The better draft stays here.');
   await page.reload(); await expect.poll(() => visible(page)).toBe('The better draft stays here.');
-  await page.request.delete(`/api/v1/docs/${id}`, { headers: sameOrigin() }); await context.close();
+  await page.request.delete(`/api/docs/${id}`, { headers: sameOrigin() }); await context.close();
 });
 
 test('repeated deletions skip hidden originals and paragraph splits retain proposed words', async ({ browser }) => {
   const context = await accountsSession(browser, 'carbon'); const page = await context.newPage();
   await signIn(page, runAccounts().carbon.email, '/library');
-  const made = await page.request.post('/api/v1/docs', { headers: sameOrigin(), data: { title: 'Clean suggestion deletion', markdown: 'Hello world' } });
+  const made = await page.request.post('/api/docs', { headers: sameOrigin(), data: { title: 'Clean suggestion deletion', markdown: 'Hello world' } });
   const { id } = await made.json(); await page.goto(`/d/${id}`);
   await expect(docSyncState(page)).toHaveAccessibleName('Connected and synced'); await chooseDocMode(page, 'Suggesting');
   await select(page, 'Hello', true); await page.keyboard.type(' new'); await page.keyboard.press('Enter');
@@ -86,16 +86,16 @@ test('repeated deletions skip hidden originals and paragraph splits retain propo
   await expect.poll(() => visible(page)).toBe('Hello new\n\n future');
   await expect(docSyncState(page)).toHaveAccessibleName('Connected and synced');
   expect(await markdown(page, id)).toBe('Hello world\n');
-  await page.request.delete(`/api/v1/docs/${id}`, { headers: sameOrigin() }); await context.close();
+  await page.request.delete(`/api/docs/${id}`, { headers: sameOrigin() }); await context.close();
 });
 
 test('a suggester repeatedly deletes visible original characters, and the owner can restore them', async ({ browser }) => {
   const owner = await accountsSession(browser, 'carbon'), guest = await accountsSession(browser, 'friend');
   const page = await owner.newPage(), friend = await guest.newPage();
   await signIn(page, runAccounts().carbon.email, '/library');
-  const made = await page.request.post('/api/v1/docs', { headers: sameOrigin(), data: { title: 'Repeated suggested deletions', markdown: 'Hello world' } });
+  const made = await page.request.post('/api/docs', { headers: sameOrigin(), data: { title: 'Repeated suggested deletions', markdown: 'Hello world' } });
   const { id } = await made.json();
-  const shared = await page.request.post(`/api/v1/docs/${id}/sharing`, { headers: sameOrigin(), data: { to: runAccounts().friend.id, role: 'commenter' } });
+  const shared = await page.request.post(`/api/docs/${id}/sharing`, { headers: sameOrigin(), data: { to: runAccounts().friend.id, role: 'commenter' } });
   expect(shared.ok()).toBeTruthy();
   await signIn(friend, runAccounts().friend.email, `/d/${id}`);
   await expect(docSyncState(friend)).toHaveAccessibleName('Connected and synced');
@@ -108,9 +108,9 @@ test('a suggester repeatedly deletes visible original characters, and the owner 
   await expect.poll(() => visible(friend)).toBe('llo ');
   await expect(docSyncState(friend)).toHaveAccessibleName('Connected and synced');
   expect(await markdown(page, id)).toBe('Hello world\n');
-  const refused = await friend.request.post(`/api/v1/docs/${id}/suggestions/accept-all`, { headers: sameOrigin() });
+  const refused = await friend.request.post(`/api/docs/${id}/suggestions/accept-all`, { headers: sameOrigin() });
   expect(refused.status()).toBe(403);
-  const rejected = await page.request.post(`/api/v1/docs/${id}/suggestions/reject-all`, { headers: sameOrigin() });
+  const rejected = await page.request.post(`/api/docs/${id}/suggestions/reject-all`, { headers: sameOrigin() });
   expect(rejected.ok()).toBeTruthy();
   await expect.poll(() => visible(friend)).toBe('Hello world');
   // The restricted role must also be able to format and split the proposed document.
@@ -118,17 +118,17 @@ test('a suggester repeatedly deletes visible original characters, and the owner 
   await expect(friend.locator('.ProseMirror strong:visible')).toHaveText('Hello');
   await expect(docSyncState(friend)).toHaveAccessibleName('Connected and synced');
   expect(await markdown(page, id)).toBe('Hello world\n');
-  const formatted = await page.request.post(`/api/v1/docs/${id}/suggestions/accept-all`, { headers: sameOrigin() });
+  const formatted = await page.request.post(`/api/docs/${id}/suggestions/accept-all`, { headers: sameOrigin() });
   expect(formatted.ok()).toBeTruthy();
   await expect.poll(() => markdown(page, id)).toBe('**Hello** world\n');
   await select(friend, 'Hello', true); await friend.keyboard.press('Enter');
   await expect.poll(() => visible(friend)).toBe('Hello\n\n world');
   await expect(docSyncState(friend)).toHaveAccessibleName('Connected and synced');
   expect(await markdown(page, id)).toBe('**Hello** world\n');
-  const joined = await page.request.post(`/api/v1/docs/${id}/suggestions/reject-all`, { headers: sameOrigin() });
+  const joined = await page.request.post(`/api/docs/${id}/suggestions/reject-all`, { headers: sameOrigin() });
   expect(joined.ok()).toBeTruthy();
   await expect.poll(() => visible(friend)).toBe('Hello world');
-  await page.request.delete(`/api/v1/docs/${id}`, { headers: sameOrigin() }); await owner.close(); await guest.close();
+  await page.request.delete(`/api/docs/${id}`, { headers: sameOrigin() }); await owner.close(); await guest.close();
 });
 
 /** Exercise browser dragging instead of installing a selection programmatically. */
@@ -159,7 +159,7 @@ async function dragPassage(page: Page, start: string, end = start, backwards = f
 test('mouse selection can overwrite passages and existing proposals without losing focus', async ({ browser }) => {
   const context = await accountsSession(browser, 'carbon'); const page = await context.newPage();
   await signIn(page, runAccounts().carbon.email, '/library');
-  const made = await page.request.post('/api/v1/docs', { headers: sameOrigin(), data: { title: 'Mouse selection regression', markdown: 'The original passage stays here.\n\nAnother paragraph ends here.' } });
+  const made = await page.request.post('/api/docs', { headers: sameOrigin(), data: { title: 'Mouse selection regression', markdown: 'The original passage stays here.\n\nAnother paragraph ends here.' } });
   const { id } = await made.json(); await page.goto(`/d/${id}`);
   await expect(docSyncState(page)).toHaveAccessibleName('Connected and synced');
   await chooseDocMode(page, 'Suggesting');
@@ -181,16 +181,16 @@ test('mouse selection can overwrite passages and existing proposals without losi
   await expect.poll(() => visible(page)).toBe('The joined ends here.');
   await expect(docSyncState(page)).toHaveAccessibleName('Connected and synced');
   expect(await markdown(page, id)).toBe('The original passage stays here.\n\nAnother paragraph ends here.\n');
-  const rejected = await page.request.post(`/api/v1/docs/${id}/suggestions/reject-all`, { headers: sameOrigin() });
+  const rejected = await page.request.post(`/api/docs/${id}/suggestions/reject-all`, { headers: sameOrigin() });
   expect(rejected.ok()).toBeTruthy();
   await expect.poll(() => visible(page)).toBe('The original passage stays here.\n\nAnother paragraph ends here.');
-  await page.request.delete(`/api/v1/docs/${id}`, { headers: sameOrigin() }); await context.close();
+  await page.request.delete(`/api/docs/${id}`, { headers: sameOrigin() }); await context.close();
 });
 
 test('double-click selects a word for replacement in editing and suggesting; keyboard context menu still works', async ({ browser }) => {
   const context = await accountsSession(browser, 'carbon'); const page = await context.newPage();
   await signIn(page, runAccounts().carbon.email, '/library');
-  const made = await page.request.post('/api/v1/docs', { headers: sameOrigin(), data: { title: 'Double-click word selection', markdown: 'Alpha beta gamma.' } });
+  const made = await page.request.post('/api/docs', { headers: sameOrigin(), data: { title: 'Double-click word selection', markdown: 'Alpha beta gamma.' } });
   const { id } = await made.json();
   try {
     await page.goto(`/d/${id}`);
@@ -217,6 +217,6 @@ test('double-click selects a word for replacement in editing and suggesting; key
     await page.keyboard.press('Escape');
     await expect(editor).toBeFocused();
   } finally {
-    await page.request.delete(`/api/v1/docs/${id}`, { headers: sameOrigin() }); await context.close();
+    await page.request.delete(`/api/docs/${id}`, { headers: sameOrigin() }); await context.close();
   }
 });

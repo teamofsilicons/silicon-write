@@ -12,7 +12,7 @@ class InterfaceContract(unittest.TestCase):
     def test_public_router_matches_openapi(self):
         router = (ROOT / "crates/write-api/src/main.rs").read_text()
         routes = re.findall(r'\.route\(\s*"([^"]+)"\s*,\s*(.*?)(?=\.route\(|\.layer\(tower_http|\.with_state)', router, re.S)
-        internal = {"/v1/dev/outbox", "/v1/webhooks/accounts"}
+        internal = {"/dev/outbox", "/webhooks/accounts"}
         routes = {path: set(re.findall(r'(?:^|\.)(get|put|post|patch|delete)\(', methods))
                   for path, methods in routes if path not in internal}
         self.assertEqual(routes, {path: set(ops) for path, ops in SPEC["paths"].items()})

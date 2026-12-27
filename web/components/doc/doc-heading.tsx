@@ -12,7 +12,7 @@ export function DocHeading({ doc, canEdit }: { doc: Doc; canEdit: boolean }) {
   const client = useQueryClient();
   const refreshLibrary = useRefreshLibrary();
   const rename = async (title: string) => {
-    const saved = await api.patch<Doc>(`/v1/docs/${seg(doc.id)}`, { title: title.replace(/\s+/g, " ").trim() });
+    const saved = await api.patch<Doc>(`/docs/${seg(doc.id)}`, { title: title.replace(/\s+/g, " ").trim() });
     // PATCH already returns the saved document. A second read kept the title locked
     // until metadata refetches (including their retries) finished. Ignore an older
     // read still in flight, then share the confirmed title with the workspace now.

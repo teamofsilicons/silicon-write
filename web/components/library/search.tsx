@@ -37,7 +37,7 @@ export function Search() {
     }, 220);
     return () => clearTimeout(t);
   }, [q, initial]);
-  const { data, isFetching } = useQuery({ queryKey: ["search", query], queryFn: () => api.get<{ results: { doc: Doc; snippet: string }[] }>("/v1/search", { query: { q: query } }), enabled: query.trim().length > 0 });
+  const { data, isFetching } = useQuery({ queryKey: ["search", query], queryFn: () => api.get<{ results: { doc: Doc; snippet: string }[] }>("/search", { query: { q: query } }), enabled: query.trim().length > 0 });
   const results = data?.results ?? [];
   return (
     <Page className={styles.libraryPage}>

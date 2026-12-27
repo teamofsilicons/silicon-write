@@ -117,37 +117,37 @@ async function silicon(custodian, label) {
 const anonymous = { id: "anonymous", api: writeApi(null) };
 
 async function newDoc(owner, markdown = "Hello world", extra = {}) {
-  const r = await owner.api.post("/v1/docs", { title: `Live ${unique()}`, markdown, ...extra });
+  const r = await owner.api.post("/docs", { title: `Live ${unique()}`, markdown, ...extra });
   assert.equal(r.status, 201, `creating a doc: ${JSON.stringify(r.body)}`);
   return r.body;
 }
 
 async function newFolder(owner, name = `Live folder ${unique()}`, parentId) {
-  const r = await owner.api.post("/v1/folders", { name, ...(parentId ? { parent_id: parentId } : {}) });
+  const r = await owner.api.post("/folders", { name, ...(parentId ? { parent_id: parentId } : {}) });
   assert.equal(r.status, 201, `creating a folder: ${JSON.stringify(r.body)}`);
   return r.body;
 }
 
 async function share(owner, docId, to, role) {
-  const r = await lookupStep(() => owner.api.post(`/v1/docs/${docId}/sharing`, { to: to.id, role }));
+  const r = await lookupStep(() => owner.api.post(`/docs/${docId}/sharing`, { to: to.id, role }));
   assert.equal(r.status, 201, `sharing with ${to.id}: ${JSON.stringify(r.body)}`);
   return r.body;
 }
 
 async function shareFolder(owner, folderId, to, role) {
-  const r = await lookupStep(() => owner.api.post(`/v1/folders/${folderId}/sharing`, { to: to.id, role }));
+  const r = await lookupStep(() => owner.api.post(`/folders/${folderId}/sharing`, { to: to.id, role }));
   assert.equal(r.status, 201, `sharing a folder with ${to.id}: ${JSON.stringify(r.body)}`);
   return r.body;
 }
 
 async function docSeq(who, docId) {
-  const r = await who.api.get(`/v1/docs/${docId}`);
+  const r = await who.api.get(`/docs/${docId}`);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   return r.body.seq;
 }
 
 async function markdown(who, docId, query = "") {
-  const r = await who.api.get(`/v1/docs/${docId}/markdown${query}`);
+  const r = await who.api.get(`/docs/${docId}/markdown${query}`);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   return r.body;
 }
@@ -209,7 +209,7 @@ afterEach(stopAll);
 after(stopAll);
 
 async function liveTicket(who, docId) {
-  const r = await who.api.post(`/v1/docs/${docId}/live`);
+  const r = await who.api.post(`/docs/${docId}/live`);
   assert.equal(r.status, 200, `a live ticket for ${who.id}: ${JSON.stringify(r.body)}`);
   return r.body;
 }
@@ -510,7 +510,7 @@ const fragmentPm = frag => normalPm(yXmlFragmentToProsemirrorJSON(frag));
 const clientPm = client => fragmentPm(client.frag);
 
 async function servicePm(who, docId) {
-  const r = await who.api.get(`/v1/docs/${docId}/prosemirror`);
+  const r = await who.api.get(`/docs/${docId}/prosemirror`);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   return normalPm(r.body.doc);
 }
@@ -666,7 +666,7 @@ describe("editing together", () => {
     // The newest version reads like the doc, and a client that comes later gets all of it.
     const md = await markdown(owner, doc.id);
     assert.equal(md.seq, seq);
-    const version = await owner.api.get(`/v1/docs/${doc.id}/versions/${seq}/markdown`);
+    const version = await owner.api.get(`/docs/${doc.id}/versions/${seq}/markdown`);
     assert.equal(version.status, 200, JSON.stringify(version.body));
     assert.equal(version.body.markdown, md.markdown);
     a.stop();
@@ -731,7 +731,7 @@ describe("editing together", () => {
     };
     const edits = async (who, label) => {
       for (let v = 0; v < EDITS; v++) {
-        const r = await who.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: `${label} ${v}`, new: `${label} ${v + 1}` }] });
+        const r = await who.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: `${label} ${v}`, new: `${label} ${v + 1}` }] });
         assert.equal(r.status, 200, `${who.id}'s edit ${v + 1}: ${JSON.stringify(r.body)}`);
       }
     };
@@ -866,7 +866,7 @@ describe("editing together", () => {
     const doc = await newDoc(owner, "Hello world, and more");
     await share(owner, doc.id, commenter, "commenter");
     // Some deleted text in the doc's history, as in most docs.
-    assert.equal((await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: ", and more", new: "" }] })).status, 200);
+    assert.equal((await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: ", and more", new: "" }] })).status, 200);
     const a = await connect(owner, doc.id);
     const k = await connect(commenter, doc.id);
     k.provider.disconnect();
@@ -878,7 +878,7 @@ describe("editing together", () => {
     await storedAfter(owner, doc.id, seq);
     await converged([a, k], x => blockTexts(x)[0] === "Hello world (offline idea)");
     assert.equal(k.event("rejected"), undefined, JSON.stringify(k.event("rejected")));
-    const listed = await until("the suggestion to be listed", async () => (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions?.find(s => s.id === id));
+    const listed = await until("the suggestion to be listed", async () => (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions?.find(s => s.id === id));
     assert.equal(listed.author.uuid, commenter.uuid);
   });
 
@@ -894,7 +894,7 @@ describe("editing together", () => {
     const hit = await until(
       "search to find the word typed live",
       async () => {
-        const r = await owner.api.get(`/v1/search?q=${word}`);
+        const r = await owner.api.get(`/search?q=${word}`);
         return r.body.results?.find(x => x.doc.id === doc.id);
       },
       6000,
@@ -941,7 +941,7 @@ describe("roles", () => {
     const doc = await newDoc(owner, "Hello world, and more");
     await share(owner, doc.id, viewer, "viewer");
     // Some text deleted from the doc at some point, as in nearly every doc.
-    const r = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: ", and more", new: "" }] });
+    const r = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: ", and more", new: "" }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
 
     const v = await connect(viewer, doc.id);
@@ -968,8 +968,8 @@ describe("roles", () => {
   test("an anonymous viewer of a public doc whose connection drops and comes back isn't told a change was refused", { timeout: TEST_TIMEOUT }, async () => {
     const owner = await carbon("liveowner");
     const doc = await newDoc(owner, "Public text, trimmed later");
-    assert.equal((await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: ", trimmed later", new: "" }] })).status, 200);
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" })).status, 200);
+    assert.equal((await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: ", trimmed later", new: "" }] })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "view" })).status, 200);
     const v = await connect(anonymous, doc.id);
     v.provider.disconnect();
     await until("the viewer to be offline", () => !v.provider.wsconnected);
@@ -989,7 +989,7 @@ describe("roles", () => {
     const commenter = await carbon("livecommenter");
     const doc = await newDoc(owner, "Hello world, and more");
     await share(owner, doc.id, commenter, "commenter");
-    assert.equal((await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: ", and more", new: "" }] })).status, 200);
+    assert.equal((await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: ", and more", new: "" }] })).status, 200);
     const k = await connect(commenter, doc.id);
     k.provider.disconnect();
     await until("the commenter to be offline", () => !k.provider.wsconnected);
@@ -1038,7 +1038,7 @@ describe("roles", () => {
     assert.equal(last.origin, "live");
 
     const listed = await until("the suggestion to be listed", async () => {
-      const r = await owner.api.get(`/v1/docs/${doc.id}/suggestions`);
+      const r = await owner.api.get(`/docs/${doc.id}/suggestions`);
       return r.body.suggestions?.find(s => s.id === id);
     });
     assert.equal(listed.author.uuid, commenter.uuid);
@@ -1067,7 +1067,7 @@ describe("roles", () => {
     seq = await storedAfter(owner, doc.id, seq);
     assert.equal(k.event("rejected"), undefined, JSON.stringify(k.event("rejected")));
 
-    const r = await owner.api.get(`/v1/docs/${doc.id}/suggestions`);
+    const r = await owner.api.get(`/docs/${doc.id}/suggestions`);
     assert.deepEqual(r.body.suggestions.map(s => [s.id, s.author.uuid, s.inserted, s.deleted]), [[del, commenter.uuid, "", "world"]]);
     assert.match((await markdown(owner, doc.id, "?suggestions=critic")).markdown, /Hello \{--world--\}/);
   });
@@ -1077,7 +1077,7 @@ describe("roles", () => {
     const commenter = await carbon("livecommenter");
     const doc = await newDoc(owner, "Hello world");
     await share(owner, doc.id, commenter, "commenter");
-    const suggested = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world again" }], suggest: true });
+    const suggested = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world again" }], suggest: true });
     assert.equal(suggested.status, 200, JSON.stringify(suggested.body));
     const k = await connect(commenter, doc.id);
     const seq = await docSeq(owner, doc.id);
@@ -1095,7 +1095,7 @@ describe("roles", () => {
 
     await sleep(QUIET_MS);
     assert.equal(await docSeq(owner, doc.id), seq, "nothing stored");
-    const r = await owner.api.get(`/v1/docs/${doc.id}/suggestions`);
+    const r = await owner.api.get(`/docs/${doc.id}/suggestions`);
     assert.deepEqual(r.body.suggestions.map(s => [s.author.uuid, s.inserted]), [[owner.uuid, " again"]]);
   });
 
@@ -1105,7 +1105,7 @@ describe("roles", () => {
     const doc = await newDoc(owner, "Hello brave new world");
     await share(owner, doc.id, commenter, "commenter");
     // The owner suggests deleting "new " (offsets: "Hello " 0, "brave " 6, "new " 12, "world" 16).
-    const theirs = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "new ", new: "" }], suggest: true });
+    const theirs = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "new ", new: "" }], suggest: true });
     assert.equal(theirs.status, 200, JSON.stringify(theirs.body));
     const k = await connect(commenter, doc.id);
     let seq = await docSeq(owner, doc.id);
@@ -1123,7 +1123,7 @@ describe("roles", () => {
     blockText(k, 0).format(6, 6, { suggestionDelete: null });
     seq = await storedAfter(owner, doc.id, seq);
     assert.equal(k.event("rejected"), undefined, JSON.stringify(k.event("rejected")));
-    const summary = async () => (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions.map(s => [s.author.uuid === owner.uuid ? "owner" : "commenter", s.inserted, s.deleted]).sort();
+    const summary = async () => (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions.map(s => [s.author.uuid === owner.uuid ? "owner" : "commenter", s.inserted, s.deleted]).sort();
     const expected = [["commenter", "", "Hello "], ["commenter", " indeed", ""], ["owner", "", "new "]].sort();
     assert.deepEqual(await summary(), expected);
 
@@ -1323,7 +1323,7 @@ describe("roles", () => {
     await sleep(QUIET_MS);
     assert.equal(await docSeq(owner, doc.id), seq, "nothing stored");
     // "Each suggestion shows who made it": the editor made it, so it can't be listed as the owner's.
-    assert.deepEqual((await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions, []);
+    assert.deepEqual((await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions, []);
   });
 
   test("an editor can't slip a suggestion in someone else's name through by sending it ahead of the change it builds on", { timeout: TEST_TIMEOUT }, async () => {
@@ -1348,7 +1348,7 @@ describe("roles", () => {
     sendUpdate(e, plain);
     await sleep(QUIET_MS * 2);
 
-    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions.find(s => s.id === id);
+    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions.find(s => s.id === id);
     const marks = blockText(a, 0).toDelta().filter(op => op.attributes?.suggestionInsert?.id === id);
     const rows = storedUpdates(doc.id)
       .filter(r => r.seq > seq)
@@ -1371,10 +1371,10 @@ describe("roles", () => {
     await share(owner, doc.id, editor, "editor");
     await share(owner, doc.id, commenter, "commenter");
     // The commenter suggests through the API (a commenter's edit always becomes their suggestion).
-    const suggested = await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world again" }] });
+    const suggested = await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world again" }] });
     assert.equal(suggested.status, 200, JSON.stringify(suggested.body));
     assert.equal(suggested.body.suggested, true);
-    const [theirs] = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
+    const [theirs] = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.equal(theirs.author.uuid, commenter.uuid);
 
     const e = await connect(editor, doc.id);
@@ -1387,7 +1387,7 @@ describe("roles", () => {
     blockText(e, 0).insert(at, "AIN-AG", { suggestionInsert: op.attributes.suggestionInsert });
     await storedAfter(owner, doc.id, seq);
     assert.equal(e.event("rejected"), undefined, JSON.stringify(e.event("rejected")));
-    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
+    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.deepEqual(listed.map(s => [s.id, s.author.uuid, s.inserted]), [[theirs.id, commenter.uuid, " agAIN-AGain"]]);
   });
 
@@ -1396,9 +1396,9 @@ describe("roles", () => {
     const editor = await carbon("liveeditor");
     const doc = await newDoc(owner, "Hello world\n\nSecond paragraph");
     await share(owner, doc.id, editor, "editor");
-    const suggested = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello world", new: "Hello world again" }], suggest: true });
+    const suggested = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello world", new: "Hello world again" }], suggest: true });
     assert.equal(suggested.status, 200, JSON.stringify(suggested.body));
-    const [theirs] = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
+    const [theirs] = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
     const e = await connect(editor, doc.id);
     const mark = blockText(e, 0).toDelta().find(o => o.attributes?.suggestionInsert)?.attributes.suggestionInsert;
     assert.deepEqual(mark, { id: theirs.id, author: owner.uuid });
@@ -1407,7 +1407,7 @@ describe("roles", () => {
     // Not typing inside it (where text takes on the marks around it): a new passage elsewhere, under the owner's name.
     blockText(e, 1).insert("Second paragraph".length, " (the editor's words)", { suggestionInsert: mark });
     await until("the change to be refused or stored", async () => e.event("rejected") || (await docSeq(owner, doc.id)) > seq, 3000).catch(() => null);
-    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
+    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.deepEqual(
       listed.map(s => [s.author.uuid === owner.uuid ? "the owner" : s.author.id, s.inserted]),
       [["the owner", " again"]],
@@ -1420,7 +1420,7 @@ describe("roles", () => {
     const commenter = await carbon("livecommenter");
     const doc = await newDoc(owner, "Hello world");
     await share(owner, doc.id, commenter, "commenter");
-    const suggested = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world again" }], suggest: true });
+    const suggested = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world again" }], suggest: true });
     assert.equal(suggested.status, 200, JSON.stringify(suggested.body));
     const k = await connect(commenter, doc.id);
     const op = blockText(k, 0).toDelta().find(o => o.attributes?.suggestionInsert);
@@ -1430,7 +1430,7 @@ describe("roles", () => {
     await k.waitEvent("rejected");
     await sleep(QUIET_MS);
     assert.equal(await docSeq(owner, doc.id), seq);
-    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
+    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.deepEqual(listed.map(s => [s.author.uuid, s.inserted]), [[owner.uuid, " again"]]);
   });
 
@@ -1450,7 +1450,7 @@ describe("roles", () => {
     await k.waitEvent("rejected");
     await sleep(QUIET_MS);
     assert.equal(await docSeq(owner, doc.id), seq);
-    assert.deepEqual((await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions, []);
+    assert.deepEqual((await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions, []);
   });
 
   test("a commenter can't change what the doc model doesn't show either: an unknown mark, an unknown block, stray text, another part of the Yjs doc", { timeout: TEST_TIMEOUT }, async () => {
@@ -1533,7 +1533,7 @@ describe("identity", () => {
     const ownersClient = a.ydoc.clientID;
     assert.equal(storedClients(doc.id).get(ownersClient), owner.uuid);
     // And a Silicon's API edit, which the service makes with a client id of its own for the Silicon.
-    const edit = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello", new: "Hello there" }] });
+    const edit = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello", new: "Hello there" }] });
     assert.equal(edit.status, 200, JSON.stringify(edit.body));
     seq = edit.body.seq;
     const siliconsClient = [...storedClients(doc.id)].find(([, uuid]) => uuid === writer.uuid)?.[0];
@@ -1644,7 +1644,7 @@ describe("identity", () => {
     // The same from someone with only the public link, not signed in, on another doc.
     const open = await newDoc(owner, "Hello everyone");
     await share(owner, open.id, reader, "viewer");
-    assert.equal((await owner.api.put(`/v1/docs/${open.id}/public`, { access: "view" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${open.id}/public`, { access: "view" })).status, 200);
     const a2 = await connect(owner, open.id);
     const r2 = await connect(reader, open.id);
     a2.provider.awareness.setLocalStateField("cursor", { anchor: 2, head: 2 });
@@ -1674,7 +1674,7 @@ describe("identity", () => {
     seq = await storedAfter(owner, doc.id, seq);
     appendParagraph(e, "editor text");
     seq = await storedAfter(owner, doc.id, seq);
-    const r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello world", new: "Hello from a Silicon" }] });
+    const r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello world", new: "Hello from a Silicon" }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
 
     // A client that joins now learns every author at once.
@@ -1692,18 +1692,18 @@ describe("identity", () => {
     for (const [client, account] of Object.entries(authors.clients)) assert.equal(stored.get(Number(client)), account.uuid);
 
     // Authorship reads from it: each block shows who wrote it.
-    const authorship = await owner.api.get(`/v1/docs/${doc.id}/authorship`);
+    const authorship = await owner.api.get(`/docs/${doc.id}/authorship`);
     assert.equal(authorship.status, 200, JSON.stringify(authorship.body));
     const firstAuthors = blocks => blocks.map(b => b.authors[0]?.uuid);
     assert.deepEqual(firstAuthors(authorship.body.blocks), [writer.uuid, owner.uuid, editor.uuid]);
     // "Any part of a doc shows who wrote it": for every signed-in reader, a viewer too, but not for someone
     // who isn't signed in (someone with only the public link).
-    assert.equal((await owner.api.patch(`/v1/docs/${doc.id}/sharing/${editorShare.id}`, { role: "viewer" })).status, 200);
-    const asViewer = await editor.api.get(`/v1/docs/${doc.id}/authorship`);
+    assert.equal((await owner.api.patch(`/docs/${doc.id}/sharing/${editorShare.id}`, { role: "viewer" })).status, 200);
+    const asViewer = await editor.api.get(`/docs/${doc.id}/authorship`);
     assert.equal(asViewer.status, 200, JSON.stringify(asViewer.body));
     assert.deepEqual(asViewer.body, authorship.body);
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" })).status, 200);
-    const anon = await anonymous.api.get(`/v1/docs/${doc.id}/authorship`);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "view" })).status, 200);
+    const anon = await anonymous.api.get(`/docs/${doc.id}/authorship`);
     assert.equal(anon.status, 401, JSON.stringify(anon.body));
     assert.equal(anon.body?.error?.code, "unauthorized");
   });
@@ -1756,7 +1756,7 @@ describe("API edits", () => {
       if (origin === a.provider) texts.push(blockTexts(a)[1]);
     });
 
-    const r = await writer.api.post(`/v1/docs/${doc.id}/edits`, {
+    const r = await writer.api.post(`/docs/${doc.id}/edits`, {
       edits: [{ old: "The first draft of the introduction.", new: "A rewritten introduction, by a Silicon, all at once." }],
     });
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -1781,7 +1781,7 @@ describe("API edits", () => {
     const doc = await newDoc(owner, "Alpha paragraph.\n\nBeta paragraph.");
     await share(owner, doc.id, writer, "editor");
     const a = await connect(owner, doc.id);
-    const edit = writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Beta paragraph.", new: "Beta paragraph, edited by the Silicon." }] });
+    const edit = writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Beta paragraph.", new: "Beta paragraph, edited by the Silicon." }] });
     blockText(a, 0).insert("Alpha paragraph.".length, " Typed by the owner.");
     const r = await edit;
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -1804,7 +1804,7 @@ describe("API edits", () => {
     const a = await connect(owner, doc.id);
     const read = await markdown(writer, doc.id);
     const before = a.remoteUpdates.length;
-    const r = await writer.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "# Title\n\nFirst paragraph, rewritten.\n\nSecond paragraph.\n\nA third one.", base_seq: read.seq });
+    const r = await writer.api.put(`/docs/${doc.id}/markdown`, { markdown: "# Title\n\nFirst paragraph, rewritten.\n\nSecond paragraph.\n\nA third one.", base_seq: read.seq });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     await until("the new version to reach the owner", () => JSON.stringify(blockTexts(a)) === JSON.stringify(["Title", "First paragraph, rewritten.", "Second paragraph.", "A third one."]));
     assert.equal(a.remoteUpdates.length - before, 1, "one update for the whole version");
@@ -1830,7 +1830,7 @@ describe("API edits", () => {
     seq = await storedAfter(owner, doc.id, seq);
 
     // The Silicon writes its whole version from what it read (`write push`): another day, a bigger budget.
-    const put = await writer.api.put(`/v1/docs/${doc.id}/markdown`, {
+    const put = await writer.api.put(`/docs/${doc.id}/markdown`, {
       markdown: "# Plan\n\nThe launch is on Friday.\n\nThe budget is large.\n\nNotes follow.\n",
       base_seq: read.seq,
     });
@@ -1854,11 +1854,11 @@ describe("API edits", () => {
       const s = op.attributes.suggestionInsert ?? op.attributes.suggestionDelete;
       assert.deepEqual(s, { id: conflict.suggestion, author: writer.uuid }, "the writer's own suggestion, under its id");
     }
-    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
+    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.deepEqual(listed.map(s => [s.id, s.author.uuid]), [[conflict.suggestion, writer.uuid]]);
     assert.deepEqual(clientPm(a), await servicePm(owner, doc.id));
     // Accepting it from the editor's side of things (the API) turns the day into the Silicon's, for everyone live.
-    assert.equal((await owner.api.post(`/v1/docs/${doc.id}/suggestions/${conflict.suggestion}/accept`)).status, 200);
+    assert.equal((await owner.api.post(`/docs/${doc.id}/suggestions/${conflict.suggestion}/accept`)).status, 200);
     await until("the accepted suggestion to reach the owner", () => blockTexts(a)[1] === "The launch is on Friday." && blockText(a, 1).toDelta().every(op => !op.attributes?.suggestionInsert && !op.attributes?.suggestionDelete));
     assert.equal((await markdown(owner, doc.id)).markdown, "# Plan\n\nThe launch is on Friday.\n\nThe budget is large.\n\nNotes follow. Typed live.\n");
   });
@@ -1872,7 +1872,7 @@ describe("API edits", () => {
     const seq = await storedAfter(owner, doc.id, first);
     const watcher = await connect(owner, doc.id);
     const before = watcher.remoteUpdates.length;
-    const r = await owner.api.post(`/v1/docs/${doc.id}/restore-version`, { seq: first });
+    const r = await owner.api.post(`/docs/${doc.id}/restore-version`, { seq: first });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.ok(r.body.seq > seq, "restoring is a new version");
     for (const client of [a, watcher]) await until(`${client.who.id}'s editor to show the restored version`, () => JSON.stringify(blockTexts(client)) === JSON.stringify(["Version one"]));
@@ -1886,7 +1886,7 @@ describe("API edits", () => {
     const doc = await newDoc(owner, "Hello world");
     await share(owner, doc.id, writer, "editor");
     const a = await connect(owner, doc.id);
-    const r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world, from the command line" }] });
+    const r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world, from the command line" }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     // UNDERSTANDING.md: "Each Carbon and Silicon in the doc shows up with their name, pfp and cursor.
     // Silicons show up exactly like Carbons do."
@@ -1960,8 +1960,8 @@ describe("API edits", () => {
     const seq = await docSeq(owner, doc.id);
     blockText(k, 0).insert(11, ", everyone", { suggestionInsert: { id, author: commenter.uuid } });
     await storedAfter(owner, doc.id, seq);
-    await until("the suggestion to be listed", async () => (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions?.some(s => s.id === id));
-    const accepted = await owner.api.post(`/v1/docs/${doc.id}/suggestions/${id}/accept`);
+    await until("the suggestion to be listed", async () => (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions?.some(s => s.id === id));
+    const accepted = await owner.api.post(`/docs/${doc.id}/suggestions/${id}/accept`);
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     // In both editors the text is now plain text: no suggestion mark left on it.
     for (const client of [k, a]) {
@@ -1991,7 +1991,7 @@ describe("presence of API changes", () => {
     const a = await connect(owner, doc.id);
     assert.deepEqual(presencesOf(a, writer), [], "nobody before the change");
 
-    const r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, from the command line." }] });
+    const r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, from the command line." }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const [[visitorClient, state]] = await until("the Silicon to show up", () => (presencesOf(a, writer).length ? presencesOf(a, writer) : false), 5000);
     const account = await until("the authors event naming the Silicon", () => shownAccount(a, writer));
@@ -2019,11 +2019,11 @@ describe("presence of API changes", () => {
     // A watcher that doesn't pass presence along, connected throughout.
     const a = quiet(await connect(owner, doc.id));
 
-    let r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, once." }] });
+    let r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, once." }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const [[visitor]] = await until("the Silicon to show up", () => (presencesOf(a, writer).length ? presencesOf(a, writer) : false), 5000);
     await sleep(12_000);
-    r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Second paragraph.", new: "Second paragraph, twice." }] });
+    r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Second paragraph.", new: "Second paragraph, twice." }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const last = Date.now();
 
@@ -2052,7 +2052,7 @@ describe("presence of API changes", () => {
     // The owner has the doc open in the web editor, whose y-websocket client passes along every
     // presence change it learns of (back to the service).
     const a = await connect(owner, doc.id);
-    const r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world, from the command line" }] });
+    const r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "world", new: "world, from the command line" }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const [[visitor]] = await until("the owner to see the Silicon", () => (presencesOf(a, writer).length ? presencesOf(a, writer) : false), 5000);
     await sleep(QUIET_MS);
@@ -2077,9 +2077,9 @@ describe("presence of API changes", () => {
     const made = await newDoc(writer, "# Made\n\nFrom Markdown.");
     const form = new FormData();
     form.append("file", new Blob(["# Opened\n\nFrom a file.\n"], { type: "text/markdown" }), "opened.md");
-    const opened = await writer.api.post("/v1/docs/import", form);
+    const opened = await writer.api.post("/docs/import", form);
     assert.equal(opened.status, 201, JSON.stringify(opened.body));
-    const copied = await writer.api.post(`/v1/docs/${made.id}/copy`, { title: `Copy ${unique()}` });
+    const copied = await writer.api.post(`/docs/${made.id}/copy`, { title: `Copy ${unique()}` });
     assert.ok(copied.status === 200 || copied.status === 201, JSON.stringify(copied.body));
     const shown = {};
     for (const [what, doc] of [["made from Markdown", made], ["opened from a file", opened.body], ["a copy", copied.body]]) {
@@ -2097,7 +2097,7 @@ describe("presence of API changes", () => {
     const doc = await newDoc(owner, "Hello world, from far away.\n\nSecond paragraph.");
     await share(owner, doc.id, writer, "editor");
     const a = quiet(await connect(owner, doc.id));
-    const r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: ", from far away", new: "" }] });
+    const r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: ", from far away", new: "" }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     await until("the deletion to arrive", () => blockTexts(a)[0] === "Hello world.");
     const [[, state]] = await until("the Silicon to show up", () => (presencesOf(a, writer).length ? presencesOf(a, writer) : false), 5000);
@@ -2119,7 +2119,7 @@ describe("presence of API changes", () => {
     const s = await connect(writer, doc.id);
     s.provider.awareness.setLocalStateField("cursor", { anchor: 1, head: 1 });
     await until("the owner to see the Silicon's live cursor", () => a.provider.awareness.getStates().get(s.ydoc.clientID)?.cursor);
-    let r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, while connected." }] });
+    let r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, while connected." }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     await until("the change to arrive", () => blockTexts(a)[0].includes("while connected"));
     await sleep(QUIET_MS);
@@ -2128,7 +2128,7 @@ describe("presence of API changes", () => {
     // It closes the doc, changes it through the API (now shown for its change), then opens it again.
     s.stop();
     await until("its live presence to leave", () => !a.provider.awareness.getStates().has(s.ydoc.clientID));
-    r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Second paragraph.", new: "Second paragraph, from the command line." }] });
+    r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Second paragraph.", new: "Second paragraph, from the command line." }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const [[visitor]] = await until("its API presence", () => (presencesOf(a, writer).length ? presencesOf(a, writer) : false), 5000);
     const again = await connect(writer, doc.id);
@@ -2145,7 +2145,7 @@ describe("presence of API changes", () => {
     await share(owner, doc.id, commenter, "commenter");
     const a = await connect(owner, doc.id);
 
-    const r = await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, please." }] });
+    const r = await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, please." }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.suggested, true);
     assert.equal(r.body.markdown, "Hello world.\n\nSecond paragraph.\n", "the answer is the doc as it reads now");
@@ -2156,20 +2156,20 @@ describe("presence of API changes", () => {
 
     // A whole-doc write from a commenter is their suggestion too.
     const read = await markdown(commenter, doc.id);
-    const put = await commenter.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Hello world.\n\nSecond paragraph, rewritten.", base_seq: read.seq });
+    const put = await commenter.api.put(`/docs/${doc.id}/markdown`, { markdown: "Hello world.\n\nSecond paragraph, rewritten.", base_seq: read.seq });
     assert.equal(put.status, 200, JSON.stringify(put.body));
     assert.equal(put.body.suggested, true);
     await until("the second suggestion to reach the owner", () => blockText(a, 1).toDelta().some(op => op.attributes?.suggestionInsert?.author === commenter.uuid));
     assert.equal((await markdown(owner, doc.id)).markdown, "Hello world.\n\nSecond paragraph.\n");
 
     // A viewer still can't change the doc through the API at all, and nothing reaches the editors.
-    const member = (await owner.api.get(`/v1/docs/${doc.id}/sharing`)).body.members.find(m => m.account?.uuid === commenter.uuid);
-    assert.equal((await owner.api.patch(`/v1/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" })).status, 200);
+    const member = (await owner.api.get(`/docs/${doc.id}/sharing`)).body.members.find(m => m.account?.uuid === commenter.uuid);
+    assert.equal((await owner.api.patch(`/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" })).status, 200);
     const seq = await docSeq(owner, doc.id);
-    const edit = await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, as a viewer." }] });
+    const edit = await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, as a viewer." }] });
     assert.equal(edit.status, 403, JSON.stringify(edit.body));
     assert.equal(edit.body?.error?.code, "forbidden");
-    const write = await commenter.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Rewritten by a viewer." });
+    const write = await commenter.api.put(`/docs/${doc.id}/markdown`, { markdown: "Rewritten by a viewer." });
     assert.equal(write.status, 403, JSON.stringify(write.body));
     assert.equal(write.body?.error?.code, "forbidden");
     await sleep(QUIET_MS);
@@ -2190,7 +2190,7 @@ describe("access changes", () => {
     const e = await connect(editor, doc.id);
     assert.equal(e.event("hello").role, "editor");
 
-    let r = await owner.api.patch(`/v1/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" });
+    let r = await owner.api.patch(`/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === "viewer");
     const seq = await docSeq(owner, doc.id);
@@ -2199,11 +2199,11 @@ describe("access changes", () => {
     await sleep(QUIET_MS);
     assert.equal(await docSeq(owner, doc.id), seq);
 
-    r = await owner.api.patch(`/v1/docs/${doc.id}/sharing/${member.id}`, { role: "commenter" });
+    r = await owner.api.patch(`/docs/${doc.id}/sharing/${member.id}`, { role: "commenter" });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === "commenter");
 
-    r = await owner.api.patch(`/v1/docs/${doc.id}/sharing/${member.id}`, { role: "editor" });
+    r = await owner.api.patch(`/docs/${doc.id}/sharing/${member.id}`, { role: "editor" });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === "editor");
     assert.equal(e.closes.length, 0, "a role change doesn't drop the connection");
@@ -2224,7 +2224,7 @@ describe("access changes", () => {
     const e = await connect(editor, doc.id);
     const seq = await docSeq(owner, doc.id);
 
-    const r = await owner.api.del(`/v1/docs/${doc.id}/sharing/${member.id}`);
+    const r = await owner.api.del(`/docs/${doc.id}/sharing/${member.id}`);
     assert.equal(r.status, 204, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === null);
     await until("the service to close the editor's connection", () => e.closes.find(c => !c.local));
@@ -2232,7 +2232,7 @@ describe("access changes", () => {
     // The ticket it held is still unexpired, but it opens nothing now.
     const answer = await handshake(liveUrl(doc.id, e.ticket));
     assert.equal(answer.status, 404, JSON.stringify(answer.body));
-    assert.equal((await editor.api.post(`/v1/docs/${doc.id}/live`)).status, 404);
+    assert.equal((await editor.api.post(`/docs/${doc.id}/live`)).status, 404);
     // Whatever it typed after is never stored.
     appendParagraph(e, "typed after removal");
     await sleep(QUIET_MS * 2);
@@ -2245,7 +2245,7 @@ describe("access changes", () => {
     const doc = await newDoc(owner, "Hello world");
     const member = await share(owner, doc.id, editor, "editor");
     const e = await connect(editor, doc.id);
-    const r = await editor.api.del(`/v1/docs/${doc.id}/sharing/${member.id}`);
+    const r = await editor.api.del(`/docs/${doc.id}/sharing/${member.id}`);
     assert.equal(r.status, 204, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === null);
     await until("the service to close the editor's connection", () => e.closes.find(c => !c.local));
@@ -2262,11 +2262,11 @@ describe("access changes", () => {
     assert.equal(e.event("hello").role, "editor");
 
     // A role change on the folder reaches the doc inside it.
-    let r = await owner.api.patch(`/v1/folders/${folder.id}/sharing/${member.id}`, { role: "commenter" });
+    let r = await owner.api.patch(`/folders/${folder.id}/sharing/${member.id}`, { role: "commenter" });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === "commenter");
 
-    r = await owner.api.del(`/v1/folders/${folder.id}/sharing/${member.id}`);
+    r = await owner.api.del(`/folders/${folder.id}/sharing/${member.id}`);
     assert.equal(r.status, 204, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === null);
     await until("the service to close the editor's connection", () => e.closes.find(c => !c.local));
@@ -2282,7 +2282,7 @@ describe("access changes", () => {
     const e = await connect(editor, doc.id);
     assert.equal(e.event("hello").role, "editor", "the higher of the two roles");
 
-    const r = await owner.api.del(`/v1/docs/${doc.id}/sharing/${direct.id}`);
+    const r = await owner.api.del(`/docs/${doc.id}/sharing/${direct.id}`);
     assert.equal(r.status, 204, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === "viewer");
     await sleep(QUIET_MS);
@@ -2301,7 +2301,7 @@ describe("access changes", () => {
     const doc = await newDoc(owner, "Moving out", { folder_id: folder.id });
     await shareFolder(owner, folder.id, editor, "editor");
     const e = await connect(editor, doc.id);
-    const r = await owner.api.patch(`/v1/docs/${doc.id}`, { folder_id: null });
+    const r = await owner.api.patch(`/docs/${doc.id}`, { folder_id: null });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === null);
     await until("the service to close the editor's connection", () => e.closes.find(c => !c.local));
@@ -2318,7 +2318,7 @@ describe("access changes", () => {
     await until("the owner to see the editor", () => a.provider.awareness.getStates().get(e.ydoc.clientID)?.cursor);
     const gone = e.ydoc.clientID;
 
-    const r = await owner.api.del(`/v1/docs/${doc.id}/sharing/${member.id}`);
+    const r = await owner.api.del(`/docs/${doc.id}/sharing/${member.id}`);
     assert.equal(r.status, 204);
     await e.waitEvent("role", ev => ev.role === null);
     e.stop();
@@ -2339,7 +2339,7 @@ describe("access changes", () => {
     const doc = await newDoc(owner, "Hello world");
     const member = await share(owner, doc.id, editor, "editor");
     const e = await connect(editor, doc.id);
-    assert.equal((await owner.api.del(`/v1/docs/${doc.id}/sharing/${member.id}`)).status, 204);
+    assert.equal((await owner.api.del(`/docs/${doc.id}/sharing/${member.id}`)).status, 204);
     const closed = await until("the service to close the editor's connection", () => e.closes.find(c => !c.local));
     await sleep(4000);
     // y-websocket (which the web editor uses) stops for good on a close code in 4400–4499 ("reconnecting
@@ -2359,7 +2359,7 @@ describe("access changes", () => {
     const member = await share(owner, doc.id, editor, "editor");
     const ticket = await liveTicket(editor, doc.id);
     assert.equal(ticket.role, "editor");
-    const r = await owner.api.patch(`/v1/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" });
+    const r = await owner.api.patch(`/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" });
     assert.equal(r.status, 200);
 
     const e = await connect(editor, doc.id, { ticket });
@@ -2378,9 +2378,9 @@ describe("access changes", () => {
     await share(owner, doc.id, editor, "editor");
     const a = await connect(owner, doc.id);
     const e = await connect(editor, doc.id);
-    const t = await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: editor.id });
+    const t = await owner.api.post(`/docs/${doc.id}/transfer`, { to: editor.id });
     assert.ok(t.status === 200 || t.status === 201, JSON.stringify(t.body));
-    const accepted = await editor.api.post(`/v1/transfers/${t.body.id}/accept`);
+    const accepted = await editor.api.post(`/transfers/${t.body.id}/accept`);
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     await e.waitEvent("role", ev => ev.role === "owner");
     await a.waitEvent("role", ev => ev.role === "editor");
@@ -2455,18 +2455,18 @@ describe("tickets", () => {
     const owner = await carbon("liveowner");
     const stranger = await carbon("livestranger");
     const doc = await newDoc(owner, "Private");
-    assert.equal((await anonymous.api.post(`/v1/docs/${doc.id}/live`)).status, 401);
-    assert.equal((await stranger.api.post(`/v1/docs/${doc.id}/live`)).status, 404);
-    assert.equal((await owner.api.post(`/v1/docs/d_doesnotexist${unique()}/live`)).status, 404);
+    assert.equal((await anonymous.api.post(`/docs/${doc.id}/live`)).status, 401);
+    assert.equal((await stranger.api.post(`/docs/${doc.id}/live`)).status, 404);
+    assert.equal((await owner.api.post(`/docs/d_doesnotexist${unique()}/live`)).status, 404);
 
     const pdfPath = new URL("./fixtures/library/hello.pdf", import.meta.url);
     if (existsSync(pdfPath)) {
       const form = new FormData();
       form.append("file", new Blob([readFileSync(pdfPath)], { type: "application/pdf" }), "hello.pdf");
-      const imported = await owner.api.post("/v1/docs/import", form);
+      const imported = await owner.api.post("/docs/import", form);
       assert.equal(imported.status, 201, JSON.stringify(imported.body));
       assert.equal(imported.body.kind, "pdf");
-      const pdfTicket = await owner.api.post(`/v1/docs/${imported.body.id}/live`);
+      const pdfTicket = await owner.api.post(`/docs/${imported.body.id}/live`);
       assert.equal(pdfTicket.status, 409, JSON.stringify(pdfTicket.body));
     }
   });
@@ -2485,7 +2485,7 @@ describe("trash", () => {
     const a = await connect(owner, doc.id);
     const e = await connect(editor, doc.id);
 
-    const r = await owner.api.del(`/v1/docs/${doc.id}`);
+    const r = await owner.api.del(`/docs/${doc.id}`);
     assert.equal(r.status, 204, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === null);
     await until("the editor's connection to close", () => e.closes.find(c => !c.local));
@@ -2497,17 +2497,17 @@ describe("trash", () => {
     assert.match(rejected.reason, /can't change/i);
     await sleep(QUIET_MS);
     assert.equal(await docSeq(owner, doc.id), seq);
-    const edit = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello", new: "Goodbye" }] });
+    const edit = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello", new: "Goodbye" }] });
     assert.equal(edit.status, 409, JSON.stringify(edit.body));
     // Nobody else gets in; the owner can still open it to read.
-    assert.equal((await editor.api.post(`/v1/docs/${doc.id}/live`)).status, 404);
+    assert.equal((await editor.api.post(`/docs/${doc.id}/live`)).status, 404);
     assert.equal((await handshake(liveUrl(doc.id, e.ticket))).status, 404);
     const reader = await connect(owner, doc.id);
     assert.deepEqual(blockTexts(reader), ["Hello world"]);
     appendParagraph(reader, "a second try");
     await reader.waitEvent("rejected");
 
-    const restored = await owner.api.post(`/v1/docs/${doc.id}/restore`);
+    const restored = await owner.api.post(`/docs/${doc.id}/restore`);
     assert.equal(restored.status, 200, JSON.stringify(restored.body));
     const fresh = await connect(owner, doc.id);
     appendParagraph(fresh, "after restoring");
@@ -2519,15 +2519,15 @@ describe("trash", () => {
   test("permanently deleting a doc tells whoever still has it open (role:null), closes the connection, and opens nothing again", { timeout: TEST_TIMEOUT }, async () => {
     const owner = await carbon("liveowner");
     const doc = await newDoc(owner, "Soon gone for good");
-    assert.equal((await owner.api.del(`/v1/docs/${doc.id}`)).status, 204);
+    assert.equal((await owner.api.del(`/docs/${doc.id}`)).status, 204);
     // The owner still has it open (from the trash, read only).
     const a = await connect(owner, doc.id);
     assert.equal(a.event("hello").role, "owner");
-    const r = await owner.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`);
+    const r = await owner.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`);
     assert.equal(r.status, 204, JSON.stringify(r.body));
     const closed = await until("the owner's connection to close", () => a.closes.find(c => !c.local));
     assert.equal((await handshake(liveUrl(doc.id, a.ticket))).status, 404);
-    assert.equal((await owner.api.post(`/v1/docs/${doc.id}/live`)).status, 404);
+    assert.equal((await owner.api.post(`/docs/${doc.id}/live`)).status, 404);
     // The web editor shows "You no longer have access" on role:null; without it, it only sees the socket close.
     assert.ok(a.event("role", ev => ev.role === null), `no role:null before the close (code ${closed.code}); events: ${JSON.stringify(a.events.map(e => e.type))}`);
   });
@@ -2541,7 +2541,7 @@ describe("trash", () => {
     const a = await connect(owner, doc.id);
     const e = await connect(editor, doc.id);
 
-    const r = await owner.api.del(`/v1/folders/${folder.id}`);
+    const r = await owner.api.del(`/folders/${folder.id}`);
     assert.equal(r.status, 204, JSON.stringify(r.body));
     await e.waitEvent("role", ev => ev.role === null);
     await until("the editor's connection to close", () => e.closes.find(c => !c.local));
@@ -2550,9 +2550,9 @@ describe("trash", () => {
     await a.waitEvent("rejected");
     await sleep(QUIET_MS);
     assert.equal(await docSeq(owner, doc.id), seq);
-    assert.equal((await editor.api.post(`/v1/docs/${doc.id}/live`)).status, 404);
+    assert.equal((await editor.api.post(`/docs/${doc.id}/live`)).status, 404);
 
-    const restored = await owner.api.post(`/v1/folders/${folder.id}/restore`);
+    const restored = await owner.api.post(`/folders/${folder.id}/restore`);
     assert.equal(restored.status, 200, JSON.stringify(restored.body));
     const back = await connect(editor, doc.id);
     assert.equal(back.event("hello").role, "editor");
@@ -2570,7 +2570,7 @@ describe("public docs", () => {
   test("anonymous viewers of a public doc connect read only", { timeout: TEST_TIMEOUT }, async () => {
     const owner = await carbon("liveowner");
     const doc = await newDoc(owner, "# Public\n\nAnyone with the link");
-    const pub = await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" });
+    const pub = await owner.api.put(`/docs/${doc.id}/public`, { access: "view" });
     assert.equal(pub.status, 200, JSON.stringify(pub.body));
     const a = await connect(owner, doc.id);
 
@@ -2604,7 +2604,7 @@ describe("public docs", () => {
     const owner = await carbon("liveowner");
     const stranger = await carbon("livestranger");
     const doc = await newDoc(owner, "Open for edits");
-    const pub = await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" });
+    const pub = await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" });
     assert.equal(pub.status, 200, JSON.stringify(pub.body));
 
     const v = await connect(anonymous, doc.id);
@@ -2625,7 +2625,7 @@ describe("public docs", () => {
     const owner = await carbon("liveowner");
     const stranger = await carbon("livestranger");
     const doc = await newDoc(owner, "Open for comments");
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "comment" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "comment" })).status, 200);
 
     const v = await connect(anonymous, doc.id);
     assert.equal(v.event("hello").role, "viewer");
@@ -2637,7 +2637,7 @@ describe("public docs", () => {
     blockText(s, 0).insert("Open for comments".length, " (please)", { suggestionInsert: { id, author: stranger.uuid } });
     await storedAfter(owner, doc.id, seq);
     assert.equal(storedUpdates(doc.id).at(-1).author, stranger.uuid);
-    const listed = await until("the suggestion to be listed", async () => (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions?.find(x => x.id === id));
+    const listed = await until("the suggestion to be listed", async () => (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions?.find(x => x.id === id));
     assert.equal(listed.author.uuid, stranger.uuid);
 
     const fresh = await connect(stranger, doc.id);
@@ -2650,10 +2650,10 @@ describe("public docs", () => {
     const viewer = await carbon("liveviewer");
     const doc = await newDoc(owner, "Soon open for edits");
     await share(owner, doc.id, viewer, "viewer");
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "view" })).status, 200);
     const v = await connect(viewer, doc.id);
     const anon = await connect(anonymous, doc.id);
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" })).status, 200);
     await v.waitEvent("role", ev => ev.role === "editor");
     const seq = await docSeq(owner, doc.id);
     appendParagraph(v, "now an editor through the link");
@@ -2669,33 +2669,33 @@ describe("public docs", () => {
     const owner = await carbon("liveowner");
     const stranger = await carbon("livestranger");
     const doc = await newDoc(owner, "Open for edits, for now");
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" })).status, 200);
     const s = await connect(stranger, doc.id);
     assert.equal(s.event("hello").role, "editor");
     let seq = await docSeq(owner, doc.id);
     appendParagraph(s, "while the link edits");
     seq = await storedAfter(owner, doc.id, seq);
 
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "view" })).status, 200);
     await s.waitEvent("role", ev => ev.role === "viewer");
     appendParagraph(s, "after the link became view-only");
     await s.waitEvent("rejected");
     await sleep(QUIET_MS);
     assert.equal(await docSeq(owner, doc.id), seq, "nothing stored");
 
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "none" })).status, 200);
     await s.waitEvent("role", ev => ev.role === null);
     await until("the stranger's connection to close", () => s.closes.find(c => !c.local));
-    assert.equal((await stranger.api.post(`/v1/docs/${doc.id}/live`)).status, 404);
+    assert.equal((await stranger.api.post(`/docs/${doc.id}/live`)).status, 404);
     assert.equal((await markdown(owner, doc.id)).markdown, "Open for edits, for now\n\nwhile the link edits\n");
   });
 
   test("making a public doc private sends role:null to anonymous viewers and closes their connection", { timeout: TEST_TIMEOUT }, async () => {
     const owner = await carbon("liveowner");
     const doc = await newDoc(owner, "Briefly public");
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "view" })).status, 200);
     const v = await connect(anonymous, doc.id);
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "none" })).status, 200);
     await v.waitEvent("role", ev => ev.role === null);
     await until("the anonymous connection to close", () => v.closes.find(c => !c.local));
     const again = await handshake(liveUrl(doc.id, v.ticket));
@@ -2711,16 +2711,16 @@ describe("public docs", () => {
     const secretParagraph = `private-paragraph-${unique()}`;
     const doc = await newDoc(owner, `Visible text\n\nA paragraph about ${secretParagraph}`);
     const membership = await share(owner, doc.id, member, "viewer");
-    let r = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Visible text", new: `Visible text ${secret}` }] });
+    let r = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Visible text", new: `Visible text ${secret}` }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    r = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: ` ${secret}`, new: "" }, { old: `\n\nA paragraph about ${secretParagraph}`, new: "" }] });
+    r = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: ` ${secret}`, new: "" }, { old: `\n\nA paragraph about ${secretParagraph}`, new: "" }] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal((await markdown(owner, doc.id)).markdown, "Visible text\n");
     // The history (where the deleted text lives) is for editors.
-    assert.notEqual((await member.api.get(`/v1/docs/${doc.id}/versions`)).status, 200);
+    assert.notEqual((await member.api.get(`/docs/${doc.id}/versions`)).status, 200);
 
-    const setRole = async role => assert.equal((await owner.api.patch(`/v1/docs/${doc.id}/sharing/${membership.id}`, { role })).status, 200);
-    const setPublic = async access => assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access })).status, 200);
+    const setRole = async role => assert.equal((await owner.api.patch(`/docs/${doc.id}/sharing/${membership.id}`, { role })).status, 200);
+    const setPublic = async access => assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access })).status, 200);
     // What arrives over the wire, byte for byte (a client's own "update" events are re-encoded after its
     // garbage collection, so they can't show this).
     const sent = {};
@@ -2804,13 +2804,13 @@ describe("events", () => {
     await share(owner, doc.id, commenter, "commenter");
     const k = await connect(commenter, doc.id);
     let metas = k.eventsOf("meta").length;
-    assert.equal((await owner.api.patch(`/v1/docs/${doc.id}`, { title: `Renamed ${unique()}` })).status, 200);
+    assert.equal((await owner.api.patch(`/docs/${doc.id}`, { title: `Renamed ${unique()}` })).status, 200);
     await until("a meta event for the rename", () => k.eventsOf("meta").length > metas);
     metas = k.eventsOf("meta").length;
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "view" })).status, 200);
     await until("a meta event for the access change", () => k.eventsOf("meta").length > metas);
     assert.equal(k.event("role", ev => ev.role !== "commenter"), undefined, "the commenter's role didn't change");
-    const thread = await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "world" }, body: "A note" });
+    const thread = await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "world" }, body: "A note" });
     assert.ok(thread.status === 200 || thread.status === 201, JSON.stringify(thread.body));
     await k.waitEvent("threads");
   });
@@ -2878,9 +2878,9 @@ test("structural proposals pass the live handshake, stay pending and resolve wit
     await until("the structural proposal to reach the observer", () => observer.frag.length === 2);
     assert.equal(writer.event("rejected"), undefined, kind);
     assert.equal((await markdown(owner, doc.id)).markdown, "Original paragraph\n", kind);
-    const proposals = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
+    const proposals = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.deepEqual(proposals.map(s => [s.id, s.author.uuid]), [[id, commenter.uuid]], kind);
-    const accepted = await owner.api.post(`/v1/docs/${doc.id}/suggestions/${id}/accept`);
+    const accepted = await owner.api.post(`/docs/${doc.id}/suggestions/${id}/accept`);
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     await until("the decision to reach the observer", () => observer.frag.length === 1 && !observer.frag.get(0).getAttribute("suggestion"));
     assert.equal(observer.frag.get(0).nodeName, kind);
@@ -2945,9 +2945,9 @@ test("each API edit announces its author before the exact edit, whole version or
   await share(owner, doc.id, writer, "editor");
   const observer = quiet(await connect(owner, doc.id));
   const mutations = [
-    () => writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Original passage", new: "First API passage" }] }),
-    () => writer.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Second API passage" }),
-    () => writer.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Conflicting API proposal", base_seq: 1 }),
+    () => writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Original passage", new: "First API passage" }] }),
+    () => writer.api.put(`/docs/${doc.id}/markdown`, { markdown: "Second API passage" }),
+    () => writer.api.put(`/docs/${doc.id}/markdown`, { markdown: "Conflicting API proposal", base_seq: 1 }),
   ];
   for (const mutate of mutations) {
     const known = new Set(Object.keys(observer.event("authors")?.clients ?? {}));

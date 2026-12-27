@@ -113,29 +113,29 @@ async function silicon(custodian, label = "writer") {
 
 const anonymous = writeApi(null);
 
-const newDoc = async (who, body = {}) => expectStatus(await who.api.post("/v1/docs", body), 201, `${who.id} creating a doc ${show(body)}`);
+const newDoc = async (who, body = {}) => expectStatus(await who.api.post("/docs", body), 201, `${who.id} creating a doc ${show(body)}`);
 const newFolder = async (who, name, parentId) =>
-  expectStatus(await who.api.post("/v1/folders", parentId ? { name, parent_id: parentId } : { name }), 201, `${who.id} creating folder “${name}”`);
+  expectStatus(await who.api.post("/folders", parentId ? { name, parent_id: parentId } : { name }), 201, `${who.id} creating folder “${name}”`);
 const share = async (who, kind, id, to, role) =>
-  expectStatus(await who.api.post(`/v1/${kind}/${id}/sharing`, { to: to.id, role }), 201, `${who.id} sharing ${id} with ${to.id} as ${role}`);
-const getDoc = async (who, id) => expectStatus(await who.api.get(`/v1/docs/${id}`), 200, `${who.id} opening doc ${id}`);
-const getFolder = async (who, id) => expectStatus(await who.api.get(`/v1/folders/${id}`), 200, `${who.id} opening folder ${id}`);
-const readMarkdown = async (who, id) => expectStatus(await who.api.get(`/v1/docs/${id}/markdown`), 200, `${who.id} reading ${id} as Markdown`).markdown;
-const library = async (who, query = {}) => expectStatus(await who.api.get(`/v1/library?${new URLSearchParams(query)}`), 200, `${who.id} listing the library ${show(query)}`);
-const trashDoc = async (who, id) => expectStatus(await who.api.del(`/v1/docs/${id}`), 204, `${who.id} putting doc ${id} in the trash`);
-const trashFolder = async (who, id) => expectStatus(await who.api.del(`/v1/folders/${id}`), 204, `${who.id} putting folder ${id} in the trash`);
-const restoreDoc = async (who, id) => expectStatus(await who.api.post(`/v1/docs/${id}/restore`), 200, `${who.id} restoring doc ${id}`);
-const restoreFolder = async (who, id) => expectStatus(await who.api.post(`/v1/folders/${id}/restore`), 200, `${who.id} restoring folder ${id}`);
-const patchDoc = async (who, id, body) => expectStatus(await who.api.patch(`/v1/docs/${id}`, body), 200, `${who.id} changing doc ${id} ${show(body)}`);
-const patchFolder = async (who, id, body) => expectStatus(await who.api.patch(`/v1/folders/${id}`, body), 200, `${who.id} changing folder ${id} ${show(body)}`);
-const activity = async (who, kind, id) => expectStatus(await who.api.get(`/v1/${kind}/${id}/activity`), 200, `${who.id} reading the history of ${id}`).events;
-const undo = (who, eventId) => who.api.post(`/v1/activity/${eventId}/undo`);
-const search = async (who, q) => expectStatus(await who.api.get(`/v1/search?${new URLSearchParams({ q })}`), 200, `${who.id} searching “${q}”`).results;
-const backlinks = async (who, id) => ids(expectStatus(await who.api.get(`/v1/docs/${id}/backlinks`), 200, `${who.id} reading the backlinks of ${id}`).docs);
-const resolveLink = async (who, title) => expectStatus(await who.api.get(`/v1/links?${new URLSearchParams({ title })}`), 200, `${who.id} resolving [[${title}]]`).doc;
-const transfersOf = async who => expectStatus(await who.api.get("/v1/transfers"), 200, `${who.id} listing transfers`);
-const allDocs = async who => expectStatus(await who.api.get("/v1/docs"), 200, `${who.id} listing every doc`).docs;
-const allFolders = async who => expectStatus(await who.api.get("/v1/folders"), 200, `${who.id} listing every folder`).folders;
+  expectStatus(await who.api.post(`/${kind}/${id}/sharing`, { to: to.id, role }), 201, `${who.id} sharing ${id} with ${to.id} as ${role}`);
+const getDoc = async (who, id) => expectStatus(await who.api.get(`/docs/${id}`), 200, `${who.id} opening doc ${id}`);
+const getFolder = async (who, id) => expectStatus(await who.api.get(`/folders/${id}`), 200, `${who.id} opening folder ${id}`);
+const readMarkdown = async (who, id) => expectStatus(await who.api.get(`/docs/${id}/markdown`), 200, `${who.id} reading ${id} as Markdown`).markdown;
+const library = async (who, query = {}) => expectStatus(await who.api.get(`/library?${new URLSearchParams(query)}`), 200, `${who.id} listing the library ${show(query)}`);
+const trashDoc = async (who, id) => expectStatus(await who.api.del(`/docs/${id}`), 204, `${who.id} putting doc ${id} in the trash`);
+const trashFolder = async (who, id) => expectStatus(await who.api.del(`/folders/${id}`), 204, `${who.id} putting folder ${id} in the trash`);
+const restoreDoc = async (who, id) => expectStatus(await who.api.post(`/docs/${id}/restore`), 200, `${who.id} restoring doc ${id}`);
+const restoreFolder = async (who, id) => expectStatus(await who.api.post(`/folders/${id}/restore`), 200, `${who.id} restoring folder ${id}`);
+const patchDoc = async (who, id, body) => expectStatus(await who.api.patch(`/docs/${id}`, body), 200, `${who.id} changing doc ${id} ${show(body)}`);
+const patchFolder = async (who, id, body) => expectStatus(await who.api.patch(`/folders/${id}`, body), 200, `${who.id} changing folder ${id} ${show(body)}`);
+const activity = async (who, kind, id) => expectStatus(await who.api.get(`/${kind}/${id}/activity`), 200, `${who.id} reading the history of ${id}`).events;
+const undo = (who, eventId) => who.api.post(`/activity/${eventId}/undo`);
+const search = async (who, q) => expectStatus(await who.api.get(`/search?${new URLSearchParams({ q })}`), 200, `${who.id} searching “${q}”`).results;
+const backlinks = async (who, id) => ids(expectStatus(await who.api.get(`/docs/${id}/backlinks`), 200, `${who.id} reading the backlinks of ${id}`).docs);
+const resolveLink = async (who, title) => expectStatus(await who.api.get(`/links?${new URLSearchParams({ title })}`), 200, `${who.id} resolving [[${title}]]`).doc;
+const transfersOf = async who => expectStatus(await who.api.get("/transfers"), 200, `${who.id} listing transfers`);
+const allDocs = async who => expectStatus(await who.api.get("/docs"), 200, `${who.id} listing every doc`).docs;
+const allFolders = async who => expectStatus(await who.api.get("/folders"), 200, `${who.id} listing every folder`).folders;
 const findEvent = (events, kind, predicate = () => true) => events.find(e => e.kind === kind && predicate(e));
 const tingsFor = async who => (await (await fetch(`${env.ting}/_tings?for=${who.uuid}`)).json()).items ?? [];
 
@@ -188,7 +188,7 @@ async function goLive(who, docId) {
   const Y = web("yjs");
   const { WebsocketProvider } = web("y-websocket");
   const decoding = web("lib0/decoding");
-  const ticket = expectStatus(await who.api.post(`/v1/docs/${docId}/live`), 200, `${who.id} asking to join ${docId} live`);
+  const ticket = expectStatus(await who.api.post(`/docs/${docId}/live`), 200, `${who.id} asking to join ${docId} live`);
   const ydoc = new Y.Doc();
   const events = [];
   const statuses = [];
@@ -262,10 +262,10 @@ describe("creating docs", () => {
     const markdown = "# Launch plan\n\nWe ship on **Friday**.\n\n- one\n- two\n\nSee [Silicon](https://teamofsilicons.com).\n";
     const doc = await newDoc(owner, { title: "Plan", markdown });
     assert.ok(doc.seq >= 1, `a doc made with content has a change (seq ${doc.seq})`);
-    const read = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/markdown`), 200, "reading the new doc");
+    const read = expectStatus(await owner.api.get(`/docs/${doc.id}/markdown`), 200, "reading the new doc");
     assert.equal(read.markdown, markdown, "the Markdown comes back as it was written");
     assert.equal(read.seq, doc.seq);
-    const { versions } = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/versions`), 200, "listing versions");
+    const { versions } = expectStatus(await owner.api.get(`/docs/${doc.id}/versions`), 200, "listing versions");
     const first = versions.at(-1);
     assert.equal(first.authors[0].uuid, owner.uuid);
     assert.match(first.summary, /created the doc/);
@@ -300,25 +300,25 @@ describe("creating docs", () => {
     const owner = await carbon("owner");
     const longest = await newDoc(owner, { title: "x".repeat(300) });
     assert.equal(longest.title.length, 300);
-    expectError(await owner.api.post("/v1/docs", { title: "x".repeat(301) }), 422, "invalid", "a 301-character title");
-    expectError(await owner.api.patch(`/v1/docs/${longest.id}`, { title: "y".repeat(301) }), 422, "invalid", "renaming to a 301-character title");
+    expectError(await owner.api.post("/docs", { title: "x".repeat(301) }), 422, "invalid", "a 301-character title");
+    expectError(await owner.api.patch(`/docs/${longest.id}`, { title: "y".repeat(301) }), 422, "invalid", "renaming to a 301-character title");
   });
 
   test("making a doc needs signing in", async () => {
-    expectError(await anonymous.post("/v1/docs", { title: "Nobody's" }), 401, "unauthorized", "an anonymous create");
-    expectError(await anonymous.get("/v1/library"), 401, "unauthorized", "an anonymous library");
+    expectError(await anonymous.post("/docs", { title: "Nobody's" }), 401, "unauthorized", "an anonymous create");
+    expectError(await anonymous.get("/library"), 401, "unauthorized", "an anonymous library");
   });
 
   test("Markdown over 5 MB is refused when making a doc, as it is when writing one", async () => {
     const owner = await carbon("owner");
     const big = "word ".repeat(1_300_000); // 6.5 MB
     const holder = await newDoc(owner, { title: "Holder" });
-    expectError(await owner.api.put(`/v1/docs/${holder.id}/markdown`, { markdown: big }), 413, "too_large", "writing 6.5 MB of Markdown");
-    const created = await owner.api.post("/v1/docs", { title: "Too big", markdown: big });
+    expectError(await owner.api.put(`/docs/${holder.id}/markdown`, { markdown: big }), 413, "too_large", "writing 6.5 MB of Markdown");
+    const created = await owner.api.post("/docs", { title: "Too big", markdown: big });
     if (created.status === 201) {
       // Don't leave a 6.5 MB doc behind.
-      await owner.api.del(`/v1/docs/${created.body.id}`);
-      await owner.api.del(`/v1/docs/${created.body.id}/permanently?confirm=${created.body.id}`);
+      await owner.api.del(`/docs/${created.body.id}`);
+      await owner.api.del(`/docs/${created.body.id}/permanently?confirm=${created.body.id}`);
     }
     expectError(created, 413, "too_large", "making a doc from 6.5 MB of Markdown");
   });
@@ -342,8 +342,8 @@ describe("creating docs", () => {
     const owner = await carbon("owner");
     const other = await carbon("other");
     const private_ = await newFolder(other, "Private");
-    expectError(await owner.api.post("/v1/docs", { title: "Lost", folder_id: "f_doesnotexist000000" }), 404, "not_found", "a folder that doesn't exist");
-    expectError(await owner.api.post("/v1/docs", { title: "Sneaky", folder_id: private_.id }), 404, "not_found", "someone else's unshared folder");
+    expectError(await owner.api.post("/docs", { title: "Lost", folder_id: "f_doesnotexist000000" }), 404, "not_found", "a folder that doesn't exist");
+    expectError(await owner.api.post("/docs", { title: "Sneaky", folder_id: private_.id }), 404, "not_found", "someone else's unshared folder");
     assert.deepEqual((await library(other, { folder: private_.id })).docs, [], "nothing was made in the private folder");
   });
 
@@ -362,8 +362,8 @@ describe("creating docs", () => {
     assert.equal(asOwner.created_by.id, editor.id);
     assert.ok(ids((await library(owner, { folder: folder.id })).docs).includes(doc.id));
     assert.ok(!ids((await library(editor)).docs).includes(doc.id), "it isn't in its maker's own docs");
-    expectError(await editor.api.del(`/v1/docs/${doc.id}`), 403, "forbidden", "its maker putting it in the trash");
-    expectError(await editor.api.post(`/v1/docs/${doc.id}/transfer`, { to: editor.id }), 403, "forbidden", "its maker offering it to themselves");
+    expectError(await editor.api.del(`/docs/${doc.id}`), 403, "forbidden", "its maker putting it in the trash");
+    expectError(await editor.api.post(`/docs/${doc.id}/transfer`, { to: editor.id }), 403, "forbidden", "its maker offering it to themselves");
   });
 
   test("docs and folders made deeper inside a shared folder, or opened from a file into it, belong to its owner", async () => {
@@ -372,17 +372,17 @@ describe("creating docs", () => {
     const top = await newFolder(owner, "Top");
     const sub = await newFolder(owner, "Sub", top.id);
     await share(owner, "folders", top.id, editor, "editor");
-    const made = expectStatus(await editor.api.post("/v1/folders", { name: "Editor's corner", parent_id: sub.id }), 201, "a folder in the shared tree");
+    const made = expectStatus(await editor.api.post("/folders", { name: "Editor's corner", parent_id: sub.id }), 201, "a folder in the shared tree");
     assert.equal(made.owner.uuid, owner.uuid, "a folder made in the shared tree belongs to its owner");
     assert.equal(made.role, "editor");
     const deep = await newDoc(editor, { title: "Deep", folder_id: made.id });
     assert.equal(deep.owner.uuid, owner.uuid);
     assert.equal(deep.created_by.uuid, editor.uuid);
-    const imported = expectStatus(await upload(editor, "/v1/docs/import", { folder_id: sub.id }, Buffer.from("# Imported\n\nFrom a file.\n"), "imported.md", "text/markdown"), 201, "opening a file into the shared tree");
+    const imported = expectStatus(await upload(editor, "/docs/import", { folder_id: sub.id }, Buffer.from("# Imported\n\nFrom a file.\n"), "imported.md", "text/markdown"), 201, "opening a file into the shared tree");
     assert.equal(imported.owner.uuid, owner.uuid, "a doc opened from a file into the folder belongs to its owner");
     assert.equal(imported.created_by.uuid, editor.uuid);
     const own = await newDoc(editor, { title: "Editor's own", markdown: "Mine." });
-    const copied = expectStatus(await editor.api.post(`/v1/docs/${own.id}/copy`, { folder_id: sub.id }), 201, "copying into the shared tree");
+    const copied = expectStatus(await editor.api.post(`/docs/${own.id}/copy`, { folder_id: sub.id }), 201, "copying into the shared tree");
     assert.equal(copied.owner.uuid, owner.uuid, "a copy made into the folder belongs to its owner");
     assert.equal(copied.created_by.uuid, editor.uuid);
   });
@@ -395,8 +395,8 @@ describe("creating docs", () => {
     await share(owner, "folders", folder.id, commenter, "commenter");
     await share(owner, "folders", folder.id, viewer, "viewer");
     for (const who of [commenter, viewer]) {
-      expectError(await who.api.post("/v1/docs", { title: "Nope", folder_id: folder.id }), 403, "forbidden", `${who.id} making a doc`);
-      expectError(await who.api.post("/v1/folders", { name: "Nope", parent_id: folder.id }), 403, "forbidden", `${who.id} making a folder`);
+      expectError(await who.api.post("/docs", { title: "Nope", folder_id: folder.id }), 403, "forbidden", `${who.id} making a doc`);
+      expectError(await who.api.post("/folders", { name: "Nope", parent_id: folder.id }), 403, "forbidden", `${who.id} making a folder`);
     }
     const listing = await library(owner, { folder: folder.id });
     assert.deepEqual([ids(listing.docs), ids(listing.folders)], [[], []], "nothing was made");
@@ -426,10 +426,10 @@ describe("creating docs", () => {
     await trashFolder(owner, folder.id);
     const source = await newDoc(owner, { title: "Source", markdown: "Text." });
     const attempts = {
-      "a doc": await owner.api.post("/v1/docs", { title: "Into the trash", folder_id: folder.id }),
-      "a folder": await owner.api.post("/v1/folders", { name: "Into the trash", parent_id: folder.id }),
-      "a doc from a file": await upload(owner, "/v1/docs/import", { folder_id: folder.id }, Buffer.from("# x\n"), "x.md", "text/markdown"),
-      "a copy": await owner.api.post(`/v1/docs/${source.id}/copy`, { folder_id: folder.id }),
+      "a doc": await owner.api.post("/docs", { title: "Into the trash", folder_id: folder.id }),
+      "a folder": await owner.api.post("/folders", { name: "Into the trash", parent_id: folder.id }),
+      "a doc from a file": await upload(owner, "/docs/import", { folder_id: folder.id }, Buffer.from("# x\n"), "x.md", "text/markdown"),
+      "a copy": await owner.api.post(`/docs/${source.id}/copy`, { folder_id: folder.id }),
     };
     const made = Object.entries(attempts).filter(([, r]) => r.status < 400).map(([what, r]) => `${what} (HTTP ${r.status}, ${r.body.id})`);
     assert.deepEqual(made, [], `made inside a folder that is in the trash, where nobody can see it: ${made.join(", ")}`);
@@ -465,23 +465,23 @@ describe("folders", () => {
 
   test("a folder needs a name of at most 200 characters", async () => {
     const owner = await carbon("owner");
-    expectError(await owner.api.post("/v1/folders", { name: "" }), 422, "invalid", "an empty name");
-    expectError(await owner.api.post("/v1/folders", { name: "   " }), 422, "invalid", "a blank name");
-    expectError(await owner.api.post("/v1/folders", { name: "n".repeat(201) }), 422, "invalid", "a 201-character name");
+    expectError(await owner.api.post("/folders", { name: "" }), 422, "invalid", "an empty name");
+    expectError(await owner.api.post("/folders", { name: "   " }), 422, "invalid", "a blank name");
+    expectError(await owner.api.post("/folders", { name: "n".repeat(201) }), 422, "invalid", "a 201-character name");
     const longest = await newFolder(owner, "n".repeat(200));
     assert.equal(longest.name.length, 200);
     const trimmed = await newFolder(owner, "  Spaced  ");
     assert.equal(trimmed.name, "Spaced");
-    expectError(await owner.api.patch(`/v1/folders/${trimmed.id}`, { name: "  " }), 422, "invalid", "renaming to a blank name");
+    expectError(await owner.api.patch(`/folders/${trimmed.id}`, { name: "  " }), 422, "invalid", "renaming to a blank name");
   });
 
   test("only people with access can open a folder", async () => {
     const owner = await carbon("owner");
     const stranger = await carbon("stranger");
     const folder = await newFolder(owner, "Mine");
-    expectError(await stranger.api.get(`/v1/folders/${folder.id}`), 404, "not_found", "a stranger opening the folder");
-    expectError(await stranger.api.get(`/v1/library?folder=${folder.id}`), 404, "not_found", "a stranger listing the folder");
-    expectError(await anonymous.get(`/v1/folders/${folder.id}`), 401, "unauthorized", "an anonymous caller opening the folder");
+    expectError(await stranger.api.get(`/folders/${folder.id}`), 404, "not_found", "a stranger opening the folder");
+    expectError(await stranger.api.get(`/library?folder=${folder.id}`), 404, "not_found", "a stranger listing the folder");
+    expectError(await anonymous.get(`/folders/${folder.id}`), 401, "unauthorized", "an anonymous caller opening the folder");
     assert.ok(!ids(await allFolders(stranger)).includes(folder.id));
   });
 
@@ -497,7 +497,7 @@ describe("folders", () => {
     const seen = await getDoc(member, doc.id);
     assert.equal(seen.role, "viewer");
     assert.deepEqual(seen.path.map(p => p.name), ["Shared", "Inner"], "the owner's private folder above isn't shown");
-    expectError(await member.api.get(`/v1/folders/${private_.id}`), 404, "not_found", "the member opening the private folder above");
+    expectError(await member.api.get(`/folders/${private_.id}`), 404, "not_found", "the member opening the private folder above");
   });
 
   test("a folder's owner controls the docs others make in it", async () => {
@@ -510,8 +510,8 @@ describe("folders", () => {
     assert.equal((await share(owner, "docs", made.id, reader, "viewer")).role, "viewer", "the folder's owner shares it");
     assert.ok(ids(await allDocs(editor)).includes(made.id));
     assert.ok(ids((await library(editor, { view: "recent" })).docs).includes(made.id), "its maker finds it in recent");
-    expectStatus(await owner.api.del(`/v1/folders/${folder.id}/sharing/${membership.id}`), 204, "taking the editor off the folder");
-    expectError(await editor.api.get(`/v1/docs/${made.id}`), 404, "not_found", "its maker, no longer in the folder");
+    expectStatus(await owner.api.del(`/folders/${folder.id}/sharing/${membership.id}`), 204, "taking the editor off the folder");
+    expectError(await editor.api.get(`/docs/${made.id}`), 404, "not_found", "its maker, no longer in the folder");
     assert.ok(!ids(await allDocs(editor)).includes(made.id));
     assert.equal((await getDoc(reader, made.id)).role, "viewer", "the people the owner shared it with keep it");
     await trashDoc(owner, made.id);
@@ -529,9 +529,9 @@ describe("folders", () => {
     await share(owner, "folders", chain[0].id, member, "viewer");
     const facts = {
       "the doc's path (folders from the top)": doc.path.length,
-      "the member opening the doc": (await member.api.get(`/v1/docs/${doc.id}`)).status,
-      "the member opening level 60": (await member.api.get(`/v1/folders/${chain[60].id}`)).status,
-      "the member opening level 66": (await member.api.get(`/v1/folders/${chain[66].id}`)).status,
+      "the member opening the doc": (await member.api.get(`/docs/${doc.id}`)).status,
+      "the member opening level 60": (await member.api.get(`/folders/${chain[60].id}`)).status,
+      "the member opening level 66": (await member.api.get(`/folders/${chain[66].id}`)).status,
       "the doc among the member's docs": ids(await allDocs(member)).includes(doc.id),
     };
     assert.deepEqual(facts, {
@@ -558,9 +558,9 @@ describe("renaming and moving", () => {
     await share(owner, "docs", doc.id, viewer, "viewer");
     assert.equal((await patchDoc(owner, doc.id, { title: "Second" })).title, "Second");
     assert.equal((await patchDoc(editor, doc.id, { title: "Third" })).title, "Third");
-    expectError(await commenter.api.patch(`/v1/docs/${doc.id}`, { title: "Commenter's" }), 403, "forbidden", "a commenter renaming");
-    expectError(await viewer.api.patch(`/v1/docs/${doc.id}`, { title: "Viewer's" }), 403, "forbidden", "a viewer renaming");
-    expectError(await stranger.api.patch(`/v1/docs/${doc.id}`, { title: "Stranger's" }), 404, "not_found", "a stranger renaming");
+    expectError(await commenter.api.patch(`/docs/${doc.id}`, { title: "Commenter's" }), 403, "forbidden", "a commenter renaming");
+    expectError(await viewer.api.patch(`/docs/${doc.id}`, { title: "Viewer's" }), 403, "forbidden", "a viewer renaming");
+    expectError(await stranger.api.patch(`/docs/${doc.id}`, { title: "Stranger's" }), 404, "not_found", "a stranger renaming");
     assert.equal((await getDoc(owner, doc.id)).title, "Third");
     const renames = (await activity(owner, "docs", doc.id)).filter(e => e.kind === "doc.renamed");
     assert.deepEqual(renames.map(e => [e.actor.uuid, e.data.from, e.data.to]), [
@@ -587,7 +587,7 @@ describe("renaming and moving", () => {
     await share(owner, "folders", folder.id, viewer, "viewer");
     assert.equal((await patchFolder(owner, folder.id, { name: "Owner's name" })).name, "Owner's name");
     assert.equal((await patchFolder(editor, folder.id, { name: "Editor's name" })).name, "Editor's name");
-    expectError(await viewer.api.patch(`/v1/folders/${folder.id}`, { name: "Viewer's name" }), 403, "forbidden", "a viewer renaming the folder");
+    expectError(await viewer.api.patch(`/folders/${folder.id}`, { name: "Viewer's name" }), 403, "forbidden", "a viewer renaming the folder");
     assert.equal((await getFolder(owner, folder.id)).name, "Editor's name");
   });
 
@@ -629,9 +629,9 @@ describe("renaming and moving", () => {
     const editorFolder = await newFolder(editor, "Editor's folder");
     await share(owner, "docs", doc.id, editor, "editor");
     await share(owner, "folders", ownerFolder.id, editor, "editor");
-    expectError(await editor.api.patch(`/v1/docs/${doc.id}`, { folder_id: editorFolder.id }), 422, "invalid", "moving the owner's doc into the editor's folder");
+    expectError(await editor.api.patch(`/docs/${doc.id}`, { folder_id: editorFolder.id }), 422, "invalid", "moving the owner's doc into the editor's folder");
     const editorDoc = await newDoc(editor, { title: "Editor's doc" });
-    expectError(await editor.api.patch(`/v1/docs/${editorDoc.id}`, { folder_id: ownerFolder.id }), 422, "invalid", "moving the editor's doc into the owner's folder");
+    expectError(await editor.api.patch(`/docs/${editorDoc.id}`, { folder_id: ownerFolder.id }), 422, "invalid", "moving the editor's doc into the owner's folder");
     assert.equal((await getDoc(owner, doc.id)).folder_id, null);
     assert.equal((await getDoc(editor, editorDoc.id)).folder_id, null);
   });
@@ -644,18 +644,18 @@ describe("renaming and moving", () => {
     const doc = await newDoc(owner, { title: "Moved around", folder_id: a.id });
     await share(owner, "docs", doc.id, commenter, "commenter");
     await share(owner, "folders", b.id, commenter, "editor");
-    expectError(await commenter.api.patch(`/v1/docs/${doc.id}`, { folder_id: b.id }), 403, "forbidden", "a commenter on the doc moving it");
+    expectError(await commenter.api.patch(`/docs/${doc.id}`, { folder_id: b.id }), 403, "forbidden", "a commenter on the doc moving it");
     // Edits the doc and the target folder, but only views the folder it is in.
     await share(owner, "docs", doc.id, halfEditor, "editor");
     await share(owner, "folders", a.id, halfEditor, "viewer");
     await share(owner, "folders", b.id, halfEditor, "editor");
-    expectError(await halfEditor.api.patch(`/v1/docs/${doc.id}`, { folder_id: b.id }), 403, "forbidden", "moving a doc out of a folder the caller only views");
+    expectError(await halfEditor.api.patch(`/docs/${doc.id}`, { folder_id: b.id }), 403, "forbidden", "moving a doc out of a folder the caller only views");
     // Edits the target folder only as a viewer.
     const c = await newFolder(owner, "C");
     await share(owner, "folders", c.id, halfEditor, "viewer");
     await share(owner, "folders", a.id, fullEditor, "editor");
     await share(owner, "folders", c.id, fullEditor, "viewer");
-    expectError(await fullEditor.api.patch(`/v1/docs/${doc.id}`, { folder_id: c.id }), 403, "forbidden", "moving a doc into a folder the caller only views");
+    expectError(await fullEditor.api.patch(`/docs/${doc.id}`, { folder_id: c.id }), 403, "forbidden", "moving a doc into a folder the caller only views");
     await share(owner, "folders", b.id, fullEditor, "editor");
     assert.equal((await patchDoc(fullEditor, doc.id, { folder_id: b.id })).folder_id, b.id, "an editor of both folders moves it");
   });
@@ -667,8 +667,8 @@ describe("renaming and moving", () => {
     const sub = await newFolder(owner, "Sub", folder.id);
     const doc = await newDoc(owner, { title: "Inside", folder_id: folder.id });
     await share(owner, "folders", folder.id, editor, "editor");
-    expectError(await editor.api.patch(`/v1/docs/${doc.id}`, { folder_id: null }), 403, "forbidden", "an editor moving a doc to the top level");
-    expectError(await editor.api.patch(`/v1/folders/${sub.id}`, { parent_id: null }), 403, "forbidden", "an editor moving a folder to the top level");
+    expectError(await editor.api.patch(`/docs/${doc.id}`, { folder_id: null }), 403, "forbidden", "an editor moving a doc to the top level");
+    expectError(await editor.api.patch(`/folders/${sub.id}`, { parent_id: null }), 403, "forbidden", "an editor moving a folder to the top level");
     assert.equal((await patchDoc(owner, doc.id, { folder_id: null })).folder_id, null);
     assert.equal((await patchFolder(owner, sub.id, { parent_id: null })).parent_id, null);
   });
@@ -696,8 +696,8 @@ describe("renaming and moving", () => {
     await share(owner, "folders", shared.id, member, "viewer");
     assert.equal((await getDoc(member, doc.id)).role, "viewer");
     await patchFolder(owner, sub.id, { parent_id: null });
-    expectError(await member.api.get(`/v1/docs/${doc.id}`), 404, "not_found", "the member opening the doc after its folder moved out");
-    expectError(await member.api.get(`/v1/folders/${sub.id}`), 404, "not_found", "the member opening the folder that moved out");
+    expectError(await member.api.get(`/docs/${doc.id}`), 404, "not_found", "the member opening the doc after its folder moved out");
+    expectError(await member.api.get(`/folders/${sub.id}`), 404, "not_found", "the member opening the folder that moved out");
     assert.ok(!ids(await allDocs(member)).includes(doc.id));
     await patchFolder(owner, sub.id, { parent_id: shared.id });
     assert.equal((await getDoc(member, doc.id)).role, "viewer", "moving it back shares it again");
@@ -708,16 +708,16 @@ describe("renaming and moving", () => {
     const a = await newFolder(owner, "A");
     const b = await newFolder(owner, "B", a.id);
     const c = await newFolder(owner, "C", b.id);
-    expectError(await owner.api.patch(`/v1/folders/${a.id}`, { parent_id: a.id }), 422, "invalid", "a folder into itself");
-    expectError(await owner.api.patch(`/v1/folders/${a.id}`, { parent_id: b.id }), 422, "invalid", "a folder into its child");
-    expectError(await owner.api.patch(`/v1/folders/${a.id}`, { parent_id: c.id }), 422, "invalid", "a folder into its grandchild");
-    expectError(await owner.api.patch(`/v1/folders/${b.id}`, { parent_id: c.id }), 422, "invalid", "a folder into its child, lower down");
+    expectError(await owner.api.patch(`/folders/${a.id}`, { parent_id: a.id }), 422, "invalid", "a folder into itself");
+    expectError(await owner.api.patch(`/folders/${a.id}`, { parent_id: b.id }), 422, "invalid", "a folder into its child");
+    expectError(await owner.api.patch(`/folders/${a.id}`, { parent_id: c.id }), 422, "invalid", "a folder into its grandchild");
+    expectError(await owner.api.patch(`/folders/${b.id}`, { parent_id: c.id }), 422, "invalid", "a folder into its child, lower down");
     assert.equal((await getFolder(owner, a.id)).parent_id, null, "nothing moved");
     assert.equal((await patchFolder(owner, c.id, { parent_id: a.id })).parent_id, a.id, "a folder can move up");
     assert.equal((await patchFolder(owner, b.id, { parent_id: c.id })).parent_id, c.id, "and siblings into each other");
     assert.equal((await patchFolder(owner, b.id, { parent_id: null })).parent_id, null);
-    expectError(await owner.api.patch(`/v1/folders/${b.id}`, { parent_id: "f_doesnotexist000000" }), 404, "not_found", "a folder into one that doesn't exist");
-    expectError(await owner.api.patch(`/v1/docs/${(await newDoc(owner, { title: "d" })).id}`, { folder_id: "f_doesnotexist000000" }), 404, "not_found", "a doc into a folder that doesn't exist");
+    expectError(await owner.api.patch(`/folders/${b.id}`, { parent_id: "f_doesnotexist000000" }), 404, "not_found", "a folder into one that doesn't exist");
+    expectError(await owner.api.patch(`/docs/${(await newDoc(owner, { title: "d" })).id}`, { folder_id: "f_doesnotexist000000" }), 404, "not_found", "a doc into a folder that doesn't exist");
   });
 
   test("a folder only moves into a folder with the same owner", async () => {
@@ -726,8 +726,8 @@ describe("renaming and moving", () => {
     const ownerFolder = await newFolder(owner, "Owner's");
     const editorFolder = await newFolder(editor, "Editor's");
     await share(owner, "folders", ownerFolder.id, editor, "editor");
-    expectError(await editor.api.patch(`/v1/folders/${editorFolder.id}`, { parent_id: ownerFolder.id }), 422, "invalid", "the editor's folder into the owner's");
-    expectError(await editor.api.patch(`/v1/folders/${ownerFolder.id}`, { parent_id: editorFolder.id }), 422, "invalid", "the owner's folder into the editor's");
+    expectError(await editor.api.patch(`/folders/${editorFolder.id}`, { parent_id: ownerFolder.id }), 422, "invalid", "the editor's folder into the owner's");
+    expectError(await editor.api.patch(`/folders/${ownerFolder.id}`, { parent_id: editorFolder.id }), 422, "invalid", "the owner's folder into the editor's");
   });
 
   test("nothing can be moved into a folder in the trash", async () => {
@@ -736,8 +736,8 @@ describe("renaming and moving", () => {
     await trashFolder(owner, trashed.id);
     const doc = await newDoc(owner, { title: "Still here", markdown: "Never deleted." });
     const folder = await newFolder(owner, "Also here");
-    const docMove = await owner.api.patch(`/v1/docs/${doc.id}`, { folder_id: trashed.id });
-    const folderMove = await owner.api.patch(`/v1/folders/${folder.id}`, { parent_id: trashed.id });
+    const docMove = await owner.api.patch(`/docs/${doc.id}`, { folder_id: trashed.id });
+    const folderMove = await owner.api.patch(`/folders/${folder.id}`, { parent_id: trashed.id });
     const top = await library(owner);
     assert.ok(ids(top.docs).includes(doc.id), `the doc vanished from the top level into a folder in the trash (move answered ${docMove.status} ${show(docMove.body)})`);
     assert.ok(ids(top.folders).includes(folder.id), `the folder vanished into a folder in the trash (move answered ${folderMove.status})`);
@@ -751,8 +751,8 @@ describe("renaming and moving", () => {
       const a = await newFolder(owner, `A${round}`);
       const b = await newFolder(owner, `B${round}`);
       const [aIntoB, bIntoA] = await Promise.all([
-        owner.api.patch(`/v1/folders/${a.id}`, { parent_id: b.id }),
-        owner.api.patch(`/v1/folders/${b.id}`, { parent_id: a.id }),
+        owner.api.patch(`/folders/${a.id}`, { parent_id: b.id }),
+        owner.api.patch(`/folders/${b.id}`, { parent_id: a.id }),
       ]);
       assert.deepEqual([aIntoB.status, bIntoA.status].sort(), [200, 422], `round ${round}: A into B answered ${aIntoB.status} ${show(aIntoB.body)}, B into A ${bIntoA.status} ${show(bIntoA.body)}`);
       const parents = [(await getFolder(owner, a.id)).parent_id, (await getFolder(owner, b.id)).parent_id];
@@ -773,8 +773,8 @@ describe("the trash", () => {
     await share(owner, "docs", doc.id, editor, "editor");
     await share(owner, "docs", doc.id, commenter, "commenter");
     await share(owner, "docs", doc.id, viewer, "viewer");
-    for (const who of [editor, commenter, viewer]) expectError(await who.api.del(`/v1/docs/${doc.id}`), 403, "forbidden", `${who.id} putting it in the trash`);
-    expectError(await stranger.api.del(`/v1/docs/${doc.id}`), 404, "not_found", "a stranger putting it in the trash");
+    for (const who of [editor, commenter, viewer]) expectError(await who.api.del(`/docs/${doc.id}`), 403, "forbidden", `${who.id} putting it in the trash`);
+    expectError(await stranger.api.del(`/docs/${doc.id}`), 404, "not_found", "a stranger putting it in the trash");
     assert.equal((await getDoc(owner, doc.id)).deleted_at, null);
     await trashDoc(owner, doc.id);
     assert.ok((await getDoc(owner, doc.id)).deleted_at);
@@ -796,8 +796,8 @@ describe("the trash", () => {
     assert.ok(opened.deleted_at, "its owner still opens it, marked deleted");
     assert.equal(opened.role, "owner");
     for (const id of [doc.id, top.id]) {
-      expectError(await editor.api.get(`/v1/docs/${id}`), 404, "not_found", "a member opening a doc in the trash");
-      expectError(await editor.api.get(`/v1/docs/${id}/markdown`), 404, "not_found", "a member reading a doc in the trash");
+      expectError(await editor.api.get(`/docs/${id}`), 404, "not_found", "a member opening a doc in the trash");
+      expectError(await editor.api.get(`/docs/${id}/markdown`), 404, "not_found", "a member reading a doc in the trash");
     }
     const trash = await library(owner, { view: "trash" });
     assert.deepEqual(sorted(ids(trash.docs)), sorted([doc.id, top.id]));
@@ -816,10 +816,10 @@ describe("the trash", () => {
     const owner = await carbon("owner");
     const doc = await newDoc(owner, { title: "Frozen", markdown: "Some text here." });
     await trashDoc(owner, doc.id);
-    expectError(await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Some", new: "Any" }] }), 409, "conflict", "an exact edit");
-    expectError(await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Replaced." }), 409, "conflict", "writing a whole version");
-    expectError(await owner.api.post(`/v1/docs/${doc.id}/restore-version`, { seq: 0 }), 409, "conflict", "restoring a version");
-    expectError(await upload(owner, `/v1/docs/${doc.id}/import`, {}, Buffer.from("Opened on top.\n"), "on-top.md", "text/markdown"), 409, "conflict", "opening a file on top");
+    expectError(await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Some", new: "Any" }] }), 409, "conflict", "an exact edit");
+    expectError(await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: "Replaced." }), 409, "conflict", "writing a whole version");
+    expectError(await owner.api.post(`/docs/${doc.id}/restore-version`, { seq: 0 }), 409, "conflict", "restoring a version");
+    expectError(await upload(owner, `/docs/${doc.id}/import`, {}, Buffer.from("Opened on top.\n"), "on-top.md", "text/markdown"), 409, "conflict", "opening a file on top");
     assert.equal((await readMarkdown(owner, doc.id)).trim(), "Some text here.", "the owner still reads it");
   });
 
@@ -827,14 +827,14 @@ describe("the trash", () => {
     const owner = await carbon("owner");
     const folder = await newFolder(owner, "Somewhere");
     const doc = await newDoc(owner, { title: "Frozen", markdown: "Some text here." });
-    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/versions/1/name`, { name: "Original" })).status, 200);
+    assert.equal((await owner.api.put(`/docs/${doc.id}/versions/1/name`, { name: "Original" })).status, 200);
     await trashDoc(owner, doc.id);
     const attempts = {
-      rename: await owner.api.patch(`/v1/docs/${doc.id}`, { title: "Renamed in the trash" }),
-      move: await owner.api.patch(`/v1/docs/${doc.id}`, { folder_id: folder.id }),
-      comment: await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "text here" }, body: "A comment in the trash" }),
-      "version name": await owner.api.put(`/v1/docs/${doc.id}/versions/1/name`, { name: "Named in the trash" }),
-      "remove version name": await owner.api.del(`/v1/docs/${doc.id}/versions/1/name`),
+      rename: await owner.api.patch(`/docs/${doc.id}`, { title: "Renamed in the trash" }),
+      move: await owner.api.patch(`/docs/${doc.id}`, { folder_id: folder.id }),
+      comment: await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "text here" }, body: "A comment in the trash" }),
+      "version name": await owner.api.put(`/docs/${doc.id}/versions/1/name`, { name: "Named in the trash" }),
+      "remove version name": await owner.api.del(`/docs/${doc.id}/versions/1/name`),
     };
     const accepted = Object.entries(attempts).filter(([, r]) => r.status < 400).map(([what, r]) => `${what} (HTTP ${r.status})`);
     assert.deepEqual(accepted, [], `changes accepted on a doc in the trash: ${accepted.join(", ")}`);
@@ -845,7 +845,7 @@ describe("the trash", () => {
     const doc = await newDoc(owner, { title: "Readable", markdown: "Kept." });
     await trashDoc(owner, doc.id);
     assert.equal((await readMarkdown(owner, doc.id)).trim(), "Kept.");
-    assert.ok(expectStatus(await owner.api.get(`/v1/docs/${doc.id}/versions`), 200, "versions").versions.length >= 1);
+    assert.ok(expectStatus(await owner.api.get(`/docs/${doc.id}/versions`), 200, "versions").versions.length >= 1);
     assert.ok(findEvent(await activity(owner, "docs", doc.id), "doc.trashed"));
   });
 
@@ -854,17 +854,17 @@ describe("the trash", () => {
     const editor = await carbon("editor");
     const folder = await newFolder(owner, "Home");
     const doc = await newDoc(owner, { title: "Restorable", folder_id: folder.id, markdown: "First line.\n\nSecond line." });
-    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Second", new: "2nd" }] }), 200, "an edit");
-    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "First line" }, body: "Keep this?" }), 201, "a comment");
+    expectStatus(await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Second", new: "2nd" }] }), 200, "an edit");
+    expectStatus(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "First line" }, body: "Keep this?" }), 201, "a comment");
     await share(owner, "docs", doc.id, editor, "editor");
-    const versionsBefore = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/versions`), 200, "versions").versions;
+    const versionsBefore = expectStatus(await owner.api.get(`/docs/${doc.id}/versions`), 200, "versions").versions;
     await trashDoc(owner, doc.id);
     const restored = await restoreDoc(owner, doc.id);
     assert.equal(restored.deleted_at, null);
     assert.equal(restored.folder_id, folder.id, "back in its folder");
     assert.deepEqual(ids((await library(owner, { folder: folder.id })).docs), [doc.id]);
-    assert.deepEqual(expectStatus(await owner.api.get(`/v1/docs/${doc.id}/versions`), 200, "versions").versions.map(v => v.seq), versionsBefore.map(v => v.seq), "its history is intact");
-    const { threads } = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/threads`), 200, "threads");
+    assert.deepEqual(expectStatus(await owner.api.get(`/docs/${doc.id}/versions`), 200, "versions").versions.map(v => v.seq), versionsBefore.map(v => v.seq), "its history is intact");
+    const { threads } = expectStatus(await owner.api.get(`/docs/${doc.id}/threads`), 200, "threads");
     assert.deepEqual(threads.map(t => t.comments[0].body), ["Keep this?"]);
     assert.equal((await getDoc(editor, doc.id)).role, "editor", "sharing is back");
     assert.equal((await readMarkdown(editor, doc.id)).trim(), "First line.\n\n2nd line.");
@@ -893,7 +893,7 @@ describe("the trash", () => {
     const c = await newFolder(owner, "C", b.id);
     const docs = [await newDoc(owner, { title: "a1", folder_id: a.id }), await newDoc(owner, { title: "b1", folder_id: b.id }), await newDoc(owner, { title: "c1", folder_id: c.id })];
     await share(owner, "folders", a.id, member, "editor");
-    expectError(await member.api.del(`/v1/folders/${a.id}`), 403, "forbidden", "a folder editor putting the folder in the trash");
+    expectError(await member.api.del(`/folders/${a.id}`), 403, "forbidden", "a folder editor putting the folder in the trash");
     assert.equal((await allDocs(member)).length, 3);
     await trashFolder(owner, a.id);
     const trash = await library(owner, { view: "trash" });
@@ -902,9 +902,9 @@ describe("the trash", () => {
     assert.ok((await getFolder(owner, c.id)).deleted_at, "folders inside are in the trash");
     for (const doc of docs) {
       assert.ok((await getDoc(owner, doc.id)).deleted_at, `${doc.title} is in the trash`);
-      expectError(await member.api.get(`/v1/docs/${doc.id}`), 404, "not_found", `the member opening ${doc.title}`);
+      expectError(await member.api.get(`/docs/${doc.id}`), 404, "not_found", `the member opening ${doc.title}`);
     }
-    expectError(await member.api.get(`/v1/library?folder=${a.id}`), 404, "not_found", "the member listing the folder");
+    expectError(await member.api.get(`/library?folder=${a.id}`), 404, "not_found", "the member listing the folder");
     assert.deepEqual(await allDocs(member), []);
     assert.deepEqual(await allFolders(member), []);
     assert.deepEqual(await allDocs(owner), []);
@@ -972,8 +972,8 @@ describe("the trash", () => {
     const doc = await newDoc(owner, { title: "Twice" });
     const folder = await newFolder(owner, "Twice");
     // docs/api.md: `409 conflict` when the doc isn't in the trash (an earlier version is restored with restore-version).
-    expectError(await owner.api.post(`/v1/docs/${doc.id}/restore`), 409, "conflict", "restoring a doc that isn't in the trash");
-    expectError(await owner.api.post(`/v1/folders/${folder.id}/restore`), 409, "conflict", "restoring a folder that isn't in the trash");
+    expectError(await owner.api.post(`/docs/${doc.id}/restore`), 409, "conflict", "restoring a doc that isn't in the trash");
+    expectError(await owner.api.post(`/folders/${folder.id}/restore`), 409, "conflict", "restoring a folder that isn't in the trash");
     await trashDoc(owner, doc.id);
     await trashDoc(owner, doc.id);
     await trashFolder(owner, folder.id);
@@ -981,11 +981,11 @@ describe("the trash", () => {
     assert.equal((await activity(owner, "docs", doc.id)).filter(e => e.kind === "doc.trashed").length, 1, "the second trash records nothing");
     assert.equal((await activity(owner, "folders", folder.id)).filter(e => e.kind === "folder.trashed").length, 1);
     await restoreDoc(owner, doc.id);
-    expectError(await owner.api.post(`/v1/docs/${doc.id}/restore`), 409, "conflict", "restoring it again");
+    expectError(await owner.api.post(`/docs/${doc.id}/restore`), 409, "conflict", "restoring it again");
     assert.equal((await activity(owner, "docs", doc.id)).filter(e => e.kind === "doc.restored").length, 1);
     assert.equal((await getDoc(owner, doc.id)).deleted_at, null);
     await restoreFolder(owner, folder.id);
-    expectError(await owner.api.post(`/v1/folders/${folder.id}/restore`), 409, "conflict", "restoring the folder again");
+    expectError(await owner.api.post(`/folders/${folder.id}/restore`), 409, "conflict", "restoring the folder again");
   });
 
   test("only the owner restores", async () => {
@@ -995,11 +995,11 @@ describe("the trash", () => {
     const folder = await newFolder(owner, "Owner's");
     await share(owner, "docs", doc.id, editor, "editor");
     await share(owner, "folders", folder.id, editor, "editor");
-    expectError(await editor.api.post(`/v1/docs/${doc.id}/restore`), 403, "forbidden", "an editor restoring a doc that isn't in the trash");
+    expectError(await editor.api.post(`/docs/${doc.id}/restore`), 403, "forbidden", "an editor restoring a doc that isn't in the trash");
     await trashDoc(owner, doc.id);
     await trashFolder(owner, folder.id);
-    expectError(await editor.api.post(`/v1/docs/${doc.id}/restore`), 404, "not_found", "an editor restoring a doc in the trash");
-    expectError(await editor.api.post(`/v1/folders/${folder.id}/restore`), 404, "not_found", "an editor restoring a folder in the trash");
+    expectError(await editor.api.post(`/docs/${doc.id}/restore`), 404, "not_found", "an editor restoring a doc in the trash");
+    expectError(await editor.api.post(`/folders/${folder.id}/restore`), 404, "not_found", "an editor restoring a folder in the trash");
     assert.ok((await getDoc(owner, doc.id)).deleted_at);
   });
 
@@ -1015,7 +1015,7 @@ describe("the trash", () => {
         throw new Error(`the editor wasn't told it lost the doc: ${show(live.events)}`);
       });
       await eventually(() => live.statuses.includes("disconnected"), { timeout: 5_000 });
-      expectError(await editor.api.post(`/v1/docs/${doc.id}/live`), 404, "not_found", "the editor joining again");
+      expectError(await editor.api.post(`/docs/${doc.id}/live`), 404, "not_found", "the editor joining again");
     } finally {
       live.close();
     }
@@ -1055,7 +1055,7 @@ describe("the trash", () => {
     } finally {
       live.close();
     }
-    expectError(await editor.api.post(`/v1/docs/${doc.id}/live`), 404, "not_found", "the editor joining again");
+    expectError(await editor.api.post(`/docs/${doc.id}/live`), 404, "not_found", "the editor joining again");
     await restoreFolder(owner, folder.id);
     assert.equal((await getDoc(editor, doc.id)).role, "editor");
   });
@@ -1064,15 +1064,15 @@ describe("the trash", () => {
     const owner = await carbon("owner");
     const stranger = await carbon("stranger");
     const doc = await newDoc(owner, { title: "Public", markdown: "For everyone." });
-    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }), 200, "making it public");
-    assert.equal(expectStatus(await anonymous.get(`/v1/docs/${doc.id}/markdown`), 200, "reading it by its link").markdown.trim(), "For everyone.");
+    expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }), 200, "making it public");
+    assert.equal(expectStatus(await anonymous.get(`/docs/${doc.id}/markdown`), 200, "reading it by its link").markdown.trim(), "For everyone.");
     await trashDoc(owner, doc.id);
     for (const [who, api] of [["someone with the link", anonymous], ["a signed-in stranger", stranger.api]]) {
-      const r = await api.get(`/v1/docs/${doc.id}/markdown`);
+      const r = await api.get(`/docs/${doc.id}/markdown`);
       assert.ok(r.status === 401 || r.status === 404, `${who} reading a public doc in the trash: ${r.status} ${show(r.body)}`);
     }
     await restoreDoc(owner, doc.id);
-    assert.equal(expectStatus(await anonymous.get(`/v1/docs/${doc.id}/markdown`), 200, "reading it by its link again").markdown.trim(), "For everyone.");
+    assert.equal(expectStatus(await anonymous.get(`/docs/${doc.id}/markdown`), 200, "reading it by its link again").markdown.trim(), "For everyone.");
   });
 
   test("a folder in the trash refuses renames and moves", async () => {
@@ -1081,8 +1081,8 @@ describe("the trash", () => {
     const folder = await newFolder(owner, "Binned");
     await trashFolder(owner, folder.id);
     const attempts = {
-      rename: await owner.api.patch(`/v1/folders/${folder.id}`, { name: "Renamed in the trash" }),
-      move: await owner.api.patch(`/v1/folders/${folder.id}`, { parent_id: elsewhere.id }),
+      rename: await owner.api.patch(`/folders/${folder.id}`, { name: "Renamed in the trash" }),
+      move: await owner.api.patch(`/folders/${folder.id}`, { parent_id: elsewhere.id }),
     };
     const accepted = Object.entries(attempts).filter(([, r]) => r.status < 400).map(([what, r]) => `${what} (HTTP ${r.status})`);
     assert.deepEqual(accepted, [], `changes accepted on a folder in the trash: ${accepted.join(", ")}`);
@@ -1096,13 +1096,13 @@ describe("the trash", () => {
     await trashDoc(owner, doc.id);
     await trashFolder(owner, folder.id);
     const attempts = {
-      "sharing the doc": await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: friend.id, role: "viewer" }),
-      "making the doc public": await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }),
-      "offering the doc": await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: friend.id }),
-      "sharing the folder": await owner.api.post(`/v1/folders/${folder.id}/sharing`, { to: friend.id, role: "viewer" }),
-      "offering the folder": await owner.api.post(`/v1/folders/${folder.id}/transfer`, { to: friend.id }),
+      "sharing the doc": await owner.api.post(`/docs/${doc.id}/sharing`, { to: friend.id, role: "viewer" }),
+      "making the doc public": await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }),
+      "offering the doc": await owner.api.post(`/docs/${doc.id}/transfer`, { to: friend.id }),
+      "sharing the folder": await owner.api.post(`/folders/${folder.id}/sharing`, { to: friend.id, role: "viewer" }),
+      "offering the folder": await owner.api.post(`/folders/${folder.id}/transfer`, { to: friend.id }),
     };
-    expectError(await friend.api.get(`/v1/docs/${doc.id}`), 404, "not_found", "the friend opening the doc");
+    expectError(await friend.api.get(`/docs/${doc.id}`), 404, "not_found", "the friend opening the doc");
     const told = await happens(async () => (await tingsFor(friend)).filter(t => [doc.id, folder.id].includes(t.data?.id)).map(t => `${t.type} about ${t.data.id}`).join(", "));
     const accepted = Object.entries(attempts).filter(([, r]) => r.status < 400).map(([what, r]) => `${what} (HTTP ${r.status})`);
     const tings = (await tingsFor(friend)).filter(t => [doc.id, folder.id].includes(t.data?.id)).map(t => `${t.type} “${t.data.title}”`);
@@ -1114,10 +1114,10 @@ describe("the trash", () => {
     const owner = await carbon("owner");
     const taker = await carbon("taker");
     const doc = await newDoc(owner, { title: "Offered, then deleted", markdown: "Second thoughts." });
-    const offer = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: taker.id }), 200, "offering");
+    const offer = expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: taker.id }), 200, "offering");
     await trashDoc(owner, doc.id);
-    const accepted = await taker.api.post(`/v1/transfers/${offer.id}/accept`);
-    const ownerNow = await owner.api.get(`/v1/docs/${doc.id}`);
+    const accepted = await taker.api.post(`/transfers/${offer.id}/accept`);
+    const ownerNow = await owner.api.get(`/docs/${doc.id}`);
     assert.ok(
       accepted.status >= 400,
       `the taker accepted a doc its owner had put in the trash (HTTP ${accepted.status}); the owner opening it now answers ${ownerNow.status}, and the taker's trash holds ${show(ids((await library(taker, { view: "trash" })).docs))}`,
@@ -1142,7 +1142,7 @@ describe("the trash", () => {
     assert.ok(inside.folder.deleted_at && inside.docs.every(d => d.deleted_at), "all of it marked deleted");
     assert.deepEqual(ids((await library(owner, { view: "trash", folder: sub.id })).docs), [inSub.id], "and so does a folder inside it");
     assert.deepEqual(ids((await library(owner, { view: "trash" })).docs), [alone.id], "what was deleted on its own before is listed on its own");
-    expectError(await member.api.get(`/v1/library?folder=${folder.id}`), 404, "not_found", "a member listing the folder in the trash");
+    expectError(await member.api.get(`/library?folder=${folder.id}`), 404, "not_found", "a member listing the folder in the trash");
   });
 });
 
@@ -1155,11 +1155,11 @@ describe("permanent deletion", () => {
     const owner = await carbon("owner");
     const doc = await newDoc(owner, { title: "Careful", markdown: "Keep." });
     const other = await newDoc(owner, { title: "Other" });
-    expectError(await owner.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 409, "conflict", "deleting a doc that isn't in the trash");
+    expectError(await owner.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 409, "conflict", "deleting a doc that isn't in the trash");
     await trashDoc(owner, doc.id);
-    expectError(await owner.api.del(`/v1/docs/${doc.id}/permanently`), 422, "invalid", "deleting without confirming");
-    expectError(await owner.api.del(`/v1/docs/${doc.id}/permanently?confirm=`), 422, "invalid", "deleting with an empty confirmation");
-    expectError(await owner.api.del(`/v1/docs/${doc.id}/permanently?confirm=${other.id}`), 422, "invalid", "confirming with another doc's id");
+    expectError(await owner.api.del(`/docs/${doc.id}/permanently`), 422, "invalid", "deleting without confirming");
+    expectError(await owner.api.del(`/docs/${doc.id}/permanently?confirm=`), 422, "invalid", "deleting with an empty confirmation");
+    expectError(await owner.api.del(`/docs/${doc.id}/permanently?confirm=${other.id}`), 422, "invalid", "confirming with another doc's id");
     assert.ok((await getDoc(owner, doc.id)).deleted_at, "still in the trash");
     assert.equal((await readMarkdown(owner, doc.id)).trim(), "Keep.");
   });
@@ -1170,10 +1170,10 @@ describe("permanent deletion", () => {
     const stranger = await carbon("stranger");
     const doc = await newDoc(owner, { title: "Owner's" });
     await share(owner, "docs", doc.id, editor, "editor");
-    expectError(await editor.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 403, "forbidden", "an editor, before the trash");
+    expectError(await editor.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 403, "forbidden", "an editor, before the trash");
     await trashDoc(owner, doc.id);
-    expectError(await editor.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 404, "not_found", "an editor, in the trash");
-    expectError(await stranger.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 404, "not_found", "a stranger");
+    expectError(await editor.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 404, "not_found", "an editor, in the trash");
+    expectError(await stranger.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 404, "not_found", "a stranger");
     assert.ok((await getDoc(owner, doc.id)).deleted_at);
   });
 
@@ -1182,23 +1182,23 @@ describe("permanent deletion", () => {
     const member = await carbon("member");
     const offeredTo = await carbon("recipient");
     const doc = await newDoc(owner, { title: "Doomed", markdown: "Words.\n\nMore words." });
-    const asset = expectStatus(await upload(owner, `/v1/docs/${doc.id}/assets`, {}, fixture("dot.png"), "dot.png", "image/png"), 201, "an image");
-    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "More words" }, body: "Hmm" }), 201, "a comment");
-    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/versions/1/name`, { name: "First" }), 200, "a version name");
+    const asset = expectStatus(await upload(owner, `/docs/${doc.id}/assets`, {}, fixture("dot.png"), "dot.png", "image/png"), 201, "an image");
+    expectStatus(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "More words" }, body: "Hmm" }), 201, "a comment");
+    expectStatus(await owner.api.put(`/docs/${doc.id}/versions/1/name`, { name: "First" }), 200, "a version name");
     await share(owner, "docs", doc.id, member, "editor");
-    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: offeredTo.id }), 200, "an offer");
+    expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: offeredTo.id }), 200, "an offer");
     // docs/api.md: an image is for whoever can open a doc that shows (or showed) it, here the owner.
-    expectStatus(await owner.api.get(`/v1/assets/${asset.id}`), 200, "the image before");
+    expectStatus(await owner.api.get(`/assets/${asset.id}`), 200, "the image before");
     const assetFile = join(DATA_DIR, "assets", asset.id.slice(2, 4), asset.id);
     const fileBefore = existsSync(assetFile);
     await trashDoc(owner, doc.id);
-    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "deleting permanently");
-    expectError(await owner.api.get(`/v1/docs/${doc.id}`), 404, "not_found", "the owner opening it");
-    expectError(await owner.api.get(`/v1/docs/${doc.id}/markdown`), 404, "not_found", "reading it");
-    expectError(await owner.api.get(`/v1/docs/${doc.id}/versions`), 404, "not_found", "its versions");
-    expectError(await owner.api.post(`/v1/docs/${doc.id}/restore`), 404, "not_found", "restoring it");
-    expectError(await member.api.get(`/v1/docs/${doc.id}`), 404, "not_found", "the member opening it");
-    expectError(await owner.api.get(`/v1/assets/${asset.id}`), 404, "not_found", "its image");
+    expectStatus(await owner.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "deleting permanently");
+    expectError(await owner.api.get(`/docs/${doc.id}`), 404, "not_found", "the owner opening it");
+    expectError(await owner.api.get(`/docs/${doc.id}/markdown`), 404, "not_found", "reading it");
+    expectError(await owner.api.get(`/docs/${doc.id}/versions`), 404, "not_found", "its versions");
+    expectError(await owner.api.post(`/docs/${doc.id}/restore`), 404, "not_found", "restoring it");
+    expectError(await member.api.get(`/docs/${doc.id}`), 404, "not_found", "the member opening it");
+    expectError(await owner.api.get(`/assets/${asset.id}`), 404, "not_found", "its image");
     if (fileBefore) assert.ok(!existsSync(assetFile), `its image file is still on disk: ${assetFile}`);
     assert.deepEqual((await library(owner, { view: "trash" })).docs, []);
     assert.deepEqual((await transfersOf(offeredTo)).incoming, [], "the offer is gone");
@@ -1221,13 +1221,13 @@ describe("permanent deletion", () => {
     const b = await newFolder(owner, "B", a.id);
     const a1 = await newDoc(owner, { title: "a1", folder_id: a.id, markdown: "x" });
     const b1 = await newDoc(owner, { title: "b1", folder_id: b.id, markdown: "y" });
-    expectError(await owner.api.del(`/v1/folders/${a.id}/permanently?confirm=${a.id}`), 409, "conflict", "a folder that isn't in the trash");
+    expectError(await owner.api.del(`/folders/${a.id}/permanently?confirm=${a.id}`), 409, "conflict", "a folder that isn't in the trash");
     await trashFolder(owner, a.id);
-    expectError(await owner.api.del(`/v1/folders/${a.id}/permanently`), 422, "invalid", "without confirming");
-    expectError(await owner.api.del(`/v1/folders/${a.id}/permanently?confirm=${b.id}`), 422, "invalid", "confirming with another id");
-    expectStatus(await owner.api.del(`/v1/folders/${a.id}/permanently?confirm=${a.id}`), 204, "deleting the folder permanently");
-    for (const id of [a.id, b.id]) expectError(await owner.api.get(`/v1/folders/${id}`), 404, "not_found", `folder ${id}`);
-    for (const id of [a1.id, b1.id]) expectError(await owner.api.get(`/v1/docs/${id}`), 404, "not_found", `doc ${id}`);
+    expectError(await owner.api.del(`/folders/${a.id}/permanently`), 422, "invalid", "without confirming");
+    expectError(await owner.api.del(`/folders/${a.id}/permanently?confirm=${b.id}`), 422, "invalid", "confirming with another id");
+    expectStatus(await owner.api.del(`/folders/${a.id}/permanently?confirm=${a.id}`), 204, "deleting the folder permanently");
+    for (const id of [a.id, b.id]) expectError(await owner.api.get(`/folders/${id}`), 404, "not_found", `folder ${id}`);
+    for (const id of [a1.id, b1.id]) expectError(await owner.api.get(`/docs/${id}`), 404, "not_found", `doc ${id}`);
     const trash = await library(owner, { view: "trash" });
     assert.deepEqual([trash.folders, trash.docs], [[], []]);
   });
@@ -1238,7 +1238,7 @@ describe("permanent deletion", () => {
     const folder = await newFolder(owner, "Owner's");
     await share(owner, "folders", folder.id, editor, "editor");
     await trashFolder(owner, folder.id);
-    expectError(await editor.api.del(`/v1/folders/${folder.id}/permanently?confirm=${folder.id}`), 404, "not_found", "an editor of the folder");
+    expectError(await editor.api.del(`/folders/${folder.id}/permanently?confirm=${folder.id}`), 404, "not_found", "an editor of the folder");
     assert.ok((await getFolder(owner, folder.id)).deleted_at);
   });
 
@@ -1247,14 +1247,14 @@ describe("permanent deletion", () => {
     const folder = await newFolder(owner, "In the trash");
     await trashFolder(owner, folder.id);
     const kept = await newDoc(owner, { title: "Never in the trash", markdown: "Important." });
-    const moved = await owner.api.patch(`/v1/docs/${kept.id}`, { folder_id: folder.id });
-    const made = await owner.api.post("/v1/docs", { title: "Made later", folder_id: folder.id, markdown: "Also important." });
-    expectStatus(await owner.api.del(`/v1/folders/${folder.id}/permanently?confirm=${folder.id}`), 204, "deleting the folder permanently");
-    const after = await owner.api.get(`/v1/docs/${kept.id}`);
+    const moved = await owner.api.patch(`/docs/${kept.id}`, { folder_id: folder.id });
+    const made = await owner.api.post("/docs", { title: "Made later", folder_id: folder.id, markdown: "Also important." });
+    expectStatus(await owner.api.del(`/folders/${folder.id}/permanently?confirm=${folder.id}`), 204, "deleting the folder permanently");
+    const after = await owner.api.get(`/docs/${kept.id}`);
     assert.equal(after.status, 200, `a doc that was never put in the trash is gone for good (moving it into the folder answered ${moved.status}; opening it now answers ${after.status} ${show(after.body)})`);
     assert.equal(after.body.deleted_at, null);
     if (made.status === 201) {
-      const later = await owner.api.get(`/v1/docs/${made.body.id}`);
+      const later = await owner.api.get(`/docs/${made.body.id}`);
       assert.equal(later.status, 200, `a doc made after the folder went to the trash is gone for good: ${later.status}`);
     }
   });
@@ -1271,12 +1271,12 @@ describe("permanent deletion", () => {
     await trashFolder(owner, folder.id);
     const trash = await library(owner, { view: "trash" });
     assert.deepEqual([sorted(ids(trash.folders)), ids(trash.docs)], [sorted([folder.id, aloneSub.id]), [alone.id]], "the trash shows the folder and, on their own, what was trashed before it");
-    expectStatus(await owner.api.del(`/v1/folders/${folder.id}/permanently?confirm=${folder.id}`), 204, "deleting the folder permanently");
-    expectError(await owner.api.get(`/v1/docs/${withIt.id}`), 404, "not_found", "the doc that went with the folder");
+    expectStatus(await owner.api.del(`/folders/${folder.id}/permanently?confirm=${folder.id}`), 204, "deleting the folder permanently");
+    expectError(await owner.api.get(`/docs/${withIt.id}`), 404, "not_found", "the doc that went with the folder");
     const after = {
-      [alone.title]: (await owner.api.get(`/v1/docs/${alone.id}`)).status,
-      [aloneSub.name]: (await owner.api.get(`/v1/folders/${aloneSub.id}`)).status,
-      [inAloneSub.title]: (await owner.api.get(`/v1/docs/${inAloneSub.id}`)).status,
+      [alone.title]: (await owner.api.get(`/docs/${alone.id}`)).status,
+      [aloneSub.name]: (await owner.api.get(`/folders/${aloneSub.id}`)).status,
+      [inAloneSub.title]: (await owner.api.get(`/docs/${inAloneSub.id}`)).status,
     };
     assert.deepEqual(after, { [alone.title]: 200, [aloneSub.name]: 200, [inAloneSub.title]: 200 }, "listed on their own in the trash, and deleted for good with the folder without being confirmed");
     const left = await library(owner, { view: "trash" });
@@ -1292,7 +1292,7 @@ describe("permanent deletion", () => {
     const before = await activity(owner, "docs", doc.id);
     assert.deepEqual(before.map(e => e.kind), ["doc.trashed", "doc.renamed", "doc.created"]);
     await trashFolder(owner, folder.id);
-    expectStatus(await owner.api.del(`/v1/folders/${folder.id}/permanently?confirm=${folder.id}`), 204, "deleting the folder for good");
+    expectStatus(await owner.api.del(`/folders/${folder.id}/permanently?confirm=${folder.id}`), 204, "deleting the folder for good");
     const after = await activity(owner, "docs", doc.id);
     assert.deepEqual(after.map(e => [e.id, e.kind]), before.map(e => [e.id, e.kind]), "the doc's history lost what the folder's history shared with it");
     assert.equal((await readMarkdown(owner, doc.id)).trim(), "Kept.");
@@ -1308,10 +1308,10 @@ describe("permanent deletion", () => {
     await patchDoc(owner, doc.id, { folder_id: f.id });
     await patchDoc(owner, doc.id, { folder_id: g.id });
     await trashDoc(owner, doc.id);
-    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "deleting the doc permanently");
+    expectStatus(await owner.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "deleting the doc permanently");
     const sub = await newFolder(owner, "Secret sub", f.id);
     await trashFolder(owner, sub.id);
-    expectStatus(await owner.api.del(`/v1/folders/${sub.id}/permanently?confirm=${sub.id}`), 204, "deleting the subfolder permanently");
+    expectStatus(await owner.api.del(`/folders/${sub.id}/permanently?confirm=${sub.id}`), 204, "deleting the subfolder permanently");
     const mentions = [];
     const stale = [];
     for (const folder of [f, g]) {
@@ -1329,23 +1329,23 @@ describe("permanent deletion", () => {
     const owner = await carbon("owner");
     const reader = await carbon("reader");
     const doc = await newDoc(owner, { title: "With a picture", markdown: "Text." });
-    const image = expectStatus(await upload(owner, `/v1/docs/${doc.id}/assets`, {}, fixture("dot.png"), "dot.png", "image/png"), 201, "adding an image");
-    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: `Text.\n\n![dot](${image.url})\n` }), 200, "putting the image in the doc");
+    const image = expectStatus(await upload(owner, `/docs/${doc.id}/assets`, {}, fixture("dot.png"), "dot.png", "image/png"), 201, "adding an image");
+    expectStatus(await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: `Text.\n\n![dot](${image.url})\n` }), 200, "putting the image in the doc");
     await share(owner, "docs", doc.id, reader, "viewer");
-    const copy = expectStatus(await reader.api.post(`/v1/docs/${doc.id}/copy`, {}), 201, "the reader copying it");
+    const copy = expectStatus(await reader.api.post(`/docs/${doc.id}/copy`, {}), 201, "the reader copying it");
     assert.ok((await readMarkdown(reader, copy.id)).includes(image.id), "the copy shows the image");
-    assert.deepEqual(expectStatus(await reader.api.get(`/v1/assets/${image.id}`), 200, "the copy's image"), fixture("dot.png"));
+    assert.deepEqual(expectStatus(await reader.api.get(`/assets/${image.id}`), 200, "the copy's image"), fixture("dot.png"));
     await trashDoc(owner, doc.id);
-    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "the owner deleting the original for good");
-    const after = await reader.api.get(`/v1/assets/${image.id}`);
+    expectStatus(await owner.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "the owner deleting the original for good");
+    const after = await reader.api.get(`/assets/${image.id}`);
     assert.equal(after.status, 200, `the image in the reader's copy is gone with the original (HTTP ${after.status} ${show(after.body)}); the copy still reads: ${JSON.stringify(await readMarkdown(reader, copy.id))}`);
     assert.deepEqual(after.body, fixture("dot.png"));
     // Once the last doc that shows it is deleted for good, the image is gone too.
     const imageFile = join(DATA_DIR, "assets", image.id.slice(2, 4), image.id);
     const fileBefore = existsSync(imageFile);
     await trashDoc(reader, copy.id);
-    expectStatus(await reader.api.del(`/v1/docs/${copy.id}/permanently?confirm=${copy.id}`), 204, "the reader deleting the copy for good");
-    expectError(await reader.api.get(`/v1/assets/${image.id}`), 404, "not_found", "the image once no doc shows it");
+    expectStatus(await reader.api.del(`/docs/${copy.id}/permanently?confirm=${copy.id}`), 204, "the reader deleting the copy for good");
+    expectError(await reader.api.get(`/assets/${image.id}`), 404, "not_found", "the image once no doc shows it");
     if (fileBefore) assert.ok(!existsSync(imageFile), `the image's file is still on disk: ${imageFile}`);
     if (canReadDatabase()) assert.equal(dbScalar(`select count(*) from assets where id = '${safeId(image.id)}'`), "0", "the image's row is gone");
   });
@@ -1354,12 +1354,12 @@ describe("permanent deletion", () => {
     const owner = await carbon("owner");
     const reader = await carbon("reader");
     const pdf = fixture("hello.pdf");
-    const original = expectStatus(await upload(owner, "/v1/docs/import", {}, pdf, "paper.pdf", "application/pdf"), 201, "opening a PDF");
+    const original = expectStatus(await upload(owner, "/docs/import", {}, pdf, "paper.pdf", "application/pdf"), 201, "opening a PDF");
     await share(owner, "docs", original.id, reader, "viewer");
-    const copy = expectStatus(await reader.api.post(`/v1/docs/${original.id}/copy`, {}), 201, "the reader copying it");
+    const copy = expectStatus(await reader.api.post(`/docs/${original.id}/copy`, {}), 201, "the reader copying it");
     await trashDoc(owner, original.id);
-    expectStatus(await owner.api.del(`/v1/docs/${original.id}/permanently?confirm=${original.id}`), 204, "the owner deleting the original for good");
-    const file = await reader.api.get(`/v1/docs/${copy.id}/original`);
+    expectStatus(await owner.api.del(`/docs/${original.id}/permanently?confirm=${original.id}`), 204, "the owner deleting the original for good");
+    const file = await reader.api.get(`/docs/${copy.id}/original`);
     assert.equal(file.status, 200, `the copy lost its PDF with the original: ${file.status} ${show(file.body)}`);
     assert.deepEqual(file.body, pdf);
   });
@@ -1374,7 +1374,7 @@ describe("copies", () => {
     const owner = await carbon("owner");
     const markdown = "# Brief\n\nThe **whole** text.\n\n1. one\n2. two\n";
     const doc = await newDoc(owner, { title: "Brief", markdown });
-    const copy = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, {}), 201, "copying");
+    const copy = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, {}), 201, "copying");
     assert.notEqual(copy.id, doc.id);
     assert.equal(copy.title, "Copy of Brief");
     assert.equal(copy.owner.uuid, owner.uuid);
@@ -1383,7 +1383,7 @@ describe("copies", () => {
     assert.equal(await readMarkdown(owner, copy.id), markdown);
     assert.equal(await readMarkdown(owner, doc.id), markdown, "the original is unchanged");
     assert.equal((await getDoc(owner, doc.id)).seq, doc.seq);
-    expectStatus(await owner.api.post(`/v1/docs/${copy.id}/edits`, { edits: [{ old: "whole", new: "copied" }] }), 200, "editing the copy");
+    expectStatus(await owner.api.post(`/docs/${copy.id}/edits`, { edits: [{ old: "whole", new: "copied" }] }), 200, "editing the copy");
     assert.equal(await readMarkdown(owner, doc.id), markdown, "editing the copy leaves the original alone");
   });
 
@@ -1391,11 +1391,11 @@ describe("copies", () => {
     const owner = await carbon("owner");
     const folder = await newFolder(owner, "Copies");
     const doc = await newDoc(owner, { title: "Source", markdown: "Text." });
-    const copy = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { title: "My copy", folder_id: folder.id }), 201, "copying");
+    const copy = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { title: "My copy", folder_id: folder.id }), 201, "copying");
     assert.equal(copy.title, "My copy");
     assert.equal(copy.folder_id, folder.id);
     assert.deepEqual(ids((await library(owner, { folder: folder.id })).docs), [copy.id]);
-    expectError(await owner.api.post(`/v1/docs/${doc.id}/copy`, { title: "t".repeat(301) }), 422, "invalid", "a 301-character title");
+    expectError(await owner.api.post(`/docs/${doc.id}/copy`, { title: "t".repeat(301) }), 422, "invalid", "a 301-character title");
   });
 
   test("viewers and commenters copy a doc they can read, and the copy is theirs", async () => {
@@ -1407,15 +1407,15 @@ describe("copies", () => {
     await share(owner, "docs", doc.id, viewer, "viewer");
     await share(owner, "docs", doc.id, commenter, "commenter");
     for (const who of [viewer, commenter]) {
-      const copy = expectStatus(await who.api.post(`/v1/docs/${doc.id}/copy`, {}), 201, `${who.id} copying`);
+      const copy = expectStatus(await who.api.post(`/docs/${doc.id}/copy`, {}), 201, `${who.id} copying`);
       assert.equal(copy.owner.uuid, who.uuid);
       assert.equal(copy.role, "owner");
       assert.equal(copy.folder_id, null);
       assert.ok(ids((await library(who)).docs).includes(copy.id));
       assert.equal((await readMarkdown(who, copy.id)).trim(), "Read me.");
-      expectError(await owner.api.get(`/v1/docs/${copy.id}`), 404, "not_found", "the original's owner opening the copy");
+      expectError(await owner.api.get(`/docs/${copy.id}`), 404, "not_found", "the original's owner opening the copy");
     }
-    expectError(await stranger.api.post(`/v1/docs/${doc.id}/copy`, {}), 404, "not_found", "a stranger copying");
+    expectError(await stranger.api.post(`/docs/${doc.id}/copy`, {}), 404, "not_found", "a stranger copying");
   });
 
   test("a copy from an earlier version has that version's text", async () => {
@@ -1423,21 +1423,21 @@ describe("copies", () => {
     const viewer = await carbon("viewer");
     const doc = await newDoc(owner, { title: "Drafts", markdown: "First draft." });
     const first = doc.seq;
-    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Second draft." }), 200, "a second version");
-    const copy = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq: first }), 201, "copying the first version");
+    expectStatus(await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: "Second draft." }), 200, "a second version");
+    const copy = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { seq: first }), 201, "copying the first version");
     assert.equal((await readMarkdown(owner, copy.id)).trim(), "First draft.");
     assert.equal((await readMarkdown(owner, doc.id)).trim(), "Second draft.", "the doc itself is unchanged");
-    const empty = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq: 0 }), 201, "copying version 0");
+    const empty = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { seq: 0 }), 201, "copying version 0");
     assert.equal((await readMarkdown(owner, empty.id)).trim(), "");
     await share(owner, "docs", doc.id, viewer, "viewer");
-    expectError(await viewer.api.post(`/v1/docs/${doc.id}/copy`, { seq: first }), 403, "forbidden", "a viewer copying an earlier version");
+    expectError(await viewer.api.post(`/docs/${doc.id}/copy`, { seq: first }), 403, "forbidden", "a viewer copying an earlier version");
   });
 
   test("a copy from a version that doesn't exist is refused", async () => {
     const owner = await carbon("owner");
     const doc = await newDoc(owner, { title: "Short history", markdown: "Only version." });
     for (const seq of [doc.seq + 1000, -1]) {
-      const r = await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq });
+      const r = await owner.api.post(`/docs/${doc.id}/copy`, { seq });
       expectError(r, 404, "not_found", `copying version ${seq} of a doc whose versions go from 0 to ${doc.seq}`);
     }
   });
@@ -1447,12 +1447,12 @@ describe("copies", () => {
     const commenter = await carbon("commenter");
     const doc = await newDoc(owner, { title: "Suggested", markdown: "Alpha beta." });
     await share(owner, "docs", doc.id, commenter, "commenter");
-    expectStatus(await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "gamma" }], suggest: true }), 200, "a suggestion");
-    assert.equal(expectStatus(await owner.api.get(`/v1/docs/${doc.id}/suggestions`), 200, "suggestions").suggestions.length, 1);
-    const copy = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, {}), 201, "copying");
+    expectStatus(await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "gamma" }], suggest: true }), 200, "a suggestion");
+    assert.equal(expectStatus(await owner.api.get(`/docs/${doc.id}/suggestions`), 200, "suggestions").suggestions.length, 1);
+    const copy = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, {}), 201, "copying");
     assert.equal((await readMarkdown(owner, copy.id)).trim(), "Alpha beta.");
-    assert.deepEqual(expectStatus(await owner.api.get(`/v1/docs/${copy.id}/suggestions`), 200, "the copy's suggestions").suggestions, []);
-    const critic = expectStatus(await owner.api.get(`/v1/docs/${copy.id}/markdown?suggestions=critic`), 200, "the copy with suggestions shown");
+    assert.deepEqual(expectStatus(await owner.api.get(`/docs/${copy.id}/suggestions`), 200, "the copy's suggestions").suggestions, []);
+    const critic = expectStatus(await owner.api.get(`/docs/${copy.id}/markdown?suggestions=critic`), 200, "the copy with suggestions shown");
     assert.equal(critic.markdown.trim(), "Alpha beta.");
   });
 
@@ -1464,11 +1464,11 @@ describe("copies", () => {
     await share(owner, "folders", folder.id, editor, "editor");
     await share(owner, "folders", folder.id, viewer, "viewer");
     const editorDoc = await newDoc(editor, { title: "Editor's", markdown: "Editor's text." });
-    const copy = expectStatus(await editor.api.post(`/v1/docs/${editorDoc.id}/copy`, { folder_id: folder.id }), 201, "the editor copying into the folder");
+    const copy = expectStatus(await editor.api.post(`/docs/${editorDoc.id}/copy`, { folder_id: folder.id }), 201, "the editor copying into the folder");
     assert.equal(copy.owner.uuid, owner.uuid);
     assert.equal(copy.created_by.uuid, editor.uuid);
     const viewerDoc = await newDoc(viewer, { title: "Viewer's" });
-    expectError(await viewer.api.post(`/v1/docs/${viewerDoc.id}/copy`, { folder_id: folder.id }), 403, "forbidden", "a viewer copying into the folder");
+    expectError(await viewer.api.post(`/docs/${viewerDoc.id}/copy`, { folder_id: folder.id }), 403, "forbidden", "a viewer copying into the folder");
   });
 
   test("a copy keeps the formatting Markdown can't write, from now and from a version", async () => {
@@ -1491,24 +1491,24 @@ describe("copies", () => {
     } finally {
       live.close();
     }
-    const original = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/prosemirror`), 200, "the doc as ProseMirror");
+    const original = expectStatus(await owner.api.get(`/docs/${doc.id}/prosemirror`), 200, "the doc as ProseMirror");
     const marks = JSON.stringify(original.doc);
     assert.ok(marks.includes('"underline"') && marks.includes("#ff0000") && marks.includes("#ffff00"), `the doc has the formatting: ${marks}`);
-    const now = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, {}), 201, "copying it");
-    const then = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq: original.seq }), 201, "copying its latest version");
+    const now = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, {}), 201, "copying it");
+    const then = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { seq: original.seq }), 201, "copying its latest version");
     for (const copy of [now, then]) {
-      assert.deepEqual(expectStatus(await owner.api.get(`/v1/docs/${copy.id}/prosemirror`), 200, "the copy as ProseMirror").doc, original.doc, "the copy reads exactly like the doc");
+      assert.deepEqual(expectStatus(await owner.api.get(`/docs/${copy.id}/prosemirror`), 200, "the copy as ProseMirror").doc, original.doc, "the copy reads exactly like the doc");
     }
   });
 
   test("a copy of a PDF is the same PDF", async () => {
     const owner = await carbon("owner");
     const pdf = fixture("hello.pdf");
-    const original = expectStatus(await upload(owner, "/v1/docs/import", {}, pdf, "paper.pdf", "application/pdf"), 201, "opening a PDF");
+    const original = expectStatus(await upload(owner, "/docs/import", {}, pdf, "paper.pdf", "application/pdf"), 201, "opening a PDF");
     assert.equal(original.kind, "pdf");
-    const copy = expectStatus(await owner.api.post(`/v1/docs/${original.id}/copy`, {}), 201, "copying the PDF");
-    const file = await owner.api.get(`/v1/docs/${copy.id}/original`);
-    const text = await owner.api.get(`/v1/docs/${copy.id}/markdown`);
+    const copy = expectStatus(await owner.api.post(`/docs/${original.id}/copy`, {}), 201, "copying the PDF");
+    const file = await owner.api.get(`/docs/${copy.id}/original`);
+    const text = await owner.api.get(`/docs/${copy.id}/markdown`);
     assert.equal(copy.kind, "pdf", `the copy of a PDF is a ${copy.kind} with ${JSON.stringify(text.body?.markdown)} as its text and no PDF (original answers ${file.status} ${show(file.body)})`);
     assert.equal(file.status, 200);
     assert.deepEqual(file.body, pdf);
@@ -1525,7 +1525,7 @@ describe("transfers", () => {
     const to = await carbon("taker");
     const folder = await newFolder(from, "Giver's folder");
     const doc = await newDoc(from, { title: "Handover", folder_id: folder.id, markdown: "Notes to hand over." });
-    const offer = expectStatus(await from.api.post(`/v1/docs/${doc.id}/transfer`, { to: to.id }), 200, "offering the doc");
+    const offer = expectStatus(await from.api.post(`/docs/${doc.id}/transfer`, { to: to.id }), 200, "offering the doc");
     assert.match(offer.id, /^x_[A-Za-z0-9_-]+$/);
     assert.deepEqual(offer.item, { kind: "doc", id: doc.id, title: "Handover" });
     assert.equal(offer.from.uuid, from.uuid);
@@ -1534,8 +1534,8 @@ describe("transfers", () => {
     assert.deepEqual(ids((await transfersOf(from)).outgoing), [offer.id]);
     assert.deepEqual(ids((await transfersOf(to)).incoming), [offer.id]);
     assert.equal((await getDoc(from, doc.id)).owner.uuid, from.uuid, "nothing moves before accepting");
-    expectError(await to.api.get(`/v1/docs/${doc.id}`), 404, "not_found", "the recipient opening it before accepting");
-    const accepted = expectStatus(await to.api.post(`/v1/transfers/${offer.id}/accept`), 200, "accepting");
+    expectError(await to.api.get(`/docs/${doc.id}`), 404, "not_found", "the recipient opening it before accepting");
+    const accepted = expectStatus(await to.api.post(`/transfers/${offer.id}/accept`), 200, "accepting");
     assert.equal(accepted.status, "accepted");
     const now = await getDoc(to, doc.id);
     assert.equal(now.owner.uuid, to.uuid);
@@ -1547,9 +1547,9 @@ describe("transfers", () => {
     const previous = await getDoc(from, doc.id);
     assert.equal(previous.role, "editor", "the previous owner keeps edit access");
     assert.ok(ids((await library(from, { view: "shared" })).docs).includes(doc.id));
-    expectStatus(await from.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "hand over", new: "have handed over" }] }), 200, "the previous owner editing");
-    expectError(await from.api.del(`/v1/docs/${doc.id}`), 403, "forbidden", "the previous owner putting it in the trash");
-    expectError(await from.api.post(`/v1/docs/${doc.id}/transfer`, { to: from.id }), 403, "forbidden", "the previous owner taking it back");
+    expectStatus(await from.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "hand over", new: "have handed over" }] }), 200, "the previous owner editing");
+    expectError(await from.api.del(`/docs/${doc.id}`), 403, "forbidden", "the previous owner putting it in the trash");
+    expectError(await from.api.post(`/docs/${doc.id}/transfer`, { to: from.id }), 403, "forbidden", "the previous owner taking it back");
     assert.equal((await transfersOf(from)).outgoing[0].status, "accepted");
     const kinds = (await activity(to, "docs", doc.id)).map(e => e.kind);
     assert.ok(kinds.includes("transfer.started") && kinds.includes("transfer.accepted"), `the transfer is in the doc's history: ${kinds}`);
@@ -1560,11 +1560,11 @@ describe("transfers", () => {
     const from = await carbon("giver");
     const to = await carbon("taker");
     const doc = await newDoc(from, { title: "Unwanted" });
-    const offer = expectStatus(await from.api.post(`/v1/docs/${doc.id}/transfer`, { to: to.id }), 200, "offering");
-    assert.equal(expectStatus(await to.api.post(`/v1/transfers/${offer.id}/decline`), 200, "declining").status, "declined");
+    const offer = expectStatus(await from.api.post(`/docs/${doc.id}/transfer`, { to: to.id }), 200, "offering");
+    assert.equal(expectStatus(await to.api.post(`/transfers/${offer.id}/decline`), 200, "declining").status, "declined");
     assert.equal((await getDoc(from, doc.id)).owner.uuid, from.uuid);
-    expectError(await to.api.get(`/v1/docs/${doc.id}`), 404, "not_found", "the one who declined opening it");
-    expectError(await to.api.post(`/v1/transfers/${offer.id}/accept`), 409, "conflict", "accepting after declining");
+    expectError(await to.api.get(`/docs/${doc.id}`), 404, "not_found", "the one who declined opening it");
+    expectError(await to.api.post(`/transfers/${offer.id}/accept`), 409, "conflict", "accepting after declining");
     assert.equal((await transfersOf(from)).outgoing[0].status, "declined");
   });
 
@@ -1572,10 +1572,10 @@ describe("transfers", () => {
     const from = await carbon("giver");
     const to = await carbon("taker");
     const folder = await newFolder(from, "Withdrawn");
-    const offer = expectStatus(await from.api.post(`/v1/folders/${folder.id}/transfer`, { to: to.id }), 200, "offering the folder");
+    const offer = expectStatus(await from.api.post(`/folders/${folder.id}/transfer`, { to: to.id }), 200, "offering the folder");
     assert.deepEqual(offer.item, { kind: "folder", id: folder.id, title: "Withdrawn" });
-    assert.equal(expectStatus(await from.api.post(`/v1/transfers/${offer.id}/cancel`), 200, "withdrawing").status, "cancelled");
-    expectError(await to.api.post(`/v1/transfers/${offer.id}/accept`), 409, "conflict", "accepting a withdrawn offer");
+    assert.equal(expectStatus(await from.api.post(`/transfers/${offer.id}/cancel`), 200, "withdrawing").status, "cancelled");
+    expectError(await to.api.post(`/transfers/${offer.id}/accept`), 409, "conflict", "accepting a withdrawn offer");
     assert.equal((await getFolder(from, folder.id)).owner.uuid, from.uuid);
   });
 
@@ -1584,18 +1584,18 @@ describe("transfers", () => {
     const to = await carbon("taker");
     const third = await carbon("third");
     const doc = await newDoc(from, { title: "Contested" });
-    const offer = expectStatus(await from.api.post(`/v1/docs/${doc.id}/transfer`, { to: to.id }), 200, "offering");
-    expectError(await from.api.post(`/v1/transfers/${offer.id}/accept`), 404, "not_found", "the sender accepting");
-    expectError(await from.api.post(`/v1/transfers/${offer.id}/decline`), 404, "not_found", "the sender declining");
-    expectError(await third.api.post(`/v1/transfers/${offer.id}/accept`), 404, "not_found", "someone else accepting");
-    expectError(await to.api.post(`/v1/transfers/${offer.id}/cancel`), 404, "not_found", "the recipient withdrawing");
-    expectError(await third.api.post(`/v1/transfers/${offer.id}/cancel`), 404, "not_found", "someone else withdrawing");
-    expectError(await to.api.post(`/v1/transfers/${offer.id}/approve`), 404, "not_found", "an unknown action");
-    expectError(await to.api.post(`/v1/transfers/x_doesnotexist000000/accept`), 404, "not_found", "an unknown transfer");
+    const offer = expectStatus(await from.api.post(`/docs/${doc.id}/transfer`, { to: to.id }), 200, "offering");
+    expectError(await from.api.post(`/transfers/${offer.id}/accept`), 404, "not_found", "the sender accepting");
+    expectError(await from.api.post(`/transfers/${offer.id}/decline`), 404, "not_found", "the sender declining");
+    expectError(await third.api.post(`/transfers/${offer.id}/accept`), 404, "not_found", "someone else accepting");
+    expectError(await to.api.post(`/transfers/${offer.id}/cancel`), 404, "not_found", "the recipient withdrawing");
+    expectError(await third.api.post(`/transfers/${offer.id}/cancel`), 404, "not_found", "someone else withdrawing");
+    expectError(await to.api.post(`/transfers/${offer.id}/approve`), 404, "not_found", "an unknown action");
+    expectError(await to.api.post(`/transfers/x_doesnotexist000000/accept`), 404, "not_found", "an unknown transfer");
     assert.deepEqual((await transfersOf(third)).incoming, []);
-    assert.equal(expectStatus(await to.api.post(`/v1/transfers/${offer.id}/accept`), 200, "the recipient accepting").status, "accepted");
-    expectError(await to.api.post(`/v1/transfers/${offer.id}/accept`), 409, "conflict", "accepting twice");
-    expectError(await from.api.post(`/v1/transfers/${offer.id}/cancel`), 409, "conflict", "withdrawing after it was accepted");
+    assert.equal(expectStatus(await to.api.post(`/transfers/${offer.id}/accept`), 200, "the recipient accepting").status, "accepted");
+    expectError(await to.api.post(`/transfers/${offer.id}/accept`), 409, "conflict", "accepting twice");
+    expectError(await from.api.post(`/transfers/${offer.id}/cancel`), 409, "conflict", "withdrawing after it was accepted");
   });
 
   test("only the owner offers a doc or folder", async () => {
@@ -1606,17 +1606,17 @@ describe("transfers", () => {
     const folder = await newFolder(owner, "Owner's");
     await share(owner, "docs", doc.id, editor, "editor");
     await share(owner, "folders", folder.id, editor, "editor");
-    expectError(await editor.api.post(`/v1/docs/${doc.id}/transfer`, { to: stranger.id }), 403, "forbidden", "an editor offering the doc");
-    expectError(await editor.api.post(`/v1/folders/${folder.id}/transfer`, { to: stranger.id }), 403, "forbidden", "an editor offering the folder");
-    expectError(await stranger.api.post(`/v1/docs/${doc.id}/transfer`, { to: stranger.id }), 404, "not_found", "a stranger offering the doc");
+    expectError(await editor.api.post(`/docs/${doc.id}/transfer`, { to: stranger.id }), 403, "forbidden", "an editor offering the doc");
+    expectError(await editor.api.post(`/folders/${folder.id}/transfer`, { to: stranger.id }), 403, "forbidden", "an editor offering the folder");
+    expectError(await stranger.api.post(`/docs/${doc.id}/transfer`, { to: stranger.id }), 404, "not_found", "a stranger offering the doc");
     assert.deepEqual((await transfersOf(stranger)).incoming, []);
   });
 
   test("offers to yourself or to accounts that don't exist are refused", async () => {
     const owner = await carbon("owner");
     const doc = await newDoc(owner, { title: "Mine" });
-    expectError(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: owner.id }), 422, "invalid", "offering to yourself");
-    expectError(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: `c:nobody_${unique()}` }), 404, "not_found", "offering to an account that doesn't exist");
+    expectError(await owner.api.post(`/docs/${doc.id}/transfer`, { to: owner.id }), 422, "invalid", "offering to yourself");
+    expectError(await owner.api.post(`/docs/${doc.id}/transfer`, { to: `c:nobody_${unique()}` }), 404, "not_found", "offering to an account that doesn't exist");
     assert.deepEqual((await transfersOf(owner)).outgoing, []);
   });
 
@@ -1624,7 +1624,7 @@ describe("transfers", () => {
     const owner = await carbon("owner");
     const doc = await newDoc(owner, { title: "Mine" });
     for (const to of ["someone@example.test", "saket"]) {
-      const r = await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to });
+      const r = await owner.api.post(`/docs/${doc.id}/transfer`, { to });
       assert.ok(r.status === 404 || r.status === 422, `offering to “${to}” answered ${r.status} ${show(r.body)}`);
     }
   });
@@ -1634,13 +1634,13 @@ describe("transfers", () => {
     const first = await carbon("first");
     const second = await carbon("second");
     const doc = await newDoc(owner, { title: "Popular" });
-    const one = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: first.id }), 200, "the first offer");
-    const two = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: second.id }), 200, "the second offer");
+    const one = expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: first.id }), 200, "the first offer");
+    const two = expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: second.id }), 200, "the second offer");
     const outgoing = (await transfersOf(owner)).outgoing;
     assert.equal(outgoing.find(t => t.id === one.id).status, "cancelled");
     assert.equal(outgoing.find(t => t.id === two.id).status, "pending");
-    expectError(await first.api.post(`/v1/transfers/${one.id}/accept`), 409, "conflict", "accepting the replaced offer");
-    expectStatus(await second.api.post(`/v1/transfers/${two.id}/accept`), 200, "accepting the new offer");
+    expectError(await first.api.post(`/transfers/${one.id}/accept`), 409, "conflict", "accepting the replaced offer");
+    expectStatus(await second.api.post(`/transfers/${two.id}/accept`), 200, "accepting the new offer");
     assert.equal((await getDoc(second, doc.id)).owner.uuid, second.uuid);
   });
 
@@ -1654,9 +1654,9 @@ describe("transfers", () => {
     const f1 = await newDoc(from, { title: "f1", folder_id: folder.id, markdown: "One." });
     const s1 = await newDoc(from, { title: "s1", folder_id: sub.id, markdown: "Two." });
     await share(from, "folders", folder.id, member, "viewer");
-    const offer = expectStatus(await from.api.post(`/v1/folders/${folder.id}/transfer`, { to: to.id }), 200, "offering the folder");
-    expectError(await to.api.get(`/v1/folders/${folder.id}`), 404, "not_found", "the recipient before accepting");
-    expectStatus(await to.api.post(`/v1/transfers/${offer.id}/accept`), 200, "accepting");
+    const offer = expectStatus(await from.api.post(`/folders/${folder.id}/transfer`, { to: to.id }), 200, "offering the folder");
+    expectError(await to.api.get(`/folders/${folder.id}`), 404, "not_found", "the recipient before accepting");
+    expectStatus(await to.api.post(`/transfers/${offer.id}/accept`), 200, "accepting");
     const moved = await getFolder(to, folder.id);
     assert.equal(moved.owner.uuid, to.uuid);
     assert.equal(moved.parent_id, null, "it moves to the new owner's top level");
@@ -1672,8 +1672,8 @@ describe("transfers", () => {
     }
     assert.equal((await getFolder(from, folder.id)).role, "editor");
     assert.ok(ids((await library(from, { view: "shared" })).folders).includes(folder.id));
-    expectStatus(await from.api.post(`/v1/docs/${s1.id}/edits`, { edits: [{ old: "Two.", new: "Two, edited." }] }), 200, "the previous owner editing inside");
-    expectError(await from.api.del(`/v1/folders/${folder.id}`), 403, "forbidden", "the previous owner putting the folder in the trash");
+    expectStatus(await from.api.post(`/docs/${s1.id}/edits`, { edits: [{ old: "Two.", new: "Two, edited." }] }), 200, "the previous owner editing inside");
+    expectError(await from.api.del(`/folders/${folder.id}`), 403, "forbidden", "the previous owner putting the folder in the trash");
     assert.equal((await newDoc(from, { title: "Made after", folder_id: folder.id })).owner.uuid, to.uuid, "new docs inside belong to the new owner");
   });
 
@@ -1683,10 +1683,10 @@ describe("transfers", () => {
     const docTaker = await carbon("doctaker");
     const folder = await newFolder(owner, "Folder");
     const doc = await newDoc(owner, { title: "Inside", folder_id: folder.id });
-    const docOffer = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: docTaker.id }), 200, "offering the doc");
-    const folderOffer = expectStatus(await owner.api.post(`/v1/folders/${folder.id}/transfer`, { to: folderTaker.id }), 200, "offering its folder");
-    expectStatus(await folderTaker.api.post(`/v1/transfers/${folderOffer.id}/accept`), 200, "accepting the folder");
-    expectError(await docTaker.api.post(`/v1/transfers/${docOffer.id}/accept`), 409, "conflict", "accepting the doc after it changed owner");
+    const docOffer = expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: docTaker.id }), 200, "offering the doc");
+    const folderOffer = expectStatus(await owner.api.post(`/folders/${folder.id}/transfer`, { to: folderTaker.id }), 200, "offering its folder");
+    expectStatus(await folderTaker.api.post(`/transfers/${folderOffer.id}/accept`), 200, "accepting the folder");
+    expectError(await docTaker.api.post(`/transfers/${docOffer.id}/accept`), 409, "conflict", "accepting the doc after it changed owner");
     assert.equal((await getDoc(folderTaker, doc.id)).owner.uuid, folderTaker.uuid);
     const stale = (await transfersOf(docTaker)).incoming.find(t => t.id === docOffer.id);
     assert.notEqual(stale?.status, "pending", `an offer that can no longer be accepted is still shown to its recipient as pending: ${show(stale)}`);
@@ -1702,11 +1702,11 @@ describe("transfers", () => {
     await newDoc(from, { title: "In the deleted subfolder", folder_id: oldSub.id, markdown: "Also private." });
     await trashDoc(from, secret.id);
     await trashFolder(from, oldSub.id);
-    const offer = expectStatus(await from.api.post(`/v1/folders/${folder.id}/transfer`, { to: to.id }), 200, "offering the folder");
-    expectStatus(await to.api.post(`/v1/transfers/${offer.id}/accept`), 200, "accepting");
+    const offer = expectStatus(await from.api.post(`/folders/${folder.id}/transfer`, { to: to.id }), 200, "offering the folder");
+    expectStatus(await to.api.post(`/transfers/${offer.id}/accept`), 200, "accepting");
     assert.equal((await getDoc(to, kept.id)).owner.uuid, to.uuid, "what was in the folder moved");
     const takerTrash = await library(to, { view: "trash" });
-    const leaked = await to.api.get(`/v1/docs/${secret.id}/markdown`);
+    const leaked = await to.api.get(`/docs/${secret.id}/markdown`);
     assert.deepEqual(
       [ids(takerTrash.docs), ids(takerTrash.folders)],
       [[], []],
@@ -1716,7 +1716,7 @@ describe("transfers", () => {
     assert.deepEqual(sorted([...ids(giverTrash.docs), ...ids(giverTrash.folders)]), sorted([secret.id, oldSub.id]), "the giver's trash keeps what they deleted");
     const restored = await restoreDoc(from, secret.id);
     assert.deepEqual([restored.owner.uuid, restored.folder_id], [from.uuid, null], "restored, it is still the giver's, at their top level rather than in the folder they gave away");
-    expectError(await to.api.get(`/v1/docs/${secret.id}`), 404, "not_found", "the taker opening it after it was restored");
+    expectError(await to.api.get(`/docs/${secret.id}`), 404, "not_found", "the taker opening it after it was restored");
     const sub = await restoreFolder(from, oldSub.id);
     assert.deepEqual([sub.owner.uuid, sub.parent_id], [from.uuid, null], "the same for the subfolder");
   });
@@ -1726,14 +1726,14 @@ describe("transfers", () => {
     const to = await carbon("taker");
     const doc = await newDoc(from, { title: "Kept whole", markdown: "First.\n\nSecond." });
     await share(from, "docs", doc.id, to, "commenter");
-    expectStatus(await from.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Second.", new: "Second, edited." }] }), 200, "an edit");
-    expectStatus(await to.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "First." }, body: "Why first?" }), 201, "a comment");
-    const versionsBefore = expectStatus(await from.api.get(`/v1/docs/${doc.id}/versions`), 200, "versions").versions.map(v => v.seq);
-    const offer = expectStatus(await from.api.post(`/v1/docs/${doc.id}/transfer`, { to: to.id }), 200, "offering");
-    expectStatus(await to.api.post(`/v1/transfers/${offer.id}/accept`), 200, "accepting");
-    assert.deepEqual(expectStatus(await to.api.get(`/v1/docs/${doc.id}/versions`), 200, "versions").versions.map(v => v.seq), versionsBefore, "every version is still there");
-    assert.deepEqual(expectStatus(await to.api.get(`/v1/docs/${doc.id}/threads`), 200, "threads").threads.map(t => t.comments[0].body), ["Why first?"]);
-    const sharing = expectStatus(await to.api.get(`/v1/docs/${doc.id}/sharing`), 200, "who has it");
+    expectStatus(await from.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Second.", new: "Second, edited." }] }), 200, "an edit");
+    expectStatus(await to.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "First." }, body: "Why first?" }), 201, "a comment");
+    const versionsBefore = expectStatus(await from.api.get(`/docs/${doc.id}/versions`), 200, "versions").versions.map(v => v.seq);
+    const offer = expectStatus(await from.api.post(`/docs/${doc.id}/transfer`, { to: to.id }), 200, "offering");
+    expectStatus(await to.api.post(`/transfers/${offer.id}/accept`), 200, "accepting");
+    assert.deepEqual(expectStatus(await to.api.get(`/docs/${doc.id}/versions`), 200, "versions").versions.map(v => v.seq), versionsBefore, "every version is still there");
+    assert.deepEqual(expectStatus(await to.api.get(`/docs/${doc.id}/threads`), 200, "threads").threads.map(t => t.comments[0].body), ["Why first?"]);
+    const sharing = expectStatus(await to.api.get(`/docs/${doc.id}/sharing`), 200, "who has it");
     assert.equal(sharing.owner.uuid, to.uuid);
     assert.deepEqual(sharing.members.map(m => [m.account?.uuid, m.role]), [[from.uuid, "editor"]], "the previous owner is an editor, and the new owner isn't also a member");
   });
@@ -1742,16 +1742,16 @@ describe("transfers", () => {
     const owner = await carbon("owner");
     const writer = await silicon(owner, "taker");
     const doc = await newDoc(owner, { title: "For the Silicon", markdown: "Over to you." });
-    const offer = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: writer.id }), 200, "offering to a Silicon");
+    const offer = expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: writer.id }), 200, "offering to a Silicon");
     assert.equal(offer.to.kind, "silicon");
     assert.deepEqual(ids((await transfersOf(writer)).incoming), [offer.id]);
-    expectStatus(await writer.api.post(`/v1/transfers/${offer.id}/accept`), 200, "the Silicon accepting");
+    expectStatus(await writer.api.post(`/transfers/${offer.id}/accept`), 200, "the Silicon accepting");
     const now = await getDoc(writer, doc.id);
     assert.equal(now.owner.uuid, writer.uuid);
     assert.equal(now.owner.kind, "silicon");
     assert.equal((await getDoc(owner, doc.id)).role, "editor");
     await trashDoc(writer, doc.id);
-    expectStatus(await writer.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "the Silicon deleting it permanently");
+    expectStatus(await writer.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "the Silicon deleting it permanently");
   });
 });
 
@@ -1873,9 +1873,9 @@ describe("activity and undo", () => {
     await share(owner, "docs", doc.id, viewer, "viewer");
     await share(owner, "folders", folder.id, viewer, "viewer");
     await patchDoc(owner, doc.id, { title: "After" });
-    expectError(await viewer.api.get(`/v1/docs/${doc.id}/activity`), 403, "forbidden", "a viewer reading the doc's history");
-    expectError(await viewer.api.get(`/v1/folders/${folder.id}/activity`), 403, "forbidden", "a viewer reading the folder's history");
-    expectError(await stranger.api.get(`/v1/docs/${doc.id}/activity`), 404, "not_found", "a stranger reading the doc's history");
+    expectError(await viewer.api.get(`/docs/${doc.id}/activity`), 403, "forbidden", "a viewer reading the doc's history");
+    expectError(await viewer.api.get(`/folders/${folder.id}/activity`), 403, "forbidden", "a viewer reading the folder's history");
+    expectError(await stranger.api.get(`/docs/${doc.id}/activity`), 404, "not_found", "a stranger reading the doc's history");
     const rename = findEvent(await activity(editor, "docs", doc.id), "doc.renamed");
     expectError(await undo(viewer, rename.id), 403, "forbidden", "a viewer undoing the rename");
     expectError(await undo(stranger, rename.id), 404, "not_found", "a stranger undoing the rename");
@@ -1893,7 +1893,7 @@ describe("activity and undo", () => {
     const friend = await carbon("friend");
     const doc = await newDoc(owner, { title: "Shared" });
     await share(owner, "docs", doc.id, friend, "viewer");
-    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: friend.id }), 200, "an offer");
+    expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: friend.id }), 200, "an offer");
     const events = await activity(owner, "docs", doc.id);
     for (const kind of ["share.added", "transfer.started"]) {
       const event = findEvent(events, kind);
@@ -1932,8 +1932,8 @@ describe("activity and undo", () => {
     const answer = await undo(owner, move.id);
     const now = await getDoc(owner, doc.id);
     const visible = ids((await library(owner)).docs).includes(doc.id) || ids((await library(owner, { view: "trash" })).docs).includes(doc.id);
-    expectStatus(await owner.api.del(`/v1/folders/${folder.id}/permanently?confirm=${folder.id}`), 204, "deleting the old folder for good");
-    const afterPurge = await owner.api.get(`/v1/docs/${doc.id}`);
+    expectStatus(await owner.api.del(`/folders/${folder.id}/permanently?confirm=${folder.id}`), 204, "deleting the old folder for good");
+    const afterPurge = await owner.api.get(`/docs/${doc.id}`);
     assert.ok(
       visible && afterPurge.status === 200,
       `undoing the move answered ${answer.status} ${show(answer.body)} and put the doc into “${folder.name}”, which is in the trash (folder_id ${now.folder_id}, deleted_at ${now.deleted_at}): it was ${visible ? "" : "neither at the top level nor in the trash, and "}after deleting that folder for good, opening the doc, which was never put in the trash, answers ${afterPurge.status}`,
@@ -1951,8 +1951,8 @@ describe("activity and undo", () => {
     const answer = await undo(owner, move.id);
     const now = await getFolder(owner, child.id);
     const visible = ids((await library(owner)).folders).includes(child.id) || ids((await library(owner, { view: "trash" })).folders).includes(child.id);
-    expectStatus(await owner.api.del(`/v1/folders/${parent.id}/permanently?confirm=${parent.id}`), 204, "deleting the old parent for good");
-    const afterPurge = [(await owner.api.get(`/v1/folders/${child.id}`)).status, (await owner.api.get(`/v1/docs/${doc.id}`)).status];
+    expectStatus(await owner.api.del(`/folders/${parent.id}/permanently?confirm=${parent.id}`), 204, "deleting the old parent for good");
+    const afterPurge = [(await owner.api.get(`/folders/${child.id}`)).status, (await owner.api.get(`/docs/${doc.id}`)).status];
     assert.ok(
       visible && afterPurge.every(status => status === 200),
       `undoing the move answered ${answer.status} and put “Child” into “Old parent”, which is in the trash (parent_id ${now.parent_id}, deleted_at ${now.deleted_at}): it was ${visible ? "" : "neither at the top level nor in the trash, and "}after deleting “Old parent” for good, the folder and its doc answer ${afterPurge.join(" and ")}`,
@@ -1966,8 +1966,8 @@ describe("activity and undo", () => {
     const doc = await newDoc(owner, { title: "Leaving", folder_id: folder.id });
     const sub = await newFolder(owner, "Leaving too", folder.id);
     for (const [kind, id] of [["docs", doc.id], ["folders", sub.id]]) {
-      const offer = expectStatus(await owner.api.post(`/v1/${kind}/${id}/transfer`, { to: taker.id }), 200, `offering ${id}`);
-      expectStatus(await taker.api.post(`/v1/transfers/${offer.id}/accept`), 200, `accepting ${id}`);
+      const offer = expectStatus(await owner.api.post(`/${kind}/${id}/transfer`, { to: taker.id }), 200, `offering ${id}`);
+      expectStatus(await taker.api.post(`/transfers/${offer.id}/accept`), 200, `accepting ${id}`);
     }
     const listing = await library(owner, { folder: folder.id });
     assert.deepEqual([listing.docs, listing.folders], [[], []], "both left the folder");
@@ -1983,7 +1983,7 @@ describe("activity and undo", () => {
     const folder = await newFolder(owner, "Team");
     await share(owner, "folders", folder.id, editor, "editor");
     const made = await newDoc(editor, { title: "Made by mistake", folder_id: folder.id });
-    const sub = expectStatus(await editor.api.post("/v1/folders", { name: "Made by mistake too", parent_id: folder.id }), 201, "the editor making a folder");
+    const sub = expectStatus(await editor.api.post("/folders", { name: "Made by mistake too", parent_id: folder.id }), 201, "the editor making a folder");
     const offered = [];
     for (const [kind, id] of [["docs", made.id], ["folders", sub.id]]) {
       for (const event of await activity(editor, kind, id)) {
@@ -2038,7 +2038,7 @@ describe("library views and listings", () => {
     assert.equal(mine.folder, null);
     assert.deepEqual(ids(mine.folders), [alpha.id, beta.id, gamma.id], "folders by name, ignoring case");
     assert.deepEqual(ids(mine.docs), [d2.id, d1.id], "docs, newest first");
-    expectStatus(await owner.api.post(`/v1/docs/${d1.id}/edits`, { edits: [{ old: "one", new: "one, edited" }] }), 200, "editing d1");
+    expectStatus(await owner.api.post(`/docs/${d1.id}/edits`, { edits: [{ old: "one", new: "one, edited" }] }), 200, "editing d1");
     mine = await library(owner);
     assert.deepEqual(ids(mine.docs), [d1.id, d2.id], "the doc edited last comes first (and mine is the default view)");
     assert.deepEqual(ids((await library(owner, { view: "mine", folder: "root" })).docs), [d1.id, d2.id], "folder root is the top level");
@@ -2144,16 +2144,16 @@ describe("library views and listings", () => {
     const asMember = await library(member, { folder: folder.id });
     assert.equal(asMember.folder.role, "commenter");
     assert.ok(asMember.docs.every(d => d.role === "commenter"));
-    expectError(await stranger.api.get(`/v1/library?folder=${folder.id}`), 404, "not_found", "a stranger listing the folder");
-    expectError(await owner.api.get(`/v1/library?folder=f_doesnotexist000000`), 404, "not_found", "a folder that doesn't exist");
+    expectError(await stranger.api.get(`/library?folder=${folder.id}`), 404, "not_found", "a stranger listing the folder");
+    expectError(await owner.api.get(`/library?folder=f_doesnotexist000000`), 404, "not_found", "a folder that doesn't exist");
   });
 
   test("an unknown view is refused", async () => {
     const me = await carbon("me");
-    expectError(await me.api.get("/v1/library?view=everything"), 422, "invalid", "view=everything");
+    expectError(await me.api.get("/library?view=everything"), 422, "invalid", "view=everything");
   });
 
-  test("GET /v1/docs lists every doc the caller can open, with the highest role they have", async () => {
+  test("GET /docs lists every doc the caller can open, with the highest role they have", async () => {
     const me = await carbon("me");
     const other = await carbon("other");
     const myFolder = await newFolder(me, "Mine");
@@ -2190,7 +2190,7 @@ describe("library views and listings", () => {
     });
   });
 
-  test("GET /v1/folders lists every folder the caller can open", async () => {
+  test("GET /folders lists every folder the caller can open", async () => {
     const me = await carbon("me");
     const other = await carbon("other");
     const mine = await newFolder(me, "Mine");
@@ -2238,7 +2238,7 @@ describe("search", () => {
     const word = `quokka${unique()}`;
     const privateDoc = await newDoc(other, { title: "Private", markdown: `A private ${word}.` });
     const publicDoc = await newDoc(other, { title: "Public", markdown: `A public ${word}.` });
-    expectStatus(await other.api.put(`/v1/docs/${publicDoc.id}/public`, { access: "view" }), 200, "making it public");
+    expectStatus(await other.api.put(`/docs/${publicDoc.id}/public`, { access: "view" }), 200, "making it public");
     const sharedDoc = await newDoc(other, { title: "Shared", markdown: `A shared ${word}.` });
     await share(other, "docs", sharedDoc.id, me, "viewer");
     const folder = await newFolder(other, "Shared folder");
@@ -2267,7 +2267,7 @@ describe("search", () => {
     await newDoc(me, { title: "Plain title", markdown: "Plain text without wildcards." });
     await eventually(async () => assert.equal((await search(me, "wildcards")).length, 1));
     for (const q of ["", "   ", "%", "_", "%%", "\\"]) assert.deepEqual(await search(me, q), [], `searching ${JSON.stringify(q)}`);
-    expectStatus(await me.api.get("/v1/search"), 200, "searching without q");
+    expectStatus(await me.api.get("/search"), 200, "searching without q");
   });
 
   test("a renamed doc is found by its new title, not its old one", async () => {
@@ -2280,7 +2280,7 @@ describe("search", () => {
   });
 
   test("search needs signing in", async () => {
-    expectError(await anonymous.get("/v1/search?q=anything"), 401, "unauthorized", "an anonymous search");
+    expectError(await anonymous.get("/search?q=anything"), 401, "unauthorized", "an anonymous search");
   });
 
   test("search stops finding a doc once the caller loses access to it", async () => {
@@ -2293,8 +2293,8 @@ describe("search", () => {
     const directShare = await share(other, "docs", direct.id, me, "viewer");
     const folderShare = await share(other, "folders", folder.id, me, "viewer");
     assert.deepEqual(sorted(ids((await search(me, word)).map(r => r.doc))), sorted([direct.id, inFolder.id]));
-    expectStatus(await other.api.del(`/v1/docs/${direct.id}/sharing/${directShare.id}`), 204, "unsharing the doc");
-    expectStatus(await other.api.del(`/v1/folders/${folder.id}/sharing/${folderShare.id}`), 204, "unsharing the folder");
+    expectStatus(await other.api.del(`/docs/${direct.id}/sharing/${directShare.id}`), 204, "unsharing the doc");
+    expectStatus(await other.api.del(`/folders/${folder.id}/sharing/${folderShare.id}`), 204, "unsharing the folder");
     assert.deepEqual(await search(me, word), []);
   });
 
@@ -2303,10 +2303,10 @@ describe("search", () => {
     const u = unique();
     const nul = "\u0000";
     const answers = {
-      "a doc titled with it": await me.api.post("/v1/docs", { title: `Title${nul}${u}` }),
-      "a folder named with it": await me.api.post("/v1/folders", { name: `Folder${nul}${u}` }),
-      "a search for it": await me.api.get(`/v1/search?${new URLSearchParams({ q: `word${nul}${u}` })}`),
-      "a [[link]] to it": await me.api.get(`/v1/links?${new URLSearchParams({ title: `Title${nul}${u}` })}`),
+      "a doc titled with it": await me.api.post("/docs", { title: `Title${nul}${u}` }),
+      "a folder named with it": await me.api.post("/folders", { name: `Folder${nul}${u}` }),
+      "a search for it": await me.api.get(`/search?${new URLSearchParams({ q: `word${nul}${u}` })}`),
+      "a [[link]] to it": await me.api.get(`/links?${new URLSearchParams({ title: `Title${nul}${u}` })}`),
     };
     const broken = Object.entries(answers).filter(([, r]) => r.status >= 500).map(([what, r]) => `${what}: ${r.status} ${r.body?.error?.code}`);
     assert.deepEqual(broken, [], "server errors (the service log says: invalid byte sequence for encoding \"UTF8\": 0x00)");
@@ -2349,8 +2349,8 @@ describe("backlinks and links", () => {
     assert.deepEqual(await backlinks(me, target.id), [theirs.id], "once shared, it is");
     await trashDoc(other, theirs.id);
     assert.deepEqual(await backlinks(me, target.id), [], "not while it is in the trash");
-    expectError(await other.api.get(`/v1/docs/${target.id}/backlinks`), 404, "not_found", "a stranger reading backlinks");
-    expectError(await anonymous.get(`/v1/docs/${target.id}/backlinks`), 401, "unauthorized", "an anonymous caller reading backlinks");
+    expectError(await other.api.get(`/docs/${target.id}/backlinks`), 404, "not_found", "a stranger reading backlinks");
+    expectError(await anonymous.get(`/docs/${target.id}/backlinks`), 401, "unauthorized", "an anonymous caller reading backlinks");
   });
 
   test("an untitled doc is linked to by its first line", async () => {
@@ -2381,7 +2381,7 @@ describe("backlinks and links", () => {
     await patchDoc(me, older.id, { title: `Twin ${u}, renamed` });
     await patchDoc(me, older.id, { title: `Twin ${u}` });
     assert.equal((await resolveLink(me, `Twin ${u}`))?.id, older.id);
-    expectError(await anonymous.get(`/v1/links?title=x`), 401, "unauthorized", "an anonymous caller resolving a link");
+    expectError(await anonymous.get(`/links?title=x`), 401, "unauthorized", "an anonymous caller resolving a link");
   });
 
   test("a doc's backlinks drop a doc once its link is gone", async () => {
@@ -2390,7 +2390,7 @@ describe("backlinks and links", () => {
     const target = await newDoc(me, { title: `Glossary ${u}` });
     const linking = await newDoc(me, { title: "Linking", markdown: `See the [[Glossary ${u}]].` });
     assert.deepEqual(await backlinks(me, target.id), [linking.id]);
-    expectStatus(await me.api.post(`/v1/docs/${linking.id}/edits`, { edits: [{ old: `[[Glossary ${u}]]`, new: "glossary" }] }), 200, "removing the link");
+    expectStatus(await me.api.post(`/docs/${linking.id}/edits`, { edits: [{ old: `[[Glossary ${u}]]`, new: "glossary" }] }), 200, "removing the link");
     assert.deepEqual(await backlinks(me, target.id), [], "an edit through the API is reflected as soon as it answers");
     const relinked = await newDoc(me, { title: "Relinking", markdown: `Back to [[Glossary ${u}]].` });
     assert.deepEqual(await backlinks(me, target.id), [relinked.id]);
@@ -2420,7 +2420,7 @@ describe("backlinks and links", () => {
   test("an empty [[ ]] link resolves to nothing", async () => {
     const me = await carbon("me");
     await newDoc(me, {});
-    for (const query of ["/v1/links?title=", "/v1/links?title=%20%20", "/v1/links"]) {
+    for (const query of ["/links?title=", "/links?title=%20%20", "/links"]) {
       const answer = expectStatus(await me.api.get(query), 200, query);
       assert.equal(answer.doc, null, `${query} resolved to ${answer.doc?.id} (“${answer.doc?.title}”)`);
     }
@@ -2446,23 +2446,23 @@ describe("Silicons", () => {
     assert.deepEqual(ids((await library(writer, { folder: work.id })).docs), [doc.id]);
     assert.deepEqual(ids((await library(writer)).folders), [work.id]);
     assert.deepEqual(ids((await search(writer, word)).map(r => r.doc)), [doc.id]);
-    const copy = expectStatus(await writer.api.post(`/v1/docs/${doc.id}/copy`, {}), 201, "the Silicon copying its doc");
+    const copy = expectStatus(await writer.api.post(`/docs/${doc.id}/copy`, {}), 201, "the Silicon copying its doc");
     assert.equal(copy.title, "Copy of Report, final");
     const rename = findEvent(await activity(writer, "docs", doc.id), "doc.renamed");
     expectStatus(await undo(writer, rename.id), 200, "the Silicon undoing its rename");
     assert.equal((await getDoc(writer, doc.id)).title, "Report");
     await trashFolder(writer, work.id);
     assert.deepEqual(ids((await library(writer, { view: "trash" })).folders), [work.id]);
-    expectError(await custodian.api.get(`/v1/docs/${doc.id}`), 404, "not_found", "its custodian opening the Silicon's doc, never shared with them");
+    expectError(await custodian.api.get(`/docs/${doc.id}`), 404, "not_found", "its custodian opening the Silicon's doc, never shared with them");
     await restoreFolder(writer, work.id);
     assert.equal((await getDoc(writer, doc.id)).folder_id, work.id);
-    const offer = expectStatus(await writer.api.post(`/v1/docs/${copy.id}/transfer`, { to: custodian.id }), 200, "the Silicon offering the copy to its custodian");
-    expectStatus(await custodian.api.post(`/v1/transfers/${offer.id}/accept`), 200, "the custodian accepting");
+    const offer = expectStatus(await writer.api.post(`/docs/${copy.id}/transfer`, { to: custodian.id }), 200, "the Silicon offering the copy to its custodian");
+    expectStatus(await custodian.api.post(`/transfers/${offer.id}/accept`), 200, "the custodian accepting");
     assert.equal((await getDoc(custodian, copy.id)).owner.uuid, custodian.uuid);
     assert.equal((await getDoc(writer, copy.id)).role, "editor", "the Silicon keeps edit access");
     await trashDoc(writer, doc.id);
-    expectStatus(await writer.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "the Silicon deleting its doc for good");
-    expectError(await writer.api.get(`/v1/docs/${doc.id}`), 404, "not_found", "the doc after it was deleted for good");
+    expectStatus(await writer.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "the Silicon deleting its doc for good");
+    expectError(await writer.api.get(`/docs/${doc.id}`), 404, "not_found", "the doc after it was deleted for good");
   });
 });
 
@@ -2473,12 +2473,12 @@ describe("Silicons", () => {
 describe("errors", () => {
   test("a body of the wrong type is answered in the API's error shape", async () => {
     const me = await carbon("me");
-    expectError(await me.api.post("/v1/docs", { title: 5 }), 422, "invalid", "a numeric title");
+    expectError(await me.api.post("/docs", { title: 5 }), 422, "invalid", "a numeric title");
   });
 
   test("a body missing a required field is answered in the API's error shape", async () => {
     const me = await carbon("me");
-    expectError(await me.api.post("/v1/folders", {}), 422, "invalid", "a folder without a name");
+    expectError(await me.api.post("/folders", {}), 422, "invalid", "a folder without a name");
   });
 
   test("a malformed event id is answered in the API's error shape", async () => {
@@ -2496,9 +2496,9 @@ describe("personal archive", () => {
     const outsider = await carbon("archive-outsider");
     const doc = await newDoc(owner, { title: "An archived draft", markdown: "Keep this content." });
     await share(owner, "docs", doc.id, viewer, "viewer");
-    const archive = (who, archived) => who.api.put(`/v1/docs/${doc.id}/archive`, { archived });
+    const archive = (who, archived) => who.api.put(`/docs/${doc.id}/archive`, { archived });
     expectError(await archive(outsider, true), 404, "not_found", "no archive without access");
-    expectError(await anonymous.put(`/v1/docs/${doc.id}/archive`, { archived: true }), 401, null, "archive requires a session");
+    expectError(await anonymous.put(`/docs/${doc.id}/archive`, { archived: true }), 401, null, "archive requires a session");
     expectStatus(await archive(viewer, true), 200, "viewer archives personally");
     expectStatus(await archive(viewer, true), 200, "repeated archive is safe");
     assert.equal((await getDoc(viewer, doc.id)).archived, true);
@@ -2519,10 +2519,10 @@ describe("personal archive", () => {
     await restoreDoc(owner, doc.id);
     assert.deepEqual(ids((await library(owner, { view: "archive" })).docs), [doc.id]);
     expectStatus(await archive(viewer, true), 200, "archive before losing access");
-    const sharing = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/sharing`), 200, "members");
+    const sharing = expectStatus(await owner.api.get(`/docs/${doc.id}/sharing`), 200, "members");
     const member = sharing.members.find(m => m.account?.uuid === viewer.uuid);
     assert.ok(member, "shared member exists");
-    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${member.id}`), 204, "revoke viewer");
+    expectStatus(await owner.api.del(`/docs/${doc.id}/sharing/${member.id}`), 204, "revoke viewer");
     assert.deepEqual(ids((await library(viewer, { view: "archive" })).docs), []);
   });
 
@@ -2532,8 +2532,8 @@ describe("personal archive", () => {
     const nested = await newFolder(owner, "Nested", root.id);
     const child = await newDoc(owner, { title: "Child", folder_id: nested.id });
     const independent = await newDoc(owner, { title: "Independently archived", folder_id: root.id });
-    expectStatus(await owner.api.put(`/v1/docs/${independent.id}/archive`, { archived: true }), 200, "child archive");
-    expectStatus(await owner.api.put(`/v1/folders/${root.id}/archive`, { archived: true }), 200, "folder archive");
+    expectStatus(await owner.api.put(`/docs/${independent.id}/archive`, { archived: true }), 200, "child archive");
+    expectStatus(await owner.api.put(`/folders/${root.id}/archive`, { archived: true }), 200, "folder archive");
     assert.ok(!ids((await library(owner)).folders).includes(root.id));
     assert.deepEqual(ids((await library(owner, { view: "recent" })).docs), []);
     assert.deepEqual(ids((await library(owner, { view: "archive" })).folders), [root.id]);
@@ -2542,7 +2542,7 @@ describe("personal archive", () => {
     assert.deepEqual(ids((await library(owner, { folder: root.id })).docs), []);
     const later = await newDoc(owner, { title: "New inside archive", folder_id: nested.id });
     assert.deepEqual(ids((await library(owner, { view: "recent" })).docs), []);
-    expectStatus(await owner.api.put(`/v1/folders/${root.id}/archive`, { archived: false }), 200, "folder unarchive");
+    expectStatus(await owner.api.put(`/folders/${root.id}/archive`, { archived: false }), 200, "folder unarchive");
     assert.deepEqual(sorted(ids((await library(owner, { view: "recent" })).docs)), sorted([child.id, later.id]));
     assert.deepEqual(ids((await library(owner, { view: "archive" })).docs), [independent.id]);
   });

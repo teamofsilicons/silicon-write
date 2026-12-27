@@ -121,14 +121,14 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
   const download = (format: string) => {
     // A download, not a page: a link the browser saves.
     const link = document.createElement("a");
-    link.href = `/api/v1/docs/${seg(doc.id)}/export?format=${format}`;
+    link.href = `/api/docs/${seg(doc.id)}/export?format=${format}`;
     link.download = "";
     link.click();
   };
 
   const copy = async () => {
     try {
-      const created = await api.post<Doc>(`/v1/docs/${seg(doc.id)}/copy`, {});
+      const created = await api.post<Doc>(`/docs/${seg(doc.id)}/copy`, {});
       router.push(`/d/${created.id}`);
     } catch (error) {
       notifyError(error, "The copy couldn't be made");
@@ -137,7 +137,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
 
   const trash = async () => {
     try {
-      await api.delete(`/v1/docs/${seg(doc.id)}`);
+      await api.delete(`/docs/${seg(doc.id)}`);
       notify.success("Moved to the trash", "You can restore it from the trash at any time.");
       router.push("/library");
     } catch (error) {
@@ -147,7 +147,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
 
   const restore = async () => {
     try {
-      await api.post(`/v1/docs/${seg(doc.id)}/restore`);
+      await api.post(`/docs/${seg(doc.id)}/restore`);
       window.location.reload();
     } catch (error) {
       notifyError(error, "The doc couldn't be restored");
@@ -159,7 +159,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
     form.append("file", file, file.name);
     const toast = notify.loading("Opening the file", file.name);
     try {
-      await upload(`/v1/docs/${seg(doc.id)}/import`, form);
+      await upload(`/docs/${seg(doc.id)}/import`, form);
       notify.update(toast, { type: "success", title: "The file is now this doc's latest version", description: "The earlier version is in the history." });
     } catch (error) {
       notify.dismiss(toast);
@@ -300,7 +300,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
             {account ? (
               <DropdownMenuItem icon={doc.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />} onSelect={() => void (async () => {
                 try {
-                  await api.put(`/v1/docs/${seg(doc.id)}/archive`, { archived: !doc.archived });
+                  await api.put(`/docs/${seg(doc.id)}/archive`, { archived: !doc.archived });
                   client.setQueryData<Doc>(keys.doc(doc.id), current => current ? { ...current, archived: !doc.archived } : current);
                   refreshLibrary();
                   notify.success(doc.archived ? "Moved out of Archive" : "Archived in your library");
@@ -359,7 +359,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
           owner={doc.owner.uuid}
           current={doc.folder_id}
           onMove={async folder => {
-            await api.patch(`/v1/docs/${seg(doc.id)}`, { folder_id: folder });
+            await api.patch(`/docs/${seg(doc.id)}`, { folder_id: folder });
             client.invalidateQueries({ queryKey: keys.doc(doc.id) });
             refreshLibrary();
           }}

@@ -23,7 +23,7 @@ test("links open in a new page and their active chip can open, edit and unlink",
     await stubTargets(context);
     const page = await context.newPage();
     await signIn(page, runAccounts().carbon.email, "/library");
-    const created = await page.request.post("/api/v1/docs", {
+    const created = await page.request.post("/api/docs", {
       headers: sameOrigin(),
       data: { title: "Link interactions", markdown: `Before [destination](${ORIGINAL}) after.\n` },
     });
@@ -47,10 +47,10 @@ test("links open in a new page and their active chip can open, edit and unlink",
     await address.fill(EDITED);
     await page.getByRole("button", { name: "Save link" }).click();
     await expect(link).toHaveAttribute("href", EDITED);
-    await expect.poll(async () => (await (await page.request.get(`/api/v1/docs/${doc.id}/markdown`)).json() as { markdown: string }).markdown).toContain(`[destination](${EDITED})`);
+    await expect.poll(async () => (await (await page.request.get(`/api/docs/${doc.id}/markdown`)).json() as { markdown: string }).markdown).toContain(`[destination](${EDITED})`);
 
     // A public reader can open the link without gaining edit or unlink actions.
-    const publicAccess = await page.request.put(`/api/v1/docs/${doc.id}/public`, { headers: sameOrigin(), data: { access: "view" } });
+    const publicAccess = await page.request.put(`/api/docs/${doc.id}/public`, { headers: sameOrigin(), data: { access: "view" } });
     expect(publicAccess.status()).toBe(200);
     reader = await browser.newContext({ baseURL: BASE });
     await stubTargets(reader);
@@ -72,7 +72,7 @@ test("links open in a new page and their active chip can open, edit and unlink",
     await chip.getByRole("button", { name: "Unlink" }).click();
     await expect(editor.getByText("destination")).toBeVisible();
     await expect(editor.getByRole("link", { name: "destination" })).toHaveCount(0);
-    await expect.poll(async () => (await (await page.request.get(`/api/v1/docs/${doc.id}/markdown`)).json() as { markdown: string }).markdown).toContain("Before destination after.");
+    await expect.poll(async () => (await (await page.request.get(`/api/docs/${doc.id}/markdown`)).json() as { markdown: string }).markdown).toContain("Before destination after.");
   } finally {
     await reader?.close();
     await context.close();
@@ -84,7 +84,7 @@ test("link editing never applies to the wrong text after concurrent changes", as
   try {
     const first = await context.newPage();
     await signIn(first, runAccounts().carbon.email, "/library");
-    const created = await first.request.post("/api/v1/docs", {
+    const created = await first.request.post("/api/docs", {
       headers: sameOrigin(),
       data: { title: "Concurrent link editing", markdown: `Before [destination](${ORIGINAL}) after.\n` },
     });
@@ -118,7 +118,7 @@ test("link editing never applies to the wrong text after concurrent changes", as
     }
     await first.getByRole("button", { name: "Save link" }).click();
     await expect(firstEditor.getByRole("link", { name: "destination" })).toHaveAttribute("href", EDITED);
-    await expect.poll(async () => (await (await first.request.get(`/api/v1/docs/${id}/markdown`)).json() as { markdown: string }).markdown).toContain(`Prefix Before [destination](${EDITED}) after.`);
+    await expect.poll(async () => (await (await first.request.get(`/api/docs/${id}/markdown`)).json() as { markdown: string }).markdown).toContain(`Prefix Before [destination](${EDITED}) after.`);
 
     await firstEditor.getByRole("link", { name: "destination" }).click();
     await first.getByRole("button", { name: "Edit link" }).click();
@@ -127,7 +127,7 @@ test("link editing never applies to the wrong text after concurrent changes", as
     await second.keyboard.press("Backspace");
     await expect(firstEditor.getByRole("link", { name: "destination" })).toHaveCount(0);
     await expect(first.getByRole("group", { name: "Link options" })).toHaveCount(0);
-    await expect.poll(async () => (await (await first.request.get(`/api/v1/docs/${id}/markdown`)).json() as { markdown: string }).markdown).toContain("Prefix Before after.");
+    await expect.poll(async () => (await (await first.request.get(`/api/docs/${id}/markdown`)).json() as { markdown: string }).markdown).toContain("Prefix Before after.");
   } finally {
     await context.close();
   }

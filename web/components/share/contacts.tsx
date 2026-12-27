@@ -48,7 +48,7 @@ function Contacts() {
   async function connect(connected: boolean) {
     setBusy(true);
     try {
-      await api.put("/v1/contacts/connection", { connected });
+      await api.put("/contacts/connection", { connected });
       await refresh();
     } catch (e) {
       notifyError(e, "Couldn’t change the Contacts connection");
@@ -60,7 +60,7 @@ function Contacts() {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.post("/v1/contacts", { id, name, trust: Number(trust) });
+      await api.post("/contacts", { id, name, trust: Number(trust) });
       setId("");
       setName("");
       setTrust("1");

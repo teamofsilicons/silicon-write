@@ -1,10 +1,10 @@
 /**
  * The browser's way to the app's service: same-origin calls to the API proxy, JSON in and out, errors as ApiError
- * (the service's code, message and hint). Paths are the service's own (`/v1/items`); this sends them to `/api/v1/items`,
+ * (the service's code, message and hint). Paths are the service's own (`/items`); this sends them to `/api/items`,
  * where the server adds the bearer token from the sealed session. The browser never holds a token.
  *
- *   const items = await api.get<Item[]>("/v1/items", { query: { q: "notes" } });
- *   await api.post("/v1/items", { title: "Write the report" }, { idempotencyKey: true });
+ *   const items = await api.get<Item[]>("/items", { query: { q: "notes" } });
+ *   await api.post("/items", { title: "Write the report" }, { idempotencyKey: true });
  *
  * Before a call, the session keeper (lib/client/session.ts) refreshes the sign-in once if it is about to expire, so
  * many calls at once never race to refresh it. A 401 means the sign-in ended (the proxy cleared it): the keeper sends
@@ -99,7 +99,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
  * site, whose host refuses large bodies: this site only fetches the address, which works once and for two minutes.
  */
 export async function upload<T>(path: string, form: FormData): Promise<T> {
-  const { url } = await request<{ url: string }>("/v1/uploads", { body: { path } });
+  const { url } = await request<{ url: string }>("/uploads", { body: { path } });
   let response: Response;
   try {
     response = await fetch(url, { method: "POST", body: form, headers: { Accept: "application/json" }, credentials: "omit", cache: "no-store" });

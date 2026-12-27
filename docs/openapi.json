@@ -69,10 +69,10 @@
         }
       }
     },
-    "/v1/interface-api": {
+    "/interface-api": {
       "get": {
         "operationId": "service_interface_guide",
-        "summary": "GET /v1/interface-api",
+        "summary": "GET /interface-api",
         "tags": [
           "Service"
         ],
@@ -119,10 +119,10 @@
         }
       }
     },
-    "/v1/me": {
+    "/me": {
       "get": {
         "operationId": "library_me",
-        "summary": "GET /v1/me",
+        "summary": "GET /me",
         "tags": [
           "Library"
         ],
@@ -151,10 +151,10 @@
         }
       }
     },
-    "/v1/organizations": {
+    "/organizations": {
       "get": {
         "operationId": "organizations_me",
-        "summary": "GET /v1/organizations",
+        "summary": "GET /organizations",
         "tags": [
           "Organizations"
         ],
@@ -175,10 +175,10 @@
         }
       }
     },
-    "/v1/organizations/{id}/settings": {
+    "/organizations/{id}/settings": {
       "get": {
         "operationId": "organizations_settings",
-        "summary": "GET /v1/organizations/{id}/settings",
+        "summary": "GET /organizations/{id}/settings",
         "tags": [
           "Organizations"
         ],
@@ -210,7 +210,7 @@
       },
       "put": {
         "operationId": "organizations_update",
-        "summary": "PUT /v1/organizations/{id}/settings",
+        "summary": "PUT /organizations/{id}/settings",
         "tags": [
           "Organizations"
         ],
@@ -251,10 +251,10 @@
         }
       }
     },
-    "/v1/people": {
+    "/people": {
       "get": {
         "operationId": "people_list",
-        "summary": "GET /v1/people",
+        "summary": "GET /people",
         "tags": [
           "People"
         ],
@@ -333,10 +333,10 @@
         }
       }
     },
-    "/v1/people/lookup": {
+    "/people/lookup": {
       "get": {
         "operationId": "people_lookup",
-        "summary": "GET /v1/people/lookup",
+        "summary": "GET /people/lookup",
         "tags": [
           "People"
         ],
@@ -375,10 +375,10 @@
         }
       }
     },
-    "/v1/contacts/connection": {
+    "/contacts/connection": {
       "get": {
         "operationId": "people_connection",
-        "summary": "GET /v1/contacts/connection",
+        "summary": "GET /contacts/connection",
         "tags": [
           "People"
         ],
@@ -400,7 +400,7 @@
       },
       "put": {
         "operationId": "people_set_connection",
-        "summary": "PUT /v1/contacts/connection",
+        "summary": "PUT /contacts/connection",
         "tags": [
           "People"
         ],
@@ -431,10 +431,10 @@
         }
       }
     },
-    "/v1/contacts": {
+    "/contacts": {
       "post": {
         "operationId": "people_save",
-        "summary": "POST /v1/contacts",
+        "summary": "POST /contacts",
         "tags": [
           "People"
         ],
@@ -491,10 +491,10 @@
         }
       }
     },
-    "/v1/contacts/photos/{id}": {
+    "/contacts/photos/{id}": {
       "get": {
         "operationId": "people_photo",
-        "summary": "GET /v1/contacts/photos/{id}",
+        "summary": "GET /contacts/photos/{id}",
         "tags": [
           "People"
         ],
@@ -526,10 +526,10 @@
         }
       }
     },
-    "/v1/ting": {
+    "/ting": {
       "get": {
         "operationId": "ting_sessions_config",
-        "summary": "GET /v1/ting",
+        "summary": "GET /ting",
         "tags": [
           "Ting"
         ],
@@ -563,10 +563,10 @@
         }
       }
     },
-    "/v1/ting/live": {
+    "/ting/live": {
       "get": {
         "operationId": "ting_sessions_connect",
-        "summary": "GET /v1/ting/live",
+        "summary": "GET /ting/live",
         "tags": [
           "Ting"
         ],
@@ -581,10 +581,10 @@
         }
       }
     },
-    "/v1/docs/{id}/notifications": {
+    "/docs/{id}/notifications": {
       "post": {
         "operationId": "ting_sessions_watch",
-        "summary": "POST /v1/docs/{id}/notifications",
+        "summary": "POST /docs/{id}/notifications",
         "tags": [
           "Ting"
         ],
@@ -670,10 +670,10 @@
         }
       }
     },
-    "/v1/library": {
+    "/library": {
       "get": {
         "operationId": "library_library",
-        "summary": "GET /v1/library",
+        "summary": "GET /library",
         "tags": [
           "Library"
         ],
@@ -719,10 +719,10 @@
         }
       }
     },
-    "/v1/docs": {
+    "/docs": {
       "get": {
         "operationId": "library_all_docs",
-        "summary": "GET /v1/docs",
+        "summary": "GET /docs",
         "tags": [
           "Library"
         ],
@@ -755,7 +755,7 @@
       },
       "post": {
         "operationId": "library_new_doc",
-        "summary": "POST /v1/docs",
+        "summary": "POST /docs",
         "tags": [
           "Library"
         ],
@@ -797,10 +797,10 @@
         }
       }
     },
-    "/v1/docs/import": {
+    "/docs/import": {
       "post": {
         "operationId": "content_import_new",
-        "summary": "POST /v1/docs/import",
+        "summary": "POST /docs/import",
         "tags": [
           "Content"
         ],
@@ -846,10 +846,10 @@
         }
       }
     },
-    "/v1/docs/{id}": {
+    "/docs/{id}": {
       "get": {
         "operationId": "library_get_doc",
-        "summary": "GET /v1/docs/{id}",
+        "summary": "GET /docs/{id}",
         "tags": [
           "Library"
         ],
@@ -895,7 +895,7 @@
       },
       "patch": {
         "operationId": "library_patch_doc",
-        "summary": "PATCH /v1/docs/{id}",
+        "summary": "PATCH /docs/{id}",
         "tags": [
           "Library"
         ],
@@ -952,7 +952,7 @@
       },
       "delete": {
         "operationId": "library_trash_doc",
-        "summary": "DELETE /v1/docs/{id}",
+        "summary": "DELETE /docs/{id}",
         "tags": [
           "Library"
         ],
@@ -976,10 +976,10 @@
         }
       }
     },
-    "/v1/docs/{id}/archive": {
+    "/docs/{id}/archive": {
       "put": {
         "operationId": "archive_doc",
-        "summary": "PUT /v1/docs/{id}/archive",
+        "summary": "PUT /docs/{id}/archive",
         "tags": [
           "Archive"
         ],
@@ -1040,10 +1040,10 @@
         }
       }
     },
-    "/v1/docs/{id}/restore": {
+    "/docs/{id}/restore": {
       "post": {
         "operationId": "library_restore_doc",
-        "summary": "POST /v1/docs/{id}/restore",
+        "summary": "POST /docs/{id}/restore",
         "tags": [
           "Library"
         ],
@@ -1074,10 +1074,10 @@
         }
       }
     },
-    "/v1/docs/{id}/permanently": {
+    "/docs/{id}/permanently": {
       "delete": {
         "operationId": "library_purge_doc",
-        "summary": "DELETE /v1/docs/{id}/permanently",
+        "summary": "DELETE /docs/{id}/permanently",
         "tags": [
           "Library"
         ],
@@ -1109,10 +1109,10 @@
         }
       }
     },
-    "/v1/docs/{id}/copy": {
+    "/docs/{id}/copy": {
       "post": {
         "operationId": "library_copy_doc",
-        "summary": "POST /v1/docs/{id}/copy",
+        "summary": "POST /docs/{id}/copy",
         "tags": [
           "Library"
         ],
@@ -1164,10 +1164,10 @@
         }
       }
     },
-    "/v1/docs/{id}/convert": {
+    "/docs/{id}/convert": {
       "post": {
         "operationId": "content_convert_pdf",
-        "summary": "POST /v1/docs/{id}/convert",
+        "summary": "POST /docs/{id}/convert",
         "tags": [
           "Content"
         ],
@@ -1198,10 +1198,10 @@
         }
       }
     },
-    "/v1/docs/{id}/original": {
+    "/docs/{id}/original": {
       "get": {
         "operationId": "content_original",
-        "summary": "GET /v1/docs/{id}/original",
+        "summary": "GET /docs/{id}/original",
         "tags": [
           "Content"
         ],
@@ -1247,10 +1247,10 @@
         }
       }
     },
-    "/v1/docs/{id}/import": {
+    "/docs/{id}/import": {
       "post": {
         "operationId": "content_import_into",
-        "summary": "POST /v1/docs/{id}/import",
+        "summary": "POST /docs/{id}/import",
         "tags": [
           "Content"
         ],
@@ -1308,10 +1308,10 @@
         }
       }
     },
-    "/v1/docs/{id}/markdown": {
+    "/docs/{id}/markdown": {
       "get": {
         "operationId": "content_get_markdown",
-        "summary": "GET /v1/docs/{id}/markdown",
+        "summary": "GET /docs/{id}/markdown",
         "tags": [
           "Content"
         ],
@@ -1397,7 +1397,7 @@
       },
       "put": {
         "operationId": "content_put_markdown",
-        "summary": "PUT /v1/docs/{id}/markdown",
+        "summary": "PUT /docs/{id}/markdown",
         "tags": [
           "Content"
         ],
@@ -1475,10 +1475,10 @@
         }
       }
     },
-    "/v1/docs/{id}/prosemirror": {
+    "/docs/{id}/prosemirror": {
       "get": {
         "operationId": "content_get_prosemirror",
-        "summary": "GET /v1/docs/{id}/prosemirror",
+        "summary": "GET /docs/{id}/prosemirror",
         "tags": [
           "Content"
         ],
@@ -1543,10 +1543,10 @@
         }
       }
     },
-    "/v1/docs/{id}/edits": {
+    "/docs/{id}/edits": {
       "post": {
         "operationId": "content_post_edits",
-        "summary": "POST /v1/docs/{id}/edits",
+        "summary": "POST /docs/{id}/edits",
         "tags": [
           "Content"
         ],
@@ -1620,10 +1620,10 @@
         }
       }
     },
-    "/v1/docs/{id}/export": {
+    "/docs/{id}/export": {
       "get": {
         "operationId": "content_export",
-        "summary": "GET /v1/docs/{id}/export",
+        "summary": "GET /docs/{id}/export",
         "tags": [
           "Content"
         ],
@@ -1695,10 +1695,10 @@
         }
       }
     },
-    "/v1/docs/{id}/beautiful-pdf": {
+    "/docs/{id}/beautiful-pdf": {
       "get": {
         "operationId": "content_beautiful_pdf",
-        "summary": "GET /v1/docs/{id}/beautiful-pdf",
+        "summary": "GET /docs/{id}/beautiful-pdf",
         "tags": [
           "Content"
         ],
@@ -1768,10 +1768,10 @@
         "description": "Checks access, then redirects to the site, which draws the PDF. Follow the redirect without the Authorization header; its address works for two minutes."
       }
     },
-    "/v1/docs/{id}/beautiful-pdf/source": {
+    "/docs/{id}/beautiful-pdf/source": {
       "get": {
         "operationId": "content_pdf_source",
-        "summary": "GET /v1/docs/{id}/beautiful-pdf/source",
+        "summary": "GET /docs/{id}/beautiful-pdf/source",
         "description": "For the site that draws the PDF: the doc as HTML, for the ticket in the redirect.",
         "tags": [
           "Content"
@@ -1812,10 +1812,10 @@
         }
       }
     },
-    "/v1/docs/{id}/assets": {
+    "/docs/{id}/assets": {
       "post": {
         "operationId": "content_upload_asset",
-        "summary": "POST /v1/docs/{id}/assets",
+        "summary": "POST /docs/{id}/assets",
         "tags": [
           "Content"
         ],
@@ -1877,10 +1877,10 @@
         }
       }
     },
-    "/v1/docs/{id}/backlinks": {
+    "/docs/{id}/backlinks": {
       "get": {
         "operationId": "content_backlinks",
-        "summary": "GET /v1/docs/{id}/backlinks",
+        "summary": "GET /docs/{id}/backlinks",
         "tags": [
           "Content"
         ],
@@ -1922,10 +1922,10 @@
         }
       }
     },
-    "/v1/docs/{id}/authorship": {
+    "/docs/{id}/authorship": {
       "get": {
         "operationId": "content_authorship",
-        "summary": "GET /v1/docs/{id}/authorship",
+        "summary": "GET /docs/{id}/authorship",
         "tags": [
           "Content"
         ],
@@ -1967,10 +1967,10 @@
         }
       }
     },
-    "/v1/docs/{id}/live": {
+    "/docs/{id}/live": {
       "post": {
         "operationId": "live_ticket",
-        "summary": "POST /v1/docs/{id}/live",
+        "summary": "POST /docs/{id}/live",
         "tags": [
           "Live"
         ],
@@ -2015,10 +2015,10 @@
         }
       }
     },
-    "/v1/docs/{id}/context": {
+    "/docs/{id}/context": {
       "get": {
         "operationId": "events_context",
-        "summary": "GET /v1/docs/{id}/context",
+        "summary": "GET /docs/{id}/context",
         "tags": [
           "Events"
         ],
@@ -2120,10 +2120,10 @@
         }
       }
     },
-    "/v1/docs/{id}/events": {
+    "/docs/{id}/events": {
       "get": {
         "operationId": "events_watch",
-        "summary": "GET /v1/docs/{id}/events",
+        "summary": "GET /docs/{id}/events",
         "tags": [
           "Events"
         ],
@@ -2169,10 +2169,10 @@
         }
       }
     },
-    "/v1/docs/{id}/join": {
+    "/docs/{id}/join": {
       "get": {
         "operationId": "events_join",
-        "summary": "GET /v1/docs/{id}/join",
+        "summary": "GET /docs/{id}/join",
         "tags": [
           "Events"
         ],
@@ -2218,10 +2218,10 @@
         }
       }
     },
-    "/v1/docs/{id}/sharing": {
+    "/docs/{id}/sharing": {
       "get": {
         "operationId": "sharing_doc_members",
-        "summary": "GET /v1/docs/{id}/sharing",
+        "summary": "GET /docs/{id}/sharing",
         "tags": [
           "Sharing"
         ],
@@ -2253,7 +2253,7 @@
       },
       "post": {
         "operationId": "sharing_share_doc",
-        "summary": "POST /v1/docs/{id}/sharing",
+        "summary": "POST /docs/{id}/sharing",
         "tags": [
           "Sharing"
         ],
@@ -2321,10 +2321,10 @@
         }
       }
     },
-    "/v1/docs/{id}/sharing/{member}": {
+    "/docs/{id}/sharing/{member}": {
       "patch": {
         "operationId": "sharing_change_doc_member",
-        "summary": "PATCH /v1/docs/{id}/sharing/{member}",
+        "summary": "PATCH /docs/{id}/sharing/{member}",
         "tags": [
           "Sharing"
         ],
@@ -2387,7 +2387,7 @@
       },
       "delete": {
         "operationId": "sharing_remove_doc_member",
-        "summary": "DELETE /v1/docs/{id}/sharing/{member}",
+        "summary": "DELETE /docs/{id}/sharing/{member}",
         "tags": [
           "Sharing"
         ],
@@ -2419,10 +2419,10 @@
         }
       }
     },
-    "/v1/docs/{id}/public": {
+    "/docs/{id}/public": {
       "put": {
         "operationId": "sharing_set_public",
-        "summary": "PUT /v1/docs/{id}/public",
+        "summary": "PUT /docs/{id}/public",
         "tags": [
           "Sharing"
         ],
@@ -2480,10 +2480,10 @@
         }
       }
     },
-    "/v1/docs/{id}/visits": {
+    "/docs/{id}/visits": {
       "post": {
         "operationId": "visitors_visit",
-        "summary": "POST /v1/docs/{id}/visits",
+        "summary": "POST /docs/{id}/visits",
         "tags": [
           "Visitors"
         ],
@@ -2554,10 +2554,10 @@
         }
       }
     },
-    "/v1/docs/{id}/viewers": {
+    "/docs/{id}/viewers": {
       "get": {
         "operationId": "visitors_list",
-        "summary": "GET /v1/docs/{id}/viewers",
+        "summary": "GET /docs/{id}/viewers",
         "tags": [
           "Visitors"
         ],
@@ -2622,10 +2622,10 @@
         }
       }
     },
-    "/v1/docs/{id}/transfer": {
+    "/docs/{id}/transfer": {
       "post": {
         "operationId": "library_transfer_doc",
-        "summary": "POST /v1/docs/{id}/transfer",
+        "summary": "POST /docs/{id}/transfer",
         "tags": [
           "Library"
         ],
@@ -2674,10 +2674,10 @@
         }
       }
     },
-    "/v1/docs/{id}/threads": {
+    "/docs/{id}/threads": {
       "get": {
         "operationId": "comments_list",
-        "summary": "GET /v1/docs/{id}/threads",
+        "summary": "GET /docs/{id}/threads",
         "tags": [
           "Comments"
         ],
@@ -2733,7 +2733,7 @@
       },
       "post": {
         "operationId": "comments_create",
-        "summary": "POST /v1/docs/{id}/threads",
+        "summary": "POST /docs/{id}/threads",
         "tags": [
           "Comments"
         ],
@@ -2788,10 +2788,10 @@
         }
       }
     },
-    "/v1/docs/{id}/recordings": {
+    "/docs/{id}/recordings": {
       "post": {
         "operationId": "voice_upload",
-        "summary": "POST /v1/docs/{id}/recordings",
+        "summary": "POST /docs/{id}/recordings",
         "tags": [
           "Voice"
         ],
@@ -2841,10 +2841,10 @@
         }
       }
     },
-    "/v1/docs/{id}/recording-uploads": {
+    "/docs/{id}/recording-uploads": {
       "post": {
         "operationId": "voice_begin_upload",
-        "summary": "POST /v1/docs/{id}/recording-uploads",
+        "summary": "POST /docs/{id}/recording-uploads",
         "tags": [
           "Voice"
         ],
@@ -2883,10 +2883,10 @@
         }
       }
     },
-    "/v1/recording-uploads/{id}": {
+    "/recording-uploads/{id}": {
       "put": {
         "operationId": "voice_upload_part",
-        "summary": "PUT /v1/recording-uploads/{id}",
+        "summary": "PUT /recording-uploads/{id}",
         "tags": [
           "Voice"
         ],
@@ -2945,7 +2945,7 @@
       },
       "delete": {
         "operationId": "voice_cancel_upload",
-        "summary": "DELETE /v1/recording-uploads/{id}",
+        "summary": "DELETE /recording-uploads/{id}",
         "tags": [
           "Voice"
         ],
@@ -2969,10 +2969,10 @@
         }
       }
     },
-    "/v1/recording-uploads/{id}/finish": {
+    "/recording-uploads/{id}/finish": {
       "post": {
         "operationId": "voice_finish_upload",
-        "summary": "POST /v1/recording-uploads/{id}/finish",
+        "summary": "POST /recording-uploads/{id}/finish",
         "tags": [
           "Voice"
         ],
@@ -3003,10 +3003,10 @@
         }
       }
     },
-    "/v1/recordings/{id}": {
+    "/recordings/{id}": {
       "get": {
         "operationId": "voice_audio",
-        "summary": "GET /v1/recordings/{id}",
+        "summary": "GET /recordings/{id}",
         "tags": [
           "Voice"
         ],
@@ -3056,10 +3056,10 @@
         }
       }
     },
-    "/v1/recordings/{id}/transcribe": {
+    "/recordings/{id}/transcribe": {
       "post": {
         "operationId": "voice_transcribe",
-        "summary": "POST /v1/recordings/{id}/transcribe",
+        "summary": "POST /recordings/{id}/transcribe",
         "tags": [
           "Voice"
         ],
@@ -3098,10 +3098,10 @@
         }
       }
     },
-    "/v1/docs/{id}/suggestions": {
+    "/docs/{id}/suggestions": {
       "get": {
         "operationId": "versions_suggestions",
-        "summary": "GET /v1/docs/{id}/suggestions",
+        "summary": "GET /docs/{id}/suggestions",
         "tags": [
           "Versions"
         ],
@@ -3143,10 +3143,10 @@
         }
       }
     },
-    "/v1/docs/{id}/suggestions/{action}": {
+    "/docs/{id}/suggestions/{action}": {
       "post": {
         "operationId": "versions_decide_all",
-        "summary": "POST /v1/docs/{id}/suggestions/{action}",
+        "summary": "POST /docs/{id}/suggestions/{action}",
         "tags": [
           "Versions"
         ],
@@ -3201,10 +3201,10 @@
         }
       }
     },
-    "/v1/docs/{id}/suggestions/{sid}/{action}": {
+    "/docs/{id}/suggestions/{sid}/{action}": {
       "post": {
         "operationId": "versions_decide",
-        "summary": "POST /v1/docs/{id}/suggestions/{sid}/{action}",
+        "summary": "POST /docs/{id}/suggestions/{sid}/{action}",
         "tags": [
           "Versions"
         ],
@@ -3263,10 +3263,10 @@
         }
       }
     },
-    "/v1/docs/{id}/versions": {
+    "/docs/{id}/versions": {
       "get": {
         "operationId": "versions_list",
-        "summary": "GET /v1/docs/{id}/versions",
+        "summary": "GET /docs/{id}/versions",
         "tags": [
           "Versions"
         ],
@@ -3308,10 +3308,10 @@
         }
       }
     },
-    "/v1/docs/{id}/versions/{seq}/markdown": {
+    "/docs/{id}/versions/{seq}/markdown": {
       "get": {
         "operationId": "versions_version_markdown",
-        "summary": "GET /v1/docs/{id}/versions/{seq}/markdown",
+        "summary": "GET /docs/{id}/versions/{seq}/markdown",
         "tags": [
           "Versions"
         ],
@@ -3362,10 +3362,10 @@
         }
       }
     },
-    "/v1/docs/{id}/versions/{seq}/name": {
+    "/docs/{id}/versions/{seq}/name": {
       "put": {
         "operationId": "versions_name_version",
-        "summary": "PUT /v1/docs/{id}/versions/{seq}/name",
+        "summary": "PUT /docs/{id}/versions/{seq}/name",
         "tags": [
           "Versions"
         ],
@@ -3435,7 +3435,7 @@
       },
       "delete": {
         "operationId": "versions_unname_version",
-        "summary": "DELETE /v1/docs/{id}/versions/{seq}/name",
+        "summary": "DELETE /docs/{id}/versions/{seq}/name",
         "tags": [
           "Versions"
         ],
@@ -3467,10 +3467,10 @@
         }
       }
     },
-    "/v1/docs/{id}/compare": {
+    "/docs/{id}/compare": {
       "get": {
         "operationId": "versions_compare",
-        "summary": "GET /v1/docs/{id}/compare",
+        "summary": "GET /docs/{id}/compare",
         "tags": [
           "Versions"
         ],
@@ -3536,10 +3536,10 @@
         }
       }
     },
-    "/v1/docs/{id}/restore-version": {
+    "/docs/{id}/restore-version": {
       "post": {
         "operationId": "versions_restore",
-        "summary": "POST /v1/docs/{id}/restore-version",
+        "summary": "POST /docs/{id}/restore-version",
         "tags": [
           "Versions"
         ],
@@ -3602,10 +3602,10 @@
         }
       }
     },
-    "/v1/docs/{id}/undo": {
+    "/docs/{id}/undo": {
       "post": {
         "operationId": "versions_undo_account",
-        "summary": "POST /v1/docs/{id}/undo",
+        "summary": "POST /docs/{id}/undo",
         "tags": [
           "Versions"
         ],
@@ -3666,10 +3666,10 @@
         }
       }
     },
-    "/v1/docs/{id}/activity": {
+    "/docs/{id}/activity": {
       "get": {
         "operationId": "activity_doc_activity",
-        "summary": "GET /v1/docs/{id}/activity",
+        "summary": "GET /docs/{id}/activity",
         "tags": [
           "Activity"
         ],
@@ -3711,10 +3711,10 @@
         }
       }
     },
-    "/v1/links": {
+    "/links": {
       "get": {
         "operationId": "content_resolve_link",
-        "summary": "GET /v1/links",
+        "summary": "GET /links",
         "tags": [
           "Content"
         ],
@@ -3760,10 +3760,10 @@
         }
       }
     },
-    "/v1/folders": {
+    "/folders": {
       "get": {
         "operationId": "library_all_folders",
-        "summary": "GET /v1/folders",
+        "summary": "GET /folders",
         "tags": [
           "Library"
         ],
@@ -3796,7 +3796,7 @@
       },
       "post": {
         "operationId": "library_new_folder",
-        "summary": "POST /v1/folders",
+        "summary": "POST /folders",
         "tags": [
           "Library"
         ],
@@ -3838,10 +3838,10 @@
         }
       }
     },
-    "/v1/folders/{id}": {
+    "/folders/{id}": {
       "get": {
         "operationId": "library_get_folder",
-        "summary": "GET /v1/folders/{id}",
+        "summary": "GET /folders/{id}",
         "tags": [
           "Library"
         ],
@@ -3873,7 +3873,7 @@
       },
       "patch": {
         "operationId": "library_patch_folder",
-        "summary": "PATCH /v1/folders/{id}",
+        "summary": "PATCH /folders/{id}",
         "tags": [
           "Library"
         ],
@@ -3930,7 +3930,7 @@
       },
       "delete": {
         "operationId": "library_trash_folder",
-        "summary": "DELETE /v1/folders/{id}",
+        "summary": "DELETE /folders/{id}",
         "tags": [
           "Library"
         ],
@@ -3954,10 +3954,10 @@
         }
       }
     },
-    "/v1/folders/{id}/archive": {
+    "/folders/{id}/archive": {
       "put": {
         "operationId": "archive_folder",
-        "summary": "PUT /v1/folders/{id}/archive",
+        "summary": "PUT /folders/{id}/archive",
         "tags": [
           "Archive"
         ],
@@ -4018,10 +4018,10 @@
         }
       }
     },
-    "/v1/folders/{id}/restore": {
+    "/folders/{id}/restore": {
       "post": {
         "operationId": "library_restore_folder",
-        "summary": "POST /v1/folders/{id}/restore",
+        "summary": "POST /folders/{id}/restore",
         "tags": [
           "Library"
         ],
@@ -4052,10 +4052,10 @@
         }
       }
     },
-    "/v1/folders/{id}/permanently": {
+    "/folders/{id}/permanently": {
       "delete": {
         "operationId": "library_purge_folder",
-        "summary": "DELETE /v1/folders/{id}/permanently",
+        "summary": "DELETE /folders/{id}/permanently",
         "tags": [
           "Library"
         ],
@@ -4087,10 +4087,10 @@
         }
       }
     },
-    "/v1/folders/{id}/sharing": {
+    "/folders/{id}/sharing": {
       "get": {
         "operationId": "sharing_folder_members",
-        "summary": "GET /v1/folders/{id}/sharing",
+        "summary": "GET /folders/{id}/sharing",
         "tags": [
           "Sharing"
         ],
@@ -4122,7 +4122,7 @@
       },
       "post": {
         "operationId": "sharing_share_folder",
-        "summary": "POST /v1/folders/{id}/sharing",
+        "summary": "POST /folders/{id}/sharing",
         "tags": [
           "Sharing"
         ],
@@ -4190,10 +4190,10 @@
         }
       }
     },
-    "/v1/folders/{id}/sharing/{member}": {
+    "/folders/{id}/sharing/{member}": {
       "patch": {
         "operationId": "sharing_change_folder_member",
-        "summary": "PATCH /v1/folders/{id}/sharing/{member}",
+        "summary": "PATCH /folders/{id}/sharing/{member}",
         "tags": [
           "Sharing"
         ],
@@ -4256,7 +4256,7 @@
       },
       "delete": {
         "operationId": "sharing_remove_folder_member",
-        "summary": "DELETE /v1/folders/{id}/sharing/{member}",
+        "summary": "DELETE /folders/{id}/sharing/{member}",
         "tags": [
           "Sharing"
         ],
@@ -4288,10 +4288,10 @@
         }
       }
     },
-    "/v1/folders/{id}/transfer": {
+    "/folders/{id}/transfer": {
       "post": {
         "operationId": "library_transfer_folder",
-        "summary": "POST /v1/folders/{id}/transfer",
+        "summary": "POST /folders/{id}/transfer",
         "tags": [
           "Library"
         ],
@@ -4340,10 +4340,10 @@
         }
       }
     },
-    "/v1/folders/{id}/activity": {
+    "/folders/{id}/activity": {
       "get": {
         "operationId": "activity_folder_activity",
-        "summary": "GET /v1/folders/{id}/activity",
+        "summary": "GET /folders/{id}/activity",
         "tags": [
           "Activity"
         ],
@@ -4385,10 +4385,10 @@
         }
       }
     },
-    "/v1/transfers": {
+    "/transfers": {
       "get": {
         "operationId": "library_transfers",
-        "summary": "GET /v1/transfers",
+        "summary": "GET /transfers",
         "tags": [
           "Library"
         ],
@@ -4427,10 +4427,10 @@
         }
       }
     },
-    "/v1/transfers/{id}/{action}": {
+    "/transfers/{id}/{action}": {
       "post": {
         "operationId": "library_decide_transfer",
-        "summary": "POST /v1/transfers/{id}/{action}",
+        "summary": "POST /transfers/{id}/{action}",
         "tags": [
           "Library"
         ],
@@ -4474,10 +4474,10 @@
         }
       }
     },
-    "/v1/threads/{id}/comments": {
+    "/threads/{id}/comments": {
       "post": {
         "operationId": "comments_reply",
-        "summary": "POST /v1/threads/{id}/comments",
+        "summary": "POST /threads/{id}/comments",
         "tags": [
           "Comments"
         ],
@@ -4526,10 +4526,10 @@
         }
       }
     },
-    "/v1/threads/{id}/read": {
+    "/threads/{id}/read": {
       "post": {
         "operationId": "comments_mark_read",
-        "summary": "POST /v1/threads/{id}/read",
+        "summary": "POST /threads/{id}/read",
         "tags": [
           "Comments"
         ],
@@ -4594,10 +4594,10 @@
         }
       }
     },
-    "/v1/threads/{id}/resolve": {
+    "/threads/{id}/resolve": {
       "post": {
         "operationId": "comments_resolve",
-        "summary": "POST /v1/threads/{id}/resolve",
+        "summary": "POST /threads/{id}/resolve",
         "tags": [
           "Comments"
         ],
@@ -4628,10 +4628,10 @@
         }
       }
     },
-    "/v1/threads/{id}/reopen": {
+    "/threads/{id}/reopen": {
       "post": {
         "operationId": "comments_reopen",
-        "summary": "POST /v1/threads/{id}/reopen",
+        "summary": "POST /threads/{id}/reopen",
         "tags": [
           "Comments"
         ],
@@ -4662,10 +4662,10 @@
         }
       }
     },
-    "/v1/comments/{id}": {
+    "/comments/{id}": {
       "patch": {
         "operationId": "comments_edit",
-        "summary": "PATCH /v1/comments/{id}",
+        "summary": "PATCH /comments/{id}",
         "tags": [
           "Comments"
         ],
@@ -4715,7 +4715,7 @@
       },
       "delete": {
         "operationId": "comments_delete",
-        "summary": "DELETE /v1/comments/{id}",
+        "summary": "DELETE /comments/{id}",
         "tags": [
           "Comments"
         ],
@@ -4739,10 +4739,10 @@
         }
       }
     },
-    "/v1/comments/{id}/reactions": {
+    "/comments/{id}/reactions": {
       "post": {
         "operationId": "comments_react",
-        "summary": "POST /v1/comments/{id}/reactions",
+        "summary": "POST /comments/{id}/reactions",
         "tags": [
           "Comments"
         ],
@@ -4791,10 +4791,10 @@
         }
       }
     },
-    "/v1/activity/{id}/undo": {
+    "/activity/{id}/undo": {
       "post": {
         "operationId": "activity_undo",
-        "summary": "POST /v1/activity/{id}/undo",
+        "summary": "POST /activity/{id}/undo",
         "tags": [
           "Activity"
         ],
@@ -4833,10 +4833,10 @@
         }
       }
     },
-    "/v1/search": {
+    "/search": {
       "get": {
         "operationId": "content_search",
-        "summary": "GET /v1/search",
+        "summary": "GET /search",
         "tags": [
           "Content"
         ],
@@ -4878,10 +4878,10 @@
         }
       }
     },
-    "/v1/assets/{id}": {
+    "/assets/{id}": {
       "get": {
         "operationId": "content_get_asset",
-        "summary": "GET /v1/assets/{id}",
+        "summary": "GET /assets/{id}",
         "tags": [
           "Content"
         ],
@@ -4927,10 +4927,10 @@
         }
       }
     },
-    "/v1/live/{id}": {
+    "/live/{id}": {
       "get": {
         "operationId": "live_connect",
-        "summary": "GET /v1/live/{id}",
+        "summary": "GET /live/{id}",
         "tags": [
           "Live"
         ],
@@ -4963,10 +4963,10 @@
         }
       }
     },
-    "/v1/uploads": {
+    "/uploads": {
       "post": {
         "operationId": "live_upload_ticket",
-        "summary": "POST /v1/uploads",
+        "summary": "POST /uploads",
         "description": "An address for sending one file straight from a browser that must not hold an access token. It works once, for two minutes.",
         "tags": [
           "Content"
@@ -4980,7 +4980,7 @@
                 "properties": {
                   "path": {
                     "type": "string",
-                    "description": "/v1/docs/import, /v1/docs/{id}/import or /v1/docs/{id}/assets"
+                    "description": "/docs/import, /docs/{id}/import or /docs/{id}/assets"
                   }
                 },
                 "required": [

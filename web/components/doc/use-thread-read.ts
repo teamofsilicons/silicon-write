@@ -44,7 +44,7 @@ export function useThreadRead(docId: string, thread: Thread, card: RefObject<HTM
     const acknowledge = async () => {
       pending = true;
       try {
-        const result = await api.post<{ activity_version: number; unread: boolean }>(`/v1/threads/${seg(thread.id)}/read`, { activity_version: thread.activity_version });
+        const result = await api.post<{ activity_version: number; unread: boolean }>(`/threads/${seg(thread.id)}/read`, { activity_version: thread.activity_version });
         completed = true;
         client.setQueriesData<{ threads: Thread[] }>({ queryKey: ["threads", docId] }, current => current && ({
           ...current,

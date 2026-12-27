@@ -149,7 +149,7 @@ pub async fn upload_ticket(State(state): State<AppState>, Auth(caller): Auth, he
         _ => false,
     };
     if !known {
-        return Err(ApiError::invalid("That path doesn't take an upload.").hint("Use /v1/docs/import, /v1/docs/{id}/import or /v1/docs/{id}/assets."));
+        return Err(ApiError::invalid("That path doesn't take an upload.").hint("Use /docs/import, /docs/{id}/import or /docs/{id}/assets."));
     }
     crate::visitors::guard(&state, Some(&caller), &to.path, &headers, &axum::http::Method::POST).await?;
     let e = OffsetDateTime::now_utc().unix_timestamp() + ONE_CALL_TTL;
@@ -188,7 +188,7 @@ pub async fn ticket(State(state): State<AppState>, MaybeAuth(caller): MaybeAuth,
         None => None,
     };
     Ok(Json(json!({
-        "url": format!("{base}/v1/live/{id}"),
+        "url": format!("{base}/live/{id}"),
         "ticket": token,
         "expires_at": OffsetDateTime::from_unix_timestamp(expires).ok().and_then(|t| t.format(&time::format_description::well_known::Rfc3339).ok()),
         "role": role,

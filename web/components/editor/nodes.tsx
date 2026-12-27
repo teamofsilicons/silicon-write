@@ -121,7 +121,7 @@ function DocLinkView({ node }: NodeViewProps) {
     }
     tab.opener = null;
     try {
-      const found = await api.get<{ doc: { id: string } | null }>("/v1/links", { query: { title } });
+      const found = await api.get<{ doc: { id: string } | null }>("/links", { query: { title } });
       if (found.doc) tab.location.href = `/d/${encodeURIComponent(found.doc.id)}`;
       else {
         tab.close();

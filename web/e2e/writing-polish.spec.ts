@@ -9,7 +9,7 @@ test("Suggester invitation, inline accept and reject, and persisted normal text"
   page.setDefaultTimeout(15_000);
   try {
     await signIn(page, runAccounts().carbon.email, "/library");
-    const response = await page.request.post('/api/v1/docs', { headers: sameOrigin(), data: { title: `Review ${Date.now()}`, markdown: 'The original line.\n' } });
+    const response = await page.request.post('/api/docs', { headers: sameOrigin(), data: { title: `Review ${Date.now()}`, markdown: 'The original line.\n' } });
     expect(response.status()).toBe(201);
     const doc = await response.json();
     await page.goto(`/d/${doc.id}`);
@@ -32,13 +32,13 @@ test("Suggester invitation, inline accept and reject, and persisted normal text"
     await friend.keyboard.type(' Added thought.');
     await expect(editor.locator('ins')).toContainText('Added thought.');
     await expect(docSyncState(friend)).toHaveAccessibleName('Connected and synced');
-    const suggestions = await page.request.get(`/api/v1/docs/${doc.id}/suggestions`);
+    const suggestions = await page.request.get(`/api/docs/${doc.id}/suggestions`);
     const id = (await suggestions.json()).suggestions[0].id;
-    const refused = await friend.request.post(`/api/v1/docs/${doc.id}/suggestions/${id}/accept`, { headers: sameOrigin() });
+    const refused = await friend.request.post(`/api/docs/${doc.id}/suggestions/${id}/accept`, { headers: sameOrigin() });
     expect(refused.status()).toBe(403);
-    const editRefused = await friend.request.patch(`/api/v1/docs/${doc.id}`, { headers: sameOrigin(), data: { title: 'Cannot rename as suggester' } });
+    const editRefused = await friend.request.patch(`/api/docs/${doc.id}`, { headers: sameOrigin(), data: { title: 'Cannot rename as suggester' } });
     expect(editRefused.status()).toBe(403);
-    expect((await (await page.request.get(`/api/v1/docs/${doc.id}/markdown`)).json()).markdown).toBe('The original line.\n');
+    expect((await (await page.request.get(`/api/docs/${doc.id}/markdown`)).json()).markdown).toBe('The original line.\n');
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await expect.poll(async () => {
@@ -68,7 +68,7 @@ test("Suggester invitation, inline accept and reject, and persisted normal text"
     await page.reload();
     await expect(docSyncState(page)).toHaveAccessibleName('Connected and synced');
     await expect(page.locator('.ProseMirror')).toContainText('The original line. Added thought.');
-    expect((await (await page.request.get(`/api/v1/docs/${doc.id}/markdown`)).json()).markdown).toBe('The original line. Added thought.\n');
+    expect((await (await page.request.get(`/api/docs/${doc.id}/markdown`)).json()).markdown).toBe('The original line. Added thought.\n');
     await expect(page.locator('.ProseMirror [data-suggestion]')).toHaveCount(0);
   } finally { await owner.close(); await guest.close(); }
 });
@@ -79,7 +79,7 @@ test("selection menu, neutral surfaces, independent submenu highlights, and anch
   page.setDefaultTimeout(15_000);
   try {
     await signIn(page, runAccounts().carbon.email, '/library');
-    const response = await page.request.post('/api/v1/docs', { headers: sameOrigin(), data: { title: `Menus ${Date.now()}`, markdown: 'Alpha beta gamma.\n\n' + 'A line to scroll past.\n\n'.repeat(28) } });
+    const response = await page.request.post('/api/docs', { headers: sameOrigin(), data: { title: `Menus ${Date.now()}`, markdown: 'Alpha beta gamma.\n\n' + 'A line to scroll past.\n\n'.repeat(28) } });
     const doc = await response.json();
     await page.goto(`/d/${doc.id}`);
     await expect(docSyncState(page)).toHaveAccessibleName('Connected and synced');

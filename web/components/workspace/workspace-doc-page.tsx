@@ -23,7 +23,7 @@ export function WorkspaceDocPage({ initialDoc, account, initialLiveTicket }: Doc
   const query = useQuery({
     queryKey: keys.doc(id),
     queryFn: async () => {
-      const doc = await api.get<Doc>(`/v1/docs/${seg(id)}`);
+      const doc = await api.get<Doc>(`/docs/${seg(id)}`);
       allowWorkspaceDoc(doc, scope);
       return doc;
     },

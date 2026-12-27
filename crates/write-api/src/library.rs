@@ -29,7 +29,7 @@ use crate::views::{self, DocView};
 const MAX_TITLE: usize = 300;
 const MAX_FOLDER_NAME: usize = 200;
 /// The most Markdown a doc can be made from: as much as can be written to one with
-/// `PUT /v1/docs/{id}/markdown`, so whatever it is made from can always be written back whole.
+/// `PUT /docs/{id}/markdown`, so whatever it is made from can always be written back whole.
 const MAX_MARKDOWN: usize = 5 * 1024 * 1024;
 
 /// A title as it is kept: trimmed, and without NUL characters, which can't be stored or shown.
@@ -521,7 +521,7 @@ pub async fn trash_doc_inner(state: &AppState, caller: &Caller, id: &str) -> Api
 pub async fn restore_doc(State(state): State<AppState>, Auth(caller): Auth, Path(id): Path<String>) -> ApiResult<Json<DocView>> {
     let doc = access::load_doc(&state, &id).await?;
     if doc.deleted_at.is_none() && doc.owner_uuid == caller.uuid {
-        return Err(ApiError::conflict("This doc isn't in the trash.").hint("To bring back an earlier version, use POST /v1/docs/{id}/restore-version."));
+        return Err(ApiError::conflict("This doc isn't in the trash.").hint("To bring back an earlier version, use POST /docs/{id}/restore-version."));
     }
     restore_doc_inner(&state, &caller, &id).await?;
     let (doc, role) = access::require_doc(&state, Some(&caller), &id, Role::Viewer).await?;

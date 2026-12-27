@@ -26,7 +26,7 @@ export function useVoiceDraft(key: string | null, docId: string, onTranscript: (
 }
 export function VoicePlayer({ recording }: { recording: VoiceRecording }) {
   return <div className={styles.player}>
-    <audio controls preload="metadata" src={`/api/v1/recordings/${encodeURIComponent(recording.id)}`} aria-label="Voice comment recording" />
+    <audio controls preload="metadata" src={`/api/recordings/${encodeURIComponent(recording.id)}`} aria-label="Voice comment recording" />
     <span className={styles.caption}>Voice comment · {duration(recording.duration_ms)}</span>
   </div>;
 }

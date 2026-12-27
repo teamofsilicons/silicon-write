@@ -26,18 +26,18 @@ const load = cache(async (id: string): Promise<{ doc: Doc | null; signedIn: bool
   // already intended for the browser; no account bearer token leaves the server.
   // This is optional: the normal client request handles unavailable/expired tickets.
   const ticket = (session
-    ? apiFetch<LiveTicket>(`/v1/docs/${id}/live`, { method: "POST", headers: grantHeaders, signal: AbortSignal.timeout(5_000) })
-    : fetch(`${serverEnv().appApiUrl}/v1/docs/${id}/live`, { method: "POST", cache: "no-store", headers: { accept: "application/json", ...grantHeaders }, signal: AbortSignal.timeout(5_000) })
+    ? apiFetch<LiveTicket>(`/docs/${id}/live`, { method: "POST", headers: grantHeaders, signal: AbortSignal.timeout(5_000) })
+    : fetch(`${serverEnv().appApiUrl}/docs/${id}/live`, { method: "POST", cache: "no-store", headers: { accept: "application/json", ...grantHeaders }, signal: AbortSignal.timeout(5_000) })
       .then(async response => response.ok ? await response.json() as LiveTicket : null)
   ).catch(() => null);
   if (session) {
     try {
-      const doc = await apiFetch<Doc>(`/v1/docs/${id}`, { notFound: true, headers: grantHeaders });
+      const doc = await apiFetch<Doc>(`/docs/${id}`, { notFound: true, headers: grantHeaders });
       return { doc, signedIn: true, initialLiveTicket: doc.kind === "doc" && !doc.deleted_at ? await ticket : null };
     }
     catch (error) { if (error instanceof ApiError && error.code === "email_required") return { doc: null, signedIn: true }; throw error; }
   }
-  const response = await fetch(`${serverEnv().appApiUrl}/v1/docs/${id}`, { cache: "no-store", headers: { accept: "application/json", ...grantHeaders } }).catch(() => null);
+  const response = await fetch(`${serverEnv().appApiUrl}/docs/${id}`, { cache: "no-store", headers: { accept: "application/json", ...grantHeaders } }).catch(() => null);
   if (response?.ok) {
     const doc = await response.json() as Doc;
     return { doc, signedIn: false, initialLiveTicket: doc.kind === "doc" && !doc.deleted_at ? await ticket : null };

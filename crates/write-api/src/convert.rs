@@ -62,7 +62,7 @@ const LONGEST: Duration = Duration::from_secs(300);
 /// Has something converted; the operations are listed in `crates/write-converter/src/lib.rs`.
 pub async fn ask(state: &AppState, operation: &str, parcel: Parcel) -> Result<Parcel, Failure> {
     let url = match &state.converter {
-        Converting::There(url) => format!("{url}/v1/{operation}"),
+        Converting::There(url) => format!("{url}/{operation}"),
         Converting::Here(converter) => {
             let _slot = converter.slot(ASK_AGAIN).await.ok_or(Failure::Busy)?;
             return converter.convert(operation, parcel).await;

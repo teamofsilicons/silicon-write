@@ -34,10 +34,10 @@ async function main() {
     if (answer.status !== wanted) throw new Error(`${method} ${path}: ${answer.status} ${JSON.stringify(answer.body)}`);
     return answer.body;
   };
-  const doc = (await api("one", owner, "POST", "/v1/docs", { title: "An update", markdown: ["start0 one", "start1 two", "start2 three"].join("\n\n") }, 201)).id;
+  const doc = (await api("one", owner, "POST", "/docs", { title: "An update", markdown: ["start0 one", "start1 two", "start2 three"].join("\n\n") }, 201)).id;
   const invite = async role => {
     const person = await stack.person();
-    await api("one", owner, "POST", `/v1/docs/${doc}/sharing`, { to: person.id, role }, 201);
+    await api("one", owner, "POST", `/docs/${doc}/sharing`, { to: person.id, role }, 201);
     return person;
   };
   const side = n => (n % 2 ? "two" : "one");
@@ -50,7 +50,7 @@ async function main() {
       pause: [100, 900],
       send(word) {
         const last = this.last ?? `start${n}`;
-        return request(at(side(n)), "POST", `/v1/docs/${doc}/edits`, { token: person.token, body: { edits: [{ old: last, new: `${last} ${word}` }] } });
+        return request(at(side(n)), "POST", `/docs/${doc}/edits`, { token: person.token, body: { edits: [{ old: last, new: `${last} ${word}` }] } });
       },
       stored: async word => wordsOf((await stored(doc)).ydoc).includes(word),
     }));
@@ -77,7 +77,7 @@ async function main() {
   check("the new version's migrate runs next to the old one", code === 0, code === 0 ? "" : said.slice(-500));
   await wait(5_000);
   check("the old one works with the new tables", writers.every(writer => writer.closes.length === 0) && programs.every(program => program.looked === 0), progress());
-  const words = (await api("one", owner, "GET", `/v1/docs/${doc}/markdown`, undefined, 200)).markdown.split(/\s+/).length;
+  const words = (await api("one", owner, "GET", `/docs/${doc}/markdown`, undefined, 200)).markdown.split(/\s+/).length;
   check("and answers", words > 20, `${words} words`);
   await nothingLost("the old one with the new tables");
 
@@ -106,7 +106,7 @@ async function main() {
   check("every client has what the database has", different.length === 0, different);
   const { wrong, words: count } = wrongWords(final.ydoc, { writers, programs, start: ["start0", "one", "start1", "two", "start2", "three"] });
   check("every typed word is there once", wrong.length === 0, wrong.length ? few(wrong) : `${count} words`);
-  const found = await until("search", async () => (await api("two", owner, "GET", `/v1/search?q=${writers[0].saved.words.at(-1)}`, undefined, 200)).results.some(result => result.doc.id === doc), 20_000, 250).then(() => true, () => false);
+  const found = await until("search", async () => (await api("two", owner, "GET", `/search?q=${writers[0].saved.words.at(-1)}`, undefined, 200)).results.some(result => result.doc.id === doc), 20_000, 250).then(() => true, () => false);
   check("search knows the last words", found);
   for (const person of [...writers, reader]) person.live.destroy();
   return fresh;

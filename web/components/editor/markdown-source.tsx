@@ -23,7 +23,7 @@ export function MarkdownSource({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const path = `/v1/docs/${seg(docId)}/markdown`;
+  const path = `/docs/${seg(docId)}/markdown`;
   useEffect(() => {
     const abort = new AbortController();
     async function read() {

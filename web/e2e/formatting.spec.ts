@@ -17,7 +17,7 @@ test("imported inline formatting survives opening and editing in the browser", a
       '| Left | Right |\n| :--- | ---: |\n| one | two |',
       'Last paragraph.',
     ].join("\n\n") + "\n";
-    const response = await page.request.post("/api/v1/docs", {
+    const response = await page.request.post("/api/docs", {
       headers: sameOrigin(), data: { title: "Formatting survives browser edits", markdown: source },
     });
     expect(response.status()).toBe(201);
@@ -39,10 +39,10 @@ test("imported inline formatting survives opening and editing in the browser", a
     await page.keyboard.press("End");
     await page.keyboard.type(" Edited.");
     await expect.poll(async () => {
-      const r = await page.request.get(`/api/v1/docs/${doc.id}/markdown`);
+      const r = await page.request.get(`/api/docs/${doc.id}/markdown`);
       return (await r.json() as { markdown: string }).markdown;
     }).toContain("Edited.");
-    const saved = await page.request.get(`/api/v1/docs/${doc.id}/markdown`);
+    const saved = await page.request.get(`/api/docs/${doc.id}/markdown`);
     const markdown = (await saved.json() as { markdown: string }).markdown;
     for (const fragment of ["Image caption", "Image link", "Reference title", "[[Target|Alias]]", "<sub>2</sub>", "<sup>2</sup>"]) {
       expect(markdown).toContain(fragment);

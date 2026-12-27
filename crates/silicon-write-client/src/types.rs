@@ -65,7 +65,7 @@ impl Account {
     }
 }
 
-/// `GET /v1/me`.
+/// `GET /me`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Me {
@@ -154,7 +154,7 @@ pub struct Folder {
     pub archived: bool,
 }
 
-/// `GET /v1/library`.
+/// `GET /library`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Library {
@@ -195,7 +195,7 @@ impl LibraryView {
     }
 }
 
-/// `POST /v1/docs`.
+/// `POST /docs`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NewDoc {
     /// Title (the service picks one when absent).
@@ -209,7 +209,7 @@ pub struct NewDoc {
     pub markdown: Option<String>,
 }
 
-/// `PATCH /v1/docs/{id}`. `folder_id: Some(None)` moves the doc to the top level.
+/// `PATCH /docs/{id}`. `folder_id: Some(None)` moves the doc to the top level.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DocPatch {
     /// New title.
@@ -220,7 +220,7 @@ pub struct DocPatch {
     pub folder_id: Option<Option<String>>,
 }
 
-/// `PATCH /v1/folders/{id}`. `parent_id: Some(None)` moves the folder to the top level.
+/// `PATCH /folders/{id}`. `parent_id: Some(None)` moves the folder to the top level.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FolderPatch {
     /// New name.
@@ -231,7 +231,7 @@ pub struct FolderPatch {
     pub parent_id: Option<Option<String>>,
 }
 
-/// `POST /v1/docs/{id}/copy`.
+/// `POST /docs/{id}/copy`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CopyDoc {
     /// Copy this version instead of the latest.
@@ -255,7 +255,7 @@ pub enum SuggestionsView {
     Critic,
 }
 
-/// Options for `GET /v1/docs/{id}/markdown`.
+/// Options for `GET /docs/{id}/markdown`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MarkdownOptions {
     /// How pending suggestions show.
@@ -264,7 +264,7 @@ pub struct MarkdownOptions {
     pub inline_comments: bool,
 }
 
-/// `GET /v1/docs/{id}/markdown` and `GET /v1/docs/{id}/versions/{seq}/markdown`.
+/// `GET /docs/{id}/markdown` and `GET /docs/{id}/versions/{seq}/markdown`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DocMarkdown {
@@ -412,7 +412,7 @@ impl FromStr for ExportFormat {
     }
 }
 
-/// `POST /v1/docs/{id}/assets`.
+/// `POST /docs/{id}/assets`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Asset {
@@ -422,7 +422,7 @@ pub struct Asset {
     pub url: String,
 }
 
-/// `GET /v1/docs/{id}/backlinks` and similar `{ "docs": [...] }` answers.
+/// `GET /docs/{id}/backlinks` and similar `{ "docs": [...] }` answers.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DocList {
@@ -430,7 +430,7 @@ pub struct DocList {
     pub docs: Vec<Doc>,
 }
 
-/// `GET /v1/folders`.
+/// `GET /folders`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FolderList {
@@ -448,7 +448,7 @@ pub struct BlockAuthors {
     pub authors: Vec<Account>,
 }
 
-/// `GET /v1/docs/{id}/authorship`.
+/// `GET /docs/{id}/authorship`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Authorship {
@@ -466,7 +466,7 @@ pub struct SearchResult {
     pub snippet: String,
 }
 
-/// `GET /v1/search`.
+/// `GET /search`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchResults {
@@ -474,7 +474,7 @@ pub struct SearchResults {
     pub results: Vec<SearchResult>,
 }
 
-/// `POST /v1/docs/{id}/live`.
+/// `POST /docs/{id}/live`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LiveTicket {
@@ -656,7 +656,7 @@ impl Member {
     }
 }
 
-/// `GET /v1/docs/{id}/sharing`.
+/// `GET /docs/{id}/sharing`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sharing {
@@ -698,7 +698,7 @@ pub struct Transfer {
     pub created_at: String,
 }
 
-/// `GET /v1/transfers`.
+/// `GET /transfers`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Transfers {
@@ -861,7 +861,7 @@ pub struct Thread {
     pub comments: Vec<Comment>,
 }
 
-/// `GET /v1/docs/{id}/threads`.
+/// `GET /docs/{id}/threads`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Threads {
@@ -907,7 +907,7 @@ pub struct Suggestion {
     pub deleted: String,
 }
 
-/// `GET /v1/docs/{id}/suggestions`.
+/// `GET /docs/{id}/suggestions`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Suggestions {
@@ -933,7 +933,7 @@ pub struct Version {
     pub created_at: String,
 }
 
-/// `PUT /v1/docs/{id}/versions/{seq}/name`.
+/// `PUT /docs/{id}/versions/{seq}/name`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VersionName {
@@ -943,7 +943,7 @@ pub struct VersionName {
     pub name: String,
 }
 
-/// `GET /v1/links?title=`.
+/// `GET /links?title=`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LinkTarget {
@@ -951,7 +951,7 @@ pub struct LinkTarget {
     pub doc: Option<Doc>,
 }
 
-/// `GET /v1/docs/{id}/versions`.
+/// `GET /docs/{id}/versions`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Versions {
@@ -998,7 +998,7 @@ pub struct CompareBlock {
     pub after_index: Option<i64>,
 }
 
-/// `GET /v1/docs/{id}/compare`.
+/// `GET /docs/{id}/compare`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Comparison {
@@ -1021,11 +1021,11 @@ pub struct ActivityEvent {
     pub data: Value,
     /// RFC 3339.
     pub created_at: String,
-    /// Can be undone with `POST /v1/activity/{id}/undo`.
+    /// Can be undone with `POST /activity/{id}/undo`.
     pub undoable: bool,
 }
 
-/// `GET /v1/docs/{id}/activity` and `GET /v1/folders/{id}/activity`.
+/// `GET /docs/{id}/activity` and `GET /folders/{id}/activity`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Activity {

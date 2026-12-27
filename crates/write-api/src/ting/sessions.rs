@@ -191,7 +191,7 @@ async fn subscriptions(state: &AppState, docs: &[String], receivers: &HashMap<St
 
 pub async fn config(State(state): State<AppState>) -> Json<Value> {
     Json(
-        json!({"enabled": state.config.ting_url.is_some(), "url": format!("{}/v1/ting/live", state.config.api_url.trim_end_matches('/').replacen("https://", "wss://", 1).replacen("http://", "ws://", 1))}),
+        json!({"enabled": state.config.ting_url.is_some(), "url": format!("{}/ting/live", state.config.api_url.trim_end_matches('/').replacen("https://", "wss://", 1).replacen("http://", "ws://", 1))}),
     )
 }
 
@@ -389,7 +389,7 @@ async fn dispatch(
             if changes.is_empty() { return; }
             let body = json!({"type":"write.documentChanged","session_id":sub.session,"key":crate::ids::new_id("hint"),"data":{"doc_id":sub.doc_id,"changes":changes},"metadata":{}});
             // A fresh key denotes one new coalesced hint, never a retry of an uncertain send.
-            if let Ok(response) = state.http.post(format!("{base}/v1/tings")).bearer_auth(proof).json(&body).timeout(Duration::from_secs(5)).send().await {
+            if let Ok(response) = state.http.post(format!("{base}/tings")).bearer_auth(proof).json(&body).timeout(Duration::from_secs(5)).send().await {
                 if response.status() == reqwest::StatusCode::UNAUTHORIZED || response.status() == reqwest::StatusCode::FORBIDDEN {
                     *state.ting.send_proof.lock().await = None;
                 }

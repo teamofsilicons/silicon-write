@@ -39,7 +39,7 @@ export function OrganizationSettings() {
 function OrganizationForm({ org }: { org: Organization }) {
   const client = useQueryClient();
   const uuid = useSessionView().account?.uuid;
-  const url = `/v1/organizations/${seg(org.org_id)}/settings`;
+  const url = `/organizations/${seg(org.org_id)}/settings`;
   const key = ["write-org-settings", uuid, org.org_id];
   const { data, error } = useQuery({
     queryKey: key,

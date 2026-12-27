@@ -51,13 +51,13 @@ try {
   };
   const docs = {};
   for (const name of ["whole", "part", "words", "both", "behind", "unreadable", "replaced", "covered", "healed"]) {
-    const { id } = await call("/v1/docs", { title: `Title ${name}`, markdown: "start one" }, 201);
+    const { id } = await call("/docs", { title: `Title ${name}`, markdown: "start one" }, 201);
     docs[name] = { id, before: await stack.sql(`select plain_text from docs where id = '${id}'`) };
-    await call(`/v1/docs/${id}/edits`, { edits: [{ old: "one", new: "one middle" }] }, 200);
-    await call(`/v1/docs/${id}/edits`, { edits: [{ old: "middle", new: "middle later" }] }, 200);
+    await call(`/docs/${id}/edits`, { edits: [{ old: "one", new: "one middle" }] }, 200);
+    await call(`/docs/${id}/edits`, { edits: [{ old: "middle", new: "middle later" }] }, 200);
     if (name === "behind") {
       docs[name].earlier = await stack.sql(`select plain_text from docs where id = '${id}'`);
-      await call(`/v1/docs/${id}/edits`, { edits: [{ old: " later", new: "" }] }, 200);
+      await call(`/docs/${id}/edits`, { edits: [{ old: " later", new: "" }] }, 200);
     }
     docs[name].last = Number(await stack.sql(`select seq from docs where id = '${id}'`));
   }
@@ -79,7 +79,7 @@ try {
   // The next change replaces what search knew. The doc `replaced` had days between the two, `covered` only a minute.
   copy = await stack.copy();
   for (const { id } of [docs.replaced, docs.covered]) {
-    await call(`/v1/docs/${id}/edits`, { edits: [{ old: "start", new: "begin" }] }, 200);
+    await call(`/docs/${id}/edits`, { edits: [{ old: "start", new: "begin" }] }, 200);
     await until("search to know it", async () => (await textOf(id)).includes("begin"));
   }
   await stack.end(copy, "SIGTERM");
