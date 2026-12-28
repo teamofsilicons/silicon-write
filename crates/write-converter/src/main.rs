@@ -54,7 +54,7 @@ async fn main() {
     let routes = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(ready))
-        .route("/{operation}", post(convert))
+        .route("/v1/{operation}", post(convert))
         .with_state(app);
     let bind = std::env::var("CONVERTER_BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
     let listener = match tokio::net::TcpListener::bind(&bind).await {

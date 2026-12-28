@@ -74,7 +74,7 @@ export function OpenDocDialog({ open, onOpenChange, onOpen, openDocIds }: {
     creatingRef.current = true;
     setCreating(true);
     try {
-      const doc = await api.post<Doc>("/docs", { title: "", folder_id: null });
+      const doc = await api.post<Doc>("/v1/docs", { title: "", folder_id: null });
       refresh();
       onOpenChange(false);
       onOpen([doc]);

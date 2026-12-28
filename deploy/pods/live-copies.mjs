@@ -96,11 +96,11 @@ async function main() {
     if (answer.status !== wanted) throw new Error(`${method} ${path}: ${answer.status} ${JSON.stringify(answer.body)}`);
     return answer.body;
   };
-  const doc = (await api("one", owner, "POST", "/docs", { title: "Several copies", markdown: ["start0 one", "start1 two", "start2 three", "start3 four"].join("\n\n") }, 201)).id;
-  const open = (await api("two", owner, "POST", "/docs", { title: "For everyone", markdown: "start0" }, 201)).id;
+  const doc = (await api("one", owner, "POST", "/v1/docs", { title: "Several copies", markdown: ["start0 one", "start1 two", "start2 three", "start3 four"].join("\n\n") }, 201)).id;
+  const open = (await api("two", owner, "POST", "/v1/docs", { title: "For everyone", markdown: "start0" }, 201)).id;
   const invite = async role => {
     const person = await stack.person();
-    person.member = (await api("one", owner, "POST", `/docs/${doc}/sharing`, { to: person.id, role }, 201)).id;
+    person.member = (await api("one", owner, "POST", `/v1/docs/${doc}/sharing`, { to: person.id, role }, 201)).id;
     return person;
   };
 
@@ -115,8 +115,8 @@ async function main() {
   for (const [n, side] of SIDES.entries()) readers.push(await new Reader(`v${n}`, await invite("viewer"), 22 + n, at(side)).open(doc));
   const staying = [...writers, slow, ...readers];
 
-  const markdown = async side => (await api(side, owner, "GET", `/docs/${doc}/markdown`, undefined, 200)).markdown;
-  const comments = async side => (await api(side, owner, "GET", `/docs/${doc}/threads?status=all`, undefined, 200)).threads.flatMap(thread => thread.comments.map(comment => comment.body));
+  const markdown = async side => (await api(side, owner, "GET", `/v1/docs/${doc}/markdown`, undefined, 200)).markdown;
+  const comments = async side => (await api(side, owner, "GET", `/v1/docs/${doc}/threads?status=all`, undefined, 200)).threads.flatMap(thread => thread.comments.map(comment => comment.body));
   // Programs come to another copy with every request, and find there what they did just before.
   const chance = randomness(60);
   const anywhere = () => SIDES[chance.below(2)];
@@ -127,7 +127,7 @@ async function main() {
       pause: [100, 900],
       send(word) {
         const old = this.last ?? `start${n}`;
-        return request(at(anywhere()), "POST", `/docs/${doc}/edits`, { token: person.token, body: { edits: [{ old, new: `${old} ${word}` }] } });
+        return request(at(anywhere()), "POST", `/v1/docs/${doc}/edits`, { token: person.token, body: { edits: [{ old, new: `${old} ${word}` }] } });
       },
       stored: async word => (await markdown(anywhere())).includes(word),
     }));
@@ -135,7 +135,7 @@ async function main() {
   const commenter = await invite("commenter");
   const talking = new Program("c0", commenter, 40, {
     pause: [200, 1500],
-    send: body => request(at(anywhere()), "POST", `/docs/${doc}/threads`, { token: commenter.token, body: { anchor: { quote: "start3" }, body } }),
+    send: body => request(at(anywhere()), "POST", `/v1/docs/${doc}/threads`, { token: commenter.token, body: { anchor: { quote: "start3" }, body } }),
     stored: async body => (await comments(anywhere())).includes(body),
   });
   const looked = () => [...programs, talking].reduce((sum, program) => sum + program.looked, 0);
@@ -186,7 +186,7 @@ async function main() {
   /** How many connections each living copy has. Rows of a dead one stay for a minute, and count for nobody. */
   const perCopy = async () => (await stack.sql(`select count(*) from live_presence join live_copies using (copy) where doc_id = '${doc}' and state is null
     and seen_at > now() - interval '30 seconds' group by copy order by 1`)).split("\n").map(Number);
-  const present = async side => (await api(side, owner, "GET", `/docs/${doc}/context`, undefined, 200)).presence;
+  const present = async side => (await api(side, owner, "GET", `/v1/docs/${doc}/context`, undefined, 200)).presence;
 
   await wait(WRITING / 2);
   const parts = await perCopy();
@@ -212,9 +212,9 @@ async function main() {
   check("both copies say the same about who is there", lists[0] === lists[1] && lists[0].split(",").length === 11, `${lists[0].split(",").length} connections`);
 
   // ---------------------------------------------------------------- what else crosses over
-  const ticket = await api("one", owner, "POST", `/docs/${doc}/live`, undefined, 200);
+  const ticket = await api("one", owner, "POST", `/v1/docs/${doc}/live`, undefined, 200);
   check("a ticket from one copy opens the door of the other", (await knock(at("two"), ticket)) === 101);
-  const upload = await api("one", owner, "POST", "/uploads", { path: `/docs/${doc}/assets` }, 200);
+  const upload = await api("one", owner, "POST", "/v1/uploads", { path: `/v1/docs/${doc}/assets` }, 200);
   const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
   const send = side => request(at(side), "POST", new URL(upload.url).pathname + new URL(upload.url).search, {
     body: Buffer.concat([Buffer.from('--b\r\ncontent-disposition: form-data; name="file"; filename="one.png"\r\ncontent-type: image/png\r\n\r\n'), pixel, Buffer.from("\r\n--b--\r\n")]),
@@ -223,27 +223,27 @@ async function main() {
   const uploads = [(await send("two")).status, (await send("one")).status];
   check("an address for an upload works once, on any copy", uploads[0] === 201 && uploads[1] === 401, uploads);
 
-  const page = new WebSocket(`${at("two").replace("http", "ws")}/ting/live`);
+  const page = new WebSocket(`${at("two").replace("http", "ws")}/v1/ting/live`);
   const heard = [];
   page.addEventListener("message", ({ data }) => heard.push(JSON.parse(data)));
   await until("the page's connection for notifications", () => heard[0]?.op === "ready");
   const { session_id, binding } = heard[0];
-  const listen = (revision, by = binding) => request(at("one"), "POST", `/docs/${open}/notifications`, { token: owner.token, body: { session_id, binding: by, revision } });
+  const listen = (revision, by = binding) => request(at("one"), "POST", `/v1/docs/${open}/notifications`, { token: owner.token, body: { session_id, binding: by, revision } });
   const asked = [(await listen(1, "somebody-elses")).status, (await listen(2)).status];
-  await api("one", owner, "PATCH", `/docs/${open}`, { title: "Another name" }, 200);
+  await api("one", owner, "PATCH", `/v1/docs/${open}`, { title: "Another name" }, 200);
   const hint = await until("the notification", () => heard.find(event => event.op === "tings"), 10_000).catch(() => null);
   check("a page connected to one copy hears of what happened on the other", asked[0] === 409 && asked[1] === 200 && hint?.tings[0].data.doc_id === open && hint.tings[0].data.changes.includes("meta"), hint?.tings[0].data ?? asked);
   page.close();
 
-  await api("one", owner, "PUT", `/docs/${open}/public`, { access: "view" }, 200);
+  await api("one", owner, "PUT", `/v1/docs/${open}/public`, { access: "view" }, 200);
   const stranger = await new Reader("p0", {}, 50, at("two")).open(open);
-  await api("one", owner, "PUT", `/docs/${open}/public`, { access: "none" }, 200);
+  await api("one", owner, "PUT", `/v1/docs/${open}/public`, { access: "none" }, 200);
   await until("the door to close", () => stranger.closes.length > 0, 5_000).catch(() => {});
   check("who reads by the link is out when the link is closed on the other copy", stranger.closes[0] === 4403, stranger.closes);
   stranger.live.destroy();
 
-  await api("one", owner, "DELETE", `/docs/${doc}/sharing/${removed.person.member}`, undefined, 204);
-  await api("one", owner, "PATCH", `/docs/${doc}/sharing/${demoted.person.member}`, { role: "viewer" }, 200);
+  await api("one", owner, "DELETE", `/v1/docs/${doc}/sharing/${removed.person.member}`, undefined, 204);
+  await api("one", owner, "PATCH", `/v1/docs/${doc}/sharing/${demoted.person.member}`, { role: "viewer" }, 200);
   let now = await stored(doc);
   for (const person of [removed, demoted]) person.kept = written(now.ydoc, person);
   await until("the doors to close", () => removed.closes.length > 0 && demoted.live.role === "viewer", 5_000).catch(() => {});
@@ -253,7 +253,7 @@ async function main() {
   const noticed = noticesALoss(now, writers, missing);
   check("the check notices one missing change, and one missing letter", noticed["without one change"] > 0 && noticed["without one letter"].includes(noticed.word), noticed);
   const searched = slow.saved.words.at(-1) ?? await slow.word();
-  const finds = side => until(`search on ${side}`, async () => (await api(side, owner, "GET", `/search?q=${searched}`, undefined, 200)).results.some(result => result.doc.id === doc), 15_000, 250).then(() => true, () => false);
+  const finds = side => until(`search on ${side}`, async () => (await api(side, owner, "GET", `/v1/search?q=${searched}`, undefined, 200)).results.some(result => result.doc.id === doc), 15_000, 250).then(() => true, () => false);
   check("search finds a new word on both copies", (await finds("one")) && (await finds("two")));
 
   // ---------------------------------------------------------------- one copy is asked to stop

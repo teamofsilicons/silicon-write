@@ -1,6 +1,6 @@
 import type { Doc } from "./types";
 
-/** Keep the picker and planner aligned with POST /docs/import. */
+/** Keep the picker and planner aligned with POST /v1/docs/import. */
 export const IMPORT_ACCEPT = ".md,.markdown,.mdown,.txt,.text,.docx,.doc,.odt,.rtf,.html,.htm,.xhtml,.pdf";
 const extensions = new Set(IMPORT_ACCEPT.split(","));
 const maxFileSize = 50 * 1024 * 1024;

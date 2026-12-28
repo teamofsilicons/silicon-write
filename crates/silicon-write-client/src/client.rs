@@ -549,7 +549,7 @@ impl Client {
 
     // ── Me ───────────────────────────────────────────────────────────────────────────────
 
-    /// `GET /me`: the signed-in account.
+    /// `GET /v1/me`: the signed-in account.
     pub async fn me(&self) -> Result<Account> {
         let me: Me = self.get(&["me"], &[]).await?;
         Ok(me.account)
@@ -557,7 +557,7 @@ impl Client {
 
     // ── Docs and folders ─────────────────────────────────────────────────────────────────
 
-    /// `GET /library`: a top level (`folder = None`) or a folder's content.
+    /// `GET /v1/library`: a top level (`folder = None`) or a folder's content.
     pub async fn library(&self, view: LibraryView, folder: Option<&str>) -> Result<Library> {
         let mut query = vec![("view", view.as_str().to_owned())];
         if let Some(folder) = folder {
@@ -566,25 +566,25 @@ impl Client {
         self.get(&["library"], &query).await
     }
 
-    /// `GET /docs`: every doc the caller can open.
+    /// `GET /v1/docs`: every doc the caller can open.
     pub async fn docs(&self) -> Result<Vec<Doc>> {
         let list: DocList = self.get(&["docs"], &[]).await?;
         Ok(list.docs)
     }
 
-    /// `GET /folders`: every folder the caller can open.
+    /// `GET /v1/folders`: every folder the caller can open.
     pub async fn folders(&self) -> Result<Vec<Folder>> {
         let list: FolderList = self.get(&["folders"], &[]).await?;
         Ok(list.folders)
     }
 
-    /// `POST /docs`.
+    /// `POST /v1/docs`.
     pub async fn create_doc(&self, new: &NewDoc) -> Result<Doc> {
         self.send_json(Method::POST, &["docs"], Some(body(new)))
             .await
     }
 
-    /// `POST /docs/import`: a new doc from a file (`.md .txt .docx .doc .odt .rtf .html .pdf`).
+    /// `POST /v1/docs/import`: a new doc from a file (`.md .txt .docx .doc .odt .rtf .html .pdf`).
     pub async fn import_doc(
         &self,
         upload: &Upload,
@@ -602,24 +602,24 @@ impl Client {
             .await
     }
 
-    /// `POST /docs/{id}/import`: opens a file on top of a doc; it becomes the next version.
+    /// `POST /v1/docs/{id}/import`: opens a file on top of a doc; it becomes the next version.
     pub async fn import_into(&self, doc: &str, upload: &Upload) -> Result<SeqResult> {
         self.multipart(&["docs", doc, "import"], upload, &[])
             .await
     }
 
-    /// `GET /docs/{id}` (public).
+    /// `GET /v1/docs/{id}` (public).
     pub async fn doc(&self, doc: &str) -> Result<Doc> {
         self.get(&["docs", doc], &[]).await
     }
 
-    /// `PATCH /docs/{id}`: rename and/or move.
+    /// `PATCH /v1/docs/{id}`: rename and/or move.
     pub async fn update_doc(&self, doc: &str, patch: &DocPatch) -> Result<Doc> {
         self.send_json(Method::PATCH, &["docs", doc], Some(body(patch)))
             .await
     }
 
-    /// `DELETE /docs/{id}`: to the trash.
+    /// `DELETE /v1/docs/{id}`: to the trash.
     pub async fn delete_doc(&self, doc: &str) -> Result<()> {
         self.send_empty(Method::DELETE, &["docs", doc], &[], None)
             .await
@@ -645,13 +645,13 @@ impl Client {
         .await
     }
 
-    /// `POST /docs/{id}/restore` (no body): back from the trash.
+    /// `POST /v1/docs/{id}/restore` (no body): back from the trash.
     pub async fn restore_doc(&self, doc: &str) -> Result<Doc> {
         self.send_json(Method::POST, &["docs", doc, "restore"], None)
             .await
     }
 
-    /// `DELETE /docs/{id}/permanently?confirm={id}`: gone for good (only from the trash).
+    /// `DELETE /v1/docs/{id}/permanently?confirm={id}`: gone for good (only from the trash).
     pub async fn purge_doc(&self, doc: &str) -> Result<()> {
         self.send_empty(
             Method::DELETE,
@@ -662,24 +662,24 @@ impl Client {
         .await
     }
 
-    /// `POST /docs/{id}/copy`.
+    /// `POST /v1/docs/{id}/copy`.
     pub async fn copy_doc(&self, doc: &str, copy: &CopyDoc) -> Result<Doc> {
         self.send_json(Method::POST, &["docs", doc, "copy"], Some(body(copy)))
             .await
     }
 
-    /// `POST /docs/{id}/convert`: a `pdf` doc becomes a normal doc.
+    /// `POST /v1/docs/{id}/convert`: a `pdf` doc becomes a normal doc.
     pub async fn convert_doc(&self, doc: &str) -> Result<Doc> {
         self.send_json(Method::POST, &["docs", doc, "convert"], None)
             .await
     }
 
-    /// `GET /docs/{id}/original` (public): the uploaded original file.
+    /// `GET /v1/docs/{id}/original` (public): the uploaded original file.
     pub async fn original(&self, doc: &str) -> Result<Download> {
         self.download(&["docs", doc, "original"], &[]).await
     }
 
-    /// `POST /folders`.
+    /// `POST /v1/folders`.
     pub async fn create_folder(&self, name: &str, parent_id: Option<&str>) -> Result<Folder> {
         let mut payload = json!({ "name": name });
         if let Some(parent) = parent_id {
@@ -689,30 +689,30 @@ impl Client {
             .await
     }
 
-    /// `GET /folders/{id}`.
+    /// `GET /v1/folders/{id}`.
     pub async fn folder(&self, folder: &str) -> Result<Folder> {
         self.get(&["folders", folder], &[]).await
     }
 
-    /// `PATCH /folders/{id}`: rename and/or move.
+    /// `PATCH /v1/folders/{id}`: rename and/or move.
     pub async fn update_folder(&self, folder: &str, patch: &FolderPatch) -> Result<Folder> {
         self.send_json(Method::PATCH, &["folders", folder], Some(body(patch)))
             .await
     }
 
-    /// `DELETE /folders/{id}`: to the trash with its content.
+    /// `DELETE /v1/folders/{id}`: to the trash with its content.
     pub async fn delete_folder(&self, folder: &str) -> Result<()> {
         self.send_empty(Method::DELETE, &["folders", folder], &[], None)
             .await
     }
 
-    /// `POST /folders/{id}/restore`.
+    /// `POST /v1/folders/{id}/restore`.
     pub async fn restore_folder(&self, folder: &str) -> Result<Folder> {
         self.send_json(Method::POST, &["folders", folder, "restore"], None)
             .await
     }
 
-    /// `DELETE /folders/{id}/permanently?confirm={id}`.
+    /// `DELETE /v1/folders/{id}/permanently?confirm={id}`.
     pub async fn purge_folder(&self, folder: &str) -> Result<()> {
         self.send_empty(
             Method::DELETE,
@@ -725,7 +725,7 @@ impl Client {
 
     // ── Content ──────────────────────────────────────────────────────────────────────────
 
-    /// `GET /docs/{id}/markdown` (public).
+    /// `GET /v1/docs/{id}/markdown` (public).
     pub async fn markdown(&self, doc: &str, options: MarkdownOptions) -> Result<DocMarkdown> {
         let suggestions = match options.suggestions {
             SuggestionsView::Current => "current",
@@ -746,13 +746,13 @@ impl Client {
         .await
     }
 
-    /// `GET /docs/{id}/prosemirror?seq=` (public): ProseMirror JSON for rendering.
+    /// `GET /v1/docs/{id}/prosemirror?seq=` (public): ProseMirror JSON for rendering.
     pub async fn prosemirror(&self, doc: &str, seq: Option<i64>) -> Result<Value> {
         let query: Vec<(&str, String)> = seq.map(|s| ("seq", s.to_string())).into_iter().collect();
         self.get(&["docs", doc, "prosemirror"], &query).await
     }
 
-    /// `POST /docs/{id}/edits`: exact-text replacements, applied together and merged.
+    /// `POST /v1/docs/{id}/edits`: exact-text replacements, applied together and merged.
     pub async fn edit(&self, doc: &str, edits: &[Edit], suggest: bool) -> Result<EditResult> {
         self.edit_expecting(doc, edits, suggest, None).await
     }
@@ -789,7 +789,7 @@ impl Client {
             .await
     }
 
-    /// `PUT /docs/{id}/markdown`: a whole new version. With `base_seq`, only what changed
+    /// `PUT /v1/docs/{id}/markdown`: a whole new version. With `base_seq`, only what changed
     /// since that version is applied, merged with everything after it.
     pub async fn put_markdown(
         &self,
@@ -809,7 +809,7 @@ impl Client {
             .await
     }
 
-    /// `GET /docs/{id}/export?format=&seq=` (public): the file, streamed.
+    /// `GET /v1/docs/{id}/export?format=&seq=` (public): the file, streamed.
     pub async fn export(
         &self,
         doc: &str,
@@ -823,29 +823,29 @@ impl Client {
         self.download(&["docs", doc, "export"], &query).await
     }
 
-    /// `POST /docs/{id}/assets`: uploads an image for the doc.
+    /// `POST /v1/docs/{id}/assets`: uploads an image for the doc.
     pub async fn upload_asset(&self, doc: &str, upload: &Upload) -> Result<Asset> {
         self.multipart(&["docs", doc, "assets"], upload, &[])
             .await
     }
 
-    /// `GET /assets/{id}` (public with doc access): the image.
+    /// `GET /v1/assets/{id}` (public with doc access): the image.
     pub async fn asset(&self, asset: &str) -> Result<Download> {
         self.download(&["assets", asset], &[]).await
     }
 
-    /// `GET /docs/{id}/backlinks`: docs that link here with `[[title]]`.
+    /// `GET /v1/docs/{id}/backlinks`: docs that link here with `[[title]]`.
     pub async fn backlinks(&self, doc: &str) -> Result<Vec<Doc>> {
         let list: DocList = self.get(&["docs", doc, "backlinks"], &[]).await?;
         Ok(list.docs)
     }
 
-    /// `GET /docs/{id}/authorship`: who wrote each top-level block.
+    /// `GET /v1/docs/{id}/authorship`: who wrote each top-level block.
     pub async fn authorship(&self, doc: &str) -> Result<Authorship> {
         self.get(&["docs", doc, "authorship"], &[]).await
     }
 
-    /// `GET /links?title=`: the doc a `[[title]]` link opens (case-insensitive), if any.
+    /// `GET /v1/links?title=`: the doc a `[[title]]` link opens (case-insensitive), if any.
     pub async fn resolve_link(&self, title: &str) -> Result<Option<Doc>> {
         let target: LinkTarget = self
             .get(&["links"], &[("title", title.to_owned())])
@@ -853,7 +853,7 @@ impl Client {
         Ok(target.doc)
     }
 
-    /// `GET /search?q=`.
+    /// `GET /v1/search?q=`.
     pub async fn search(&self, query: &str) -> Result<Vec<SearchResult>> {
         let results: SearchResults = self
             .get(&["search"], &[("q", query.to_owned())])
@@ -863,7 +863,7 @@ impl Client {
 
     // ── Real time ────────────────────────────────────────────────────────────────────────
 
-    /// `GET /docs/{id}/context`: content, comments, anchors, authors, revisions and presence.
+    /// `GET /v1/docs/{id}/context`: content, comments, anchors, authors, revisions and presence.
     pub async fn context(&self, doc: &str) -> Result<DocumentContext> {
         self.get(&["docs", doc, "context"], &[]).await
     }
@@ -909,7 +909,7 @@ impl Client {
         Ok(crate::DocumentEvents::new(response))
     }
 
-    /// `POST /docs/{id}/live` (public): a ticket for the live WebSocket.
+    /// `POST /v1/docs/{id}/live` (public): a ticket for the live WebSocket.
     pub async fn live(&self, doc: &str) -> Result<LiveTicket> {
         self.send_json(Method::POST, &["docs", doc, "live"], None)
             .await
@@ -917,13 +917,13 @@ impl Client {
 
     // ── Sharing ──────────────────────────────────────────────────────────────────────────
 
-    /// `GET /{docs|folders}/{id}/sharing`.
+    /// `GET /v1/{docs|folders}/{id}/sharing`.
     pub async fn sharing(&self, item: Item<'_>) -> Result<Sharing> {
         self.get(&[item.collection(), item.id(), "sharing"], &[])
             .await
     }
 
-    /// `POST /{docs|folders}/{id}/sharing`: invite a `c:id`, `si:id` or email.
+    /// `POST /v1/{docs|folders}/{id}/sharing`: invite a `c:id`, `si:id` or email.
     pub async fn share(&self, item: Item<'_>, to: &str, role: Role) -> Result<Member> {
         self.send_json(
             Method::POST,
@@ -933,7 +933,7 @@ impl Client {
         .await
     }
 
-    /// `PATCH /{docs|folders}/{id}/sharing/{member}`.
+    /// `PATCH /v1/{docs|folders}/{id}/sharing/{member}`.
     pub async fn update_member(&self, item: Item<'_>, member: &str, role: Role) -> Result<Member> {
         self.send_json(
             Method::PATCH,
@@ -943,7 +943,7 @@ impl Client {
         .await
     }
 
-    /// `DELETE /{docs|folders}/{id}/sharing/{member}`.
+    /// `DELETE /v1/{docs|folders}/{id}/sharing/{member}`.
     pub async fn remove_member(&self, item: Item<'_>, member: &str) -> Result<()> {
         self.send_empty(
             Method::DELETE,
@@ -954,7 +954,7 @@ impl Client {
         .await
     }
 
-    /// `PUT /docs/{id}/public`.
+    /// `PUT /v1/docs/{id}/public`.
     pub async fn set_public(&self, doc: &str, access: PublicAccess) -> Result<Doc> {
         self.send_json(
             Method::PUT,
@@ -966,7 +966,7 @@ impl Client {
 
     // ── Transfers ────────────────────────────────────────────────────────────────────────
 
-    /// `POST /{docs|folders}/{id}/transfer`.
+    /// `POST /v1/{docs|folders}/{id}/transfer`.
     pub async fn transfer(&self, item: Item<'_>, to: &str) -> Result<Transfer> {
         self.send_json(
             Method::POST,
@@ -976,12 +976,12 @@ impl Client {
         .await
     }
 
-    /// `GET /transfers`.
+    /// `GET /v1/transfers`.
     pub async fn transfers(&self) -> Result<Transfers> {
         self.get(&["transfers"], &[]).await
     }
 
-    /// `POST /transfers/{id}/accept|decline|cancel`.
+    /// `POST /v1/transfers/{id}/accept|decline|cancel`.
     pub async fn transfer_action(
         &self,
         transfer: &str,
@@ -997,7 +997,7 @@ impl Client {
 
     // ── Comments ─────────────────────────────────────────────────────────────────────────
 
-    /// `GET /docs/{id}/threads?status=`.
+    /// `GET /v1/docs/{id}/threads?status=`.
     pub async fn threads(&self, doc: &str, status: ThreadStatus) -> Result<Vec<Thread>> {
         let threads: Threads = self
             .get(
@@ -1008,7 +1008,7 @@ impl Client {
         Ok(threads.threads)
     }
 
-    /// `POST /docs/{id}/threads`: starts a thread.
+    /// `POST /v1/docs/{id}/threads`: starts a thread.
     pub async fn create_thread(&self, doc: &str, anchor: &Anchor, body_md: &str) -> Result<Thread> {
         self.send_json(
             Method::POST,
@@ -1018,7 +1018,7 @@ impl Client {
         .await
     }
 
-    /// `POST /threads/{id}/comments`: a reply.
+    /// `POST /v1/threads/{id}/comments`: a reply.
     pub async fn reply(&self, thread: &str, body_md: &str) -> Result<Comment> {
         self.send_json(
             Method::POST,
@@ -1028,7 +1028,7 @@ impl Client {
         .await
     }
 
-    /// `PATCH /comments/{id}` (author).
+    /// `PATCH /v1/comments/{id}` (author).
     pub async fn edit_comment(&self, comment: &str, body_md: &str) -> Result<Comment> {
         self.send_json(
             Method::PATCH,
@@ -1038,13 +1038,13 @@ impl Client {
         .await
     }
 
-    /// `DELETE /comments/{id}` (author; kept in history as deleted).
+    /// `DELETE /v1/comments/{id}` (author; kept in history as deleted).
     pub async fn delete_comment(&self, comment: &str) -> Result<()> {
         self.send_empty(Method::DELETE, &["comments", comment], &[], None)
             .await
     }
 
-    /// `POST /comments/{id}/reactions`: toggles the caller's reaction; returns the comment.
+    /// `POST /v1/comments/{id}/reactions`: toggles the caller's reaction; returns the comment.
     pub async fn react(&self, comment: &str, emoji: &str) -> Result<Comment> {
         self.send_json(
             Method::POST,
@@ -1054,13 +1054,13 @@ impl Client {
         .await
     }
 
-    /// `POST /threads/{id}/resolve`.
+    /// `POST /v1/threads/{id}/resolve`.
     pub async fn resolve(&self, thread: &str) -> Result<Thread> {
         self.send_json(Method::POST, &["threads", thread, "resolve"], None)
             .await
     }
 
-    /// `POST /threads/{id}/reopen`.
+    /// `POST /v1/threads/{id}/reopen`.
     pub async fn reopen(&self, thread: &str) -> Result<Thread> {
         self.send_json(Method::POST, &["threads", thread, "reopen"], None)
             .await
@@ -1068,13 +1068,13 @@ impl Client {
 
     // ── Suggestions ──────────────────────────────────────────────────────────────────────
 
-    /// `GET /docs/{id}/suggestions`.
+    /// `GET /v1/docs/{id}/suggestions`.
     pub async fn suggestions(&self, doc: &str) -> Result<Vec<Suggestion>> {
         let list: Suggestions = self.get(&["docs", doc, "suggestions"], &[]).await?;
         Ok(list.suggestions)
     }
 
-    /// `POST /docs/{id}/suggestions/{sid}/accept`.
+    /// `POST /v1/docs/{id}/suggestions/{sid}/accept`.
     pub async fn accept_suggestion(&self, doc: &str, suggestion: &str) -> Result<SeqResult> {
         self.send_json(
             Method::POST,
@@ -1084,7 +1084,7 @@ impl Client {
         .await
     }
 
-    /// `POST /docs/{id}/suggestions/{sid}/reject`.
+    /// `POST /v1/docs/{id}/suggestions/{sid}/reject`.
     pub async fn reject_suggestion(&self, doc: &str, suggestion: &str) -> Result<SeqResult> {
         self.send_json(
             Method::POST,
@@ -1094,7 +1094,7 @@ impl Client {
         .await
     }
 
-    /// `POST /docs/{id}/suggestions/accept-all`.
+    /// `POST /v1/docs/{id}/suggestions/accept-all`.
     pub async fn accept_all_suggestions(&self, doc: &str) -> Result<SeqResult> {
         self.send_json(
             Method::POST,
@@ -1104,7 +1104,7 @@ impl Client {
         .await
     }
 
-    /// `POST /docs/{id}/suggestions/reject-all`.
+    /// `POST /v1/docs/{id}/suggestions/reject-all`.
     pub async fn reject_all_suggestions(&self, doc: &str) -> Result<SeqResult> {
         self.send_json(
             Method::POST,
@@ -1116,13 +1116,13 @@ impl Client {
 
     // ── Versions and history ─────────────────────────────────────────────────────────────
 
-    /// `GET /docs/{id}/versions`, newest first.
+    /// `GET /v1/docs/{id}/versions`, newest first.
     pub async fn versions(&self, doc: &str) -> Result<Vec<Version>> {
         let list: Versions = self.get(&["docs", doc, "versions"], &[]).await?;
         Ok(list.versions)
     }
 
-    /// `GET /docs/{id}/versions/{seq}/markdown`.
+    /// `GET /v1/docs/{id}/versions/{seq}/markdown`.
     pub async fn version_markdown(&self, doc: &str, seq: i64) -> Result<DocMarkdown> {
         self.get(
             &["docs", doc, "versions", &seq.to_string(), "markdown"],
@@ -1131,7 +1131,7 @@ impl Client {
         .await
     }
 
-    /// `PUT /docs/{id}/versions/{seq}/name`.
+    /// `PUT /v1/docs/{id}/versions/{seq}/name`.
     pub async fn name_version(&self, doc: &str, seq: i64, name: &str) -> Result<VersionName> {
         self.send_json(
             Method::PUT,
@@ -1141,7 +1141,7 @@ impl Client {
         .await
     }
 
-    /// `DELETE /docs/{id}/versions/{seq}/name`.
+    /// `DELETE /v1/docs/{id}/versions/{seq}/name`.
     pub async fn unname_version(&self, doc: &str, seq: i64) -> Result<()> {
         self.send_empty(
             Method::DELETE,
@@ -1152,7 +1152,7 @@ impl Client {
         .await
     }
 
-    /// `GET /docs/{id}/compare?from=&to=`.
+    /// `GET /v1/docs/{id}/compare?from=&to=`.
     pub async fn compare(&self, doc: &str, from: i64, to: i64) -> Result<Comparison> {
         self.get(
             &["docs", doc, "compare"],
@@ -1161,7 +1161,7 @@ impl Client {
         .await
     }
 
-    /// `POST /docs/{id}/restore-version` with `{seq, blocks?}`: restores a whole version, or
+    /// `POST /v1/docs/{id}/restore-version` with `{seq, blocks?}`: restores a whole version, or
     /// only its top-level blocks `from..to`. Restoring is a new version.
     pub async fn restore_version(
         &self,
@@ -1181,7 +1181,7 @@ impl Client {
         .await
     }
 
-    /// `POST /docs/{id}/undo`: undoes everything `account` changed after version `since`.
+    /// `POST /v1/docs/{id}/undo`: undoes everything `account` changed after version `since`.
     pub async fn undo(&self, doc: &str, account: &str, since: i64) -> Result<SeqResult> {
         self.send_json(
             Method::POST,
@@ -1191,7 +1191,7 @@ impl Client {
         .await
     }
 
-    /// `GET /{docs|folders}/{id}/activity`.
+    /// `GET /v1/{docs|folders}/{id}/activity`.
     pub async fn activity(&self, item: Item<'_>) -> Result<Vec<ActivityEvent>> {
         let activity: Activity = self
             .get(&[item.collection(), item.id(), "activity"], &[])
@@ -1199,7 +1199,7 @@ impl Client {
         Ok(activity.events)
     }
 
-    /// `POST /activity/{id}/undo`: undoes a rename, move, delete or create.
+    /// `POST /v1/activity/{id}/undo`: undoes a rename, move, delete or create.
     pub async fn undo_activity(&self, event: &str) -> Result<Value> {
         let url = self.url(&["activity", event, "undo"]);
         let response = self.execute(|http| Ok(http.post(url.clone()))).await?;
@@ -1266,12 +1266,12 @@ mod tests {
         let client = Client::new("http://127.0.0.1:4371/").unwrap();
         assert_eq!(
             client.url(&["docs", "d_a/b"]).as_str(),
-            "http://127.0.0.1:4371/docs/d_a%2Fb"
+            "http://127.0.0.1:4371/v1/docs/d_a%2Fb"
         );
         let prefixed = Client::new("https://example.test/api").unwrap();
         assert_eq!(
             prefixed.url(&["me"]).as_str(),
-            "https://example.test/api/me"
+            "https://example.test/api/v1/me"
         );
     }
 

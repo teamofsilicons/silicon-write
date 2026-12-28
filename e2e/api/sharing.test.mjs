@@ -106,38 +106,38 @@ async function silicon(label = "writer") {
 }
 
 async function newDoc(api, { title = `Doc ${unique()}`, markdown = "Hello there.", folder_id } = {}) {
-  const res = await api.post("/docs", { title, markdown, ...(folder_id ? { folder_id } : {}) });
+  const res = await api.post("/v1/docs", { title, markdown, ...(folder_id ? { folder_id } : {}) });
   expectStatus(res, 201, `creating the doc “${title}”`);
   return res.body;
 }
 
 async function newFolder(api, name = `Folder ${unique()}`, parent_id) {
-  const res = await api.post("/folders", { name, ...(parent_id ? { parent_id } : {}) });
+  const res = await api.post("/v1/folders", { name, ...(parent_id ? { parent_id } : {}) });
   expectStatus(res, 201, `creating the folder “${name}”`);
   return res.body;
 }
 
 /** Shares a doc (`kind` docs) or folder (`kind` folders) and returns the Member. */
 async function share(api, kind, id, to, role) {
-  const res = await api.post(`/${kind}/${id}/sharing`, { to, role });
+  const res = await api.post(`/v1/${kind}/${id}/sharing`, { to, role });
   // 201 for someone new; 200 when they were already invited (the owner changing their role, or no change).
   expectStatus(res, [200, 201], `sharing ${id} with ${to} as ${role}`);
   return res.body;
 }
 
 async function sharing(api, kind, id) {
-  return expectStatus(await api.get(`/${kind}/${id}/sharing`), 200, `reading who has ${id}`).body;
+  return expectStatus(await api.get(`/v1/${kind}/${id}/sharing`), 200, `reading who has ${id}`).body;
 }
 
 const memberFor = (list, who) => list.members.filter(m => m.account?.uuid === who.uuid);
 
 async function roleOn(api, docId) {
-  const res = await api.get(`/docs/${docId}`);
+  const res = await api.get(`/v1/docs/${docId}`);
   return res.status === 200 ? res.body.role : res.status;
 }
 
 async function outbox() {
-  const res = await fetch(`${env.api}/dev/outbox`);
+  const res = await fetch(`${env.api}/v1/dev/outbox`);
   assert.equal(res.status, 200, "the development outbox answers");
   return res.json();
 }
@@ -154,7 +154,7 @@ async function tingsFor(uuid) {
 
 /** Makes sure an account has used Silicon Write once and is registered with Ting (so tings can reach it). */
 async function enrolled(account) {
-  expectStatus(await account.api.get("/me"), 200, `${account.id} opening Silicon Write`);
+  expectStatus(await account.api.get("/v1/me"), 200, `${account.id} opening Silicon Write`);
   await eventually(
     async () => {
       const res = await fetch(`${env.ting}/_subscriptions`);
@@ -196,7 +196,7 @@ async function upload(token, path, name, bytes, type) {
 async function searchFor(api, query, docIds) {
   let last;
   await within(async () => {
-    last = await api.get(`/search?q=${encodeURIComponent(query)}`);
+    last = await api.get(`/v1/search?q=${encodeURIComponent(query)}`);
     const found = last.body?.results?.map(r => r.doc.id) ?? [];
     return { done: last.status !== 200 || docIds.every(id => found.includes(id)) };
   }, { timeout: 6_000 });
@@ -216,7 +216,7 @@ after(() => {
 async function openLive(api, docId, ticketBody) {
   let ticket = ticketBody;
   if (!ticket) {
-    const res = await api.post(`/docs/${docId}/live`);
+    const res = await api.post(`/v1/docs/${docId}/live`);
     expectStatus(res, 200, "asking for a live ticket");
     ticket = res.body;
   }
@@ -274,10 +274,10 @@ async function liveChange(who, ownerApi, docId, { suggestion = false } = {}) {
       async () => {
         if (conn.events.some(e => e.type === "rejected")) return "rejected";
         if (suggestion) {
-          const list = await ownerApi.get(`/docs/${docId}/suggestions`);
+          const list = await ownerApi.get(`/v1/docs/${docId}/suggestions`);
           if (list.body.suggestions?.some(s => s.id === id)) return "applied";
         } else {
-          const md = await ownerApi.get(`/docs/${docId}/markdown`);
+          const md = await ownerApi.get(`/v1/docs/${docId}/markdown`);
           if (md.body.markdown?.includes(text.trim())) return "applied";
         }
         return null;
@@ -312,15 +312,15 @@ async function matrixSetup(member, role, via = "doc") {
   const folder = via === "folder" ? await newFolder(owner.api, `Matrix folder ${unique()}`) : null;
   const doc = await newDoc(owner.api, { title, markdown: `# Plan\n\nAlpha beta gamma ${word}.\n\nSecond paragraph here.\n`, folder_id: folder?.id });
   const self = folder ? await share(owner.api, "folders", folder.id, member.id, role) : await share(owner.api, "docs", doc.id, member.id, role);
-  const selfPath = folder ? `/folders/${folder.id}/sharing/${self.id}` : `/docs/${doc.id}/sharing/${self.id}`;
+  const selfPath = folder ? `/v1/folders/${folder.id}/sharing/${self.id}` : `/v1/docs/${doc.id}/sharing/${self.id}`;
   const otherMember = await share(owner.api, "docs", doc.id, other.id, "viewer");
   const thread = expectStatus(
-    await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Second paragraph" }, body: "The owner's note." }),
+    await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Second paragraph" }, body: "The owner's note." }),
     201,
     "the owner commenting",
   ).body;
-  expectStatus(await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "here", new: "right here" }], suggest: true }), 200, "the owner suggesting");
-  const suggestions = expectStatus(await owner.api.get(`/docs/${doc.id}/suggestions`), 200, "listing suggestions").body.suggestions;
+  expectStatus(await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "here", new: "right here" }], suggest: true }), 200, "the owner suggesting");
+  const suggestions = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/suggestions`), 200, "listing suggestions").body.suggestions;
   assert.equal(suggestions.length, 1, `one suggestion by the owner: ${brief(suggestions)}`);
   return {
     role,
@@ -349,27 +349,27 @@ const CHECKS = [
   {
     name: "opens the doc and is told their role",
     expect: all(200),
-    run: c => c.member.api.get(`/docs/${c.doc.id}`),
+    run: c => c.member.api.get(`/v1/docs/${c.doc.id}`),
     then: (res, c) => assert.equal(res.body.role, c.role),
   },
-  { name: "reads it as Markdown", expect: all(200), run: c => c.member.api.get(`/docs/${c.doc.id}/markdown`), then: (res, c) => assert.match(res.body.markdown, new RegExp(c.word)) },
-  { name: "reads it with pending suggestions shown (critic)", expect: commenters(200), run: c => c.member.api.get(`/docs/${c.doc.id}/markdown?suggestions=critic`) },
-  { name: "reads it with comments inline", expect: commenters(200), run: c => c.member.api.get(`/docs/${c.doc.id}/markdown?comments=inline`) },
-  { name: "reads the rendering", expect: all(200), run: c => c.member.api.get(`/docs/${c.doc.id}/prosemirror`) },
-  { name: "opens an older version's rendering", expect: editors(200), run: c => c.member.api.get(`/docs/${c.doc.id}/prosemirror?seq=1`) },
+  { name: "reads it as Markdown", expect: all(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/markdown`), then: (res, c) => assert.match(res.body.markdown, new RegExp(c.word)) },
+  { name: "reads it with pending suggestions shown (critic)", expect: commenters(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/markdown?suggestions=critic`) },
+  { name: "reads it with comments inline", expect: commenters(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/markdown?comments=inline`) },
+  { name: "reads the rendering", expect: all(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/prosemirror`) },
+  { name: "opens an older version's rendering", expect: editors(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/prosemirror?seq=1`) },
   {
     name: "downloads it as Markdown",
     expect: all(200),
-    run: c => c.member.api.get(`/docs/${c.doc.id}/export?format=md`),
+    run: c => c.member.api.get(`/v1/docs/${c.doc.id}/export?format=md`),
     then: res => assert.match(res.headers.get("content-disposition") ?? "", /^attachment/),
   },
-  { name: "downloads it as a web page", expect: all(200), run: c => c.member.api.get(`/docs/${c.doc.id}/export?format=html`) },
-  { name: "downloads an older version", expect: editors(200), run: c => c.member.api.get(`/docs/${c.doc.id}/export?format=md&seq=1`) },
-  { name: "sees the docs that link to it", expect: all(200), run: c => c.member.api.get(`/docs/${c.doc.id}/backlinks`) },
+  { name: "downloads it as a web page", expect: all(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/export?format=html`) },
+  { name: "downloads an older version", expect: editors(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/export?format=md&seq=1`) },
+  { name: "sees the docs that link to it", expect: all(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/backlinks`) },
   {
     name: "sees who has access, themselves included, marked with where it comes from",
     expect: all(200),
-    run: c => c.member.api.get(`/docs/${c.doc.id}/sharing`),
+    run: c => c.member.api.get(`/v1/docs/${c.doc.id}/sharing`),
     then: (res, c) => {
       const mine = res.body.members.filter(m => m.account?.uuid === c.member.uuid);
       assert.equal(mine.length, 1, `listed once: ${brief(res.body.members)}`);
@@ -387,13 +387,13 @@ const CHECKS = [
   {
     name: "resolves a [[link]] to it by its title",
     expect: all(200),
-    run: c => c.member.api.get(`/links?title=${encodeURIComponent(c.title)}`),
+    run: c => c.member.api.get(`/v1/links?title=${encodeURIComponent(c.title)}`),
     then: (res, c) => assert.equal(res.body.doc?.id, c.doc.id),
   },
   {
     name: "sees it (or its folder) among what is shared with them",
     expect: all(200),
-    run: c => c.member.api.get("/library?view=shared"),
+    run: c => c.member.api.get("/v1/library?view=shared"),
     then: (res, c) =>
       c.folder
         ? assert.ok(res.body.folders.some(f => f.id === c.folder.id && f.role === c.role), `shared library: ${brief(res.body)}`)
@@ -403,29 +403,29 @@ const CHECKS = [
     name: "sees it in its folder's content",
     via: "folder",
     expect: all(200),
-    run: c => c.member.api.get(`/library?folder=${c.folder.id}`),
+    run: c => c.member.api.get(`/v1/library?folder=${c.folder.id}`),
     then: (res, c) => assert.ok(res.body.docs.some(d => d.id === c.doc.id && d.role === c.role), `the folder's content: ${brief(res.body)}`),
   },
   {
     name: "sees it among every doc they can open",
     expect: all(200),
-    run: c => c.member.api.get("/docs"),
+    run: c => c.member.api.get("/v1/docs"),
     then: (res, c) => assert.ok(res.body.docs.some(d => d.id === c.doc.id), `docs: ${brief(res.body)}`),
   },
   {
     name: "gets a live ticket with their role",
     expect: all(200),
-    run: c => c.member.api.post(`/docs/${c.doc.id}/live`),
+    run: c => c.member.api.post(`/v1/docs/${c.doc.id}/live`),
     then: (res, c) => assert.equal(res.body.role, c.role),
   },
-  { name: "reads the comments", expect: commenters(200), run: c => c.member.api.get(`/docs/${c.doc.id}/threads?status=all`) },
-  { name: "reads the suggestions", expect: commenters(200), run: c => c.member.api.get(`/docs/${c.doc.id}/suggestions`) },
-  { name: "lists the versions", expect: editors(200), run: c => c.member.api.get(`/docs/${c.doc.id}/versions`) },
-  { name: "reads an older version as Markdown", expect: editors(200), run: c => c.member.api.get(`/docs/${c.doc.id}/versions/1/markdown`) },
-  { name: "compares two versions", expect: editors(200), run: c => c.member.api.get(`/docs/${c.doc.id}/compare?from=1`) },
-  { name: "reads the doc's activity", expect: editors(200), run: c => c.member.api.get(`/docs/${c.doc.id}/activity`) },
+  { name: "reads the comments", expect: commenters(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/threads?status=all`) },
+  { name: "reads the suggestions", expect: commenters(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/suggestions`) },
+  { name: "lists the versions", expect: editors(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/versions`) },
+  { name: "reads an older version as Markdown", expect: editors(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/versions/1/markdown`) },
+  { name: "compares two versions", expect: editors(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/compare?from=1`) },
+  { name: "reads the doc's activity", expect: editors(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/activity`) },
   // Any part of a doc shows who wrote it (UNDERSTANDING.md, "History"), to everyone who can open it.
-  { name: "sees who wrote each part (authorship)", expect: all(200), run: c => c.member.api.get(`/docs/${c.doc.id}/authorship`) },
+  { name: "sees who wrote each part (authorship)", expect: all(200), run: c => c.member.api.get(`/v1/docs/${c.doc.id}/authorship`) },
 
   // Live
   { name: "changes the text live", expect: { editor: "applied", commenter: "rejected", viewer: "rejected" }, run: c => liveChange(c.member, c.owner.api, c.doc.id) },
@@ -435,23 +435,23 @@ const CHECKS = [
   {
     name: "comments on some text",
     expect: commenters(201),
-    run: c => c.member.api.post(`/docs/${c.doc.id}/threads`, { anchor: { kind: "text", quote: "beta" }, body: `A note from ${c.member.id}.` }),
+    run: c => c.member.api.post(`/v1/docs/${c.doc.id}/threads`, { anchor: { kind: "text", quote: "beta" }, body: `A note from ${c.member.id}.` }),
     then: (res, c) => assert.equal(res.body.created_by.uuid, c.member.uuid),
   },
-  { name: "replies in a thread", expect: commenters(201), run: c => c.member.api.post(`/threads/${c.thread}/comments`, { body: "A reply." }) },
-  { name: "reacts to a comment", expect: commenters(200), run: c => c.member.api.post(`/comments/${c.ownerComment}/reactions`, { emoji: "👍" }) },
-  { name: "resolves a thread", expect: commenters(200), run: c => c.member.api.post(`/threads/${c.thread}/resolve`) },
-  { name: "reopens a thread", expect: commenters(200), run: c => c.member.api.post(`/threads/${c.thread}/reopen`) },
-  { name: "can't edit someone else's comment", expect: all(403), run: c => c.member.api.patch(`/comments/${c.ownerComment}`, { body: "Rewritten." }) },
-  { name: "can't delete someone else's comment", expect: all(403), run: c => c.member.api.del(`/comments/${c.ownerComment}`) },
-  { name: "adds an image to the doc", expect: commenters(201), run: c => upload(c.member.token, `/docs/${c.doc.id}/assets`, "dot.png", PNG, "image/png") },
+  { name: "replies in a thread", expect: commenters(201), run: c => c.member.api.post(`/v1/threads/${c.thread}/comments`, { body: "A reply." }) },
+  { name: "reacts to a comment", expect: commenters(200), run: c => c.member.api.post(`/v1/comments/${c.ownerComment}/reactions`, { emoji: "👍" }) },
+  { name: "resolves a thread", expect: commenters(200), run: c => c.member.api.post(`/v1/threads/${c.thread}/resolve`) },
+  { name: "reopens a thread", expect: commenters(200), run: c => c.member.api.post(`/v1/threads/${c.thread}/reopen`) },
+  { name: "can't edit someone else's comment", expect: all(403), run: c => c.member.api.patch(`/v1/comments/${c.ownerComment}`, { body: "Rewritten." }) },
+  { name: "can't delete someone else's comment", expect: all(403), run: c => c.member.api.del(`/v1/comments/${c.ownerComment}`) },
+  { name: "adds an image to the doc", expect: commenters(201), run: c => upload(c.member.token, `/v1/docs/${c.doc.id}/assets`, "dot.png", PNG, "image/png") },
 
   // Editing and suggestions
   {
     // Commenters can only ever suggest: their edit becomes their suggestion.
     name: "edits a passage",
     expect: commenters(200),
-    run: c => c.member.api.post(`/docs/${c.doc.id}/edits`, { edits: [{ old: "Alpha", new: "Alpha one" }] }),
+    run: c => c.member.api.post(`/v1/docs/${c.doc.id}/edits`, { edits: [{ old: "Alpha", new: "Alpha one" }] }),
     then: (res, c) => {
       assert.equal(res.body.suggested, c.role === "commenter", `suggested: ${brief(res.body)}`);
       if (c.role === "commenter") assert.doesNotMatch(res.body.markdown, /Alpha one/);
@@ -461,67 +461,67 @@ const CHECKS = [
   {
     name: "suggests a change to a passage",
     expect: commenters(200),
-    run: c => c.member.api.post(`/docs/${c.doc.id}/edits`, { edits: [{ old: "gamma", new: "gamma ray" }], suggest: true }),
+    run: c => c.member.api.post(`/v1/docs/${c.doc.id}/edits`, { edits: [{ old: "gamma", new: "gamma ray" }], suggest: true }),
     then: async (_res, c) => {
-      const list = (await c.owner.api.get(`/docs/${c.doc.id}/suggestions`)).body.suggestions;
+      const list = (await c.owner.api.get(`/v1/docs/${c.doc.id}/suggestions`)).body.suggestions;
       assert.ok(list.some(s => s.author?.uuid === c.member.uuid), `a suggestion by ${c.member.id}: ${brief(list)}`);
-      const md = (await c.owner.api.get(`/docs/${c.doc.id}/markdown`)).body.markdown;
+      const md = (await c.owner.api.get(`/v1/docs/${c.doc.id}/markdown`)).body.markdown;
       assert.doesNotMatch(md, /gamma ray/, "a suggestion isn't part of the doc until accepted");
     },
   },
-  { name: "accepts a suggestion", expect: editors(200), run: c => c.member.api.post(`/docs/${c.doc.id}/suggestions/${c.ownerSuggestion}/accept`) },
-  { name: "accepts every suggestion", expect: editors(200), run: c => c.member.api.post(`/docs/${c.doc.id}/suggestions/accept-all`) },
-  { name: "rejects every suggestion", expect: editors(200), run: c => c.member.api.post(`/docs/${c.doc.id}/suggestions/reject-all`) },
+  { name: "accepts a suggestion", expect: editors(200), run: c => c.member.api.post(`/v1/docs/${c.doc.id}/suggestions/${c.ownerSuggestion}/accept`) },
+  { name: "accepts every suggestion", expect: editors(200), run: c => c.member.api.post(`/v1/docs/${c.doc.id}/suggestions/accept-all`) },
+  { name: "rejects every suggestion", expect: editors(200), run: c => c.member.api.post(`/v1/docs/${c.doc.id}/suggestions/reject-all`) },
   {
     name: "writes a whole new version (PUT markdown)",
     expect: commenters(200),
-    run: c => c.member.api.put(`/docs/${c.doc.id}/markdown`, { markdown: `# Plan\n\nAlpha beta gamma ${c.word}, rewritten.\n\nSecond paragraph here.\n` }),
+    run: c => c.member.api.put(`/v1/docs/${c.doc.id}/markdown`, { markdown: `# Plan\n\nAlpha beta gamma ${c.word}, rewritten.\n\nSecond paragraph here.\n` }),
     then: (res, c) => assert.equal(res.body.suggested, c.role === "commenter", `suggested: ${brief(res.body)}`),
   },
   {
     name: "suggests a whole new version (PUT markdown with suggest)",
     expect: commenters(200),
-    run: c => c.member.api.put(`/docs/${c.doc.id}/markdown`, { markdown: `# Plan\n\nAlpha beta gamma ${c.word}, suggested.\n\nSecond paragraph here.\n`, suggest: true }),
+    run: c => c.member.api.put(`/v1/docs/${c.doc.id}/markdown`, { markdown: `# Plan\n\nAlpha beta gamma ${c.word}, suggested.\n\nSecond paragraph here.\n`, suggest: true }),
   },
-  { name: "renames the doc", expect: editors(200), run: c => c.member.api.patch(`/docs/${c.doc.id}`, { title: `${c.title} renamed` }) },
+  { name: "renames the doc", expect: editors(200), run: c => c.member.api.patch(`/v1/docs/${c.doc.id}`, { title: `${c.title} renamed` }) },
   {
     name: "opens a file on top of the doc",
     expect: editors(200),
-    run: c => upload(c.member.token, `/docs/${c.doc.id}/import`, "update.md", `# Plan\n\nAlpha beta gamma ${c.word}, imported.\n`, "text/markdown"),
+    run: c => upload(c.member.token, `/v1/docs/${c.doc.id}/import`, "update.md", `# Plan\n\nAlpha beta gamma ${c.word}, imported.\n`, "text/markdown"),
   },
 
   // Versions
-  { name: "names a version", expect: editors(200), run: c => c.member.api.put(`/docs/${c.doc.id}/versions/1/name`, { name: "Sent to the client" }) },
-  { name: "removes a version's name", expect: editors(204), run: c => c.member.api.del(`/docs/${c.doc.id}/versions/1/name`) },
-  { name: "restores an older version", expect: editors(200), run: c => c.member.api.post(`/docs/${c.doc.id}/restore-version`, { seq: 1 }) },
-  { name: "brings back one part of an older version", expect: editors(200), run: c => c.member.api.post(`/docs/${c.doc.id}/restore-version`, { seq: 1, blocks: [0, 0] }) },
-  { name: "undoes one account's changes since a version", expect: editors(200), run: c => c.member.api.post(`/docs/${c.doc.id}/undo`, { account: c.owner.id, since: 1 }) },
+  { name: "names a version", expect: editors(200), run: c => c.member.api.put(`/v1/docs/${c.doc.id}/versions/1/name`, { name: "Sent to the client" }) },
+  { name: "removes a version's name", expect: editors(204), run: c => c.member.api.del(`/v1/docs/${c.doc.id}/versions/1/name`) },
+  { name: "restores an older version", expect: editors(200), run: c => c.member.api.post(`/v1/docs/${c.doc.id}/restore-version`, { seq: 1 }) },
+  { name: "brings back one part of an older version", expect: editors(200), run: c => c.member.api.post(`/v1/docs/${c.doc.id}/restore-version`, { seq: 1, blocks: [0, 0] }) },
+  { name: "undoes one account's changes since a version", expect: editors(200), run: c => c.member.api.post(`/v1/docs/${c.doc.id}/undo`, { account: c.owner.id, since: 1 }) },
   {
     name: "makes a copy of the doc (owned by them)",
     expect: all(201),
-    run: c => c.member.api.post(`/docs/${c.doc.id}/copy`, {}),
+    run: c => c.member.api.post(`/v1/docs/${c.doc.id}/copy`, {}),
     then: (res, c) => assert.equal(res.body.owner.uuid, c.member.uuid),
   },
-  { name: "makes a new doc from an older version", expect: editors(201), run: c => c.member.api.post(`/docs/${c.doc.id}/copy`, { seq: 1 }) },
+  { name: "makes a new doc from an older version", expect: editors(201), run: c => c.member.api.post(`/v1/docs/${c.doc.id}/copy`, { seq: 1 }) },
 
   // Sharing
   {
     name: "invites someone else",
     expect: editors(201),
-    run: c => c.member.api.post(`/docs/${c.doc.id}/sharing`, { to: c.outsider.id, role: "viewer" }),
+    run: c => c.member.api.post(`/v1/docs/${c.doc.id}/sharing`, { to: c.outsider.id, role: "viewer" }),
     then: (res, c) => assert.equal(res.body.invited_by?.uuid, c.member.uuid),
   },
-  { name: "can't change someone else's role", expect: all(403), run: c => c.member.api.patch(`/docs/${c.doc.id}/sharing/${c.otherMember}`, { role: "commenter" }) },
-  { name: "can't remove someone else", expect: all(403), run: c => c.member.api.del(`/docs/${c.doc.id}/sharing/${c.otherMember}`) },
+  { name: "can't change someone else's role", expect: all(403), run: c => c.member.api.patch(`/v1/docs/${c.doc.id}/sharing/${c.otherMember}`, { role: "commenter" }) },
+  { name: "can't remove someone else", expect: all(403), run: c => c.member.api.del(`/v1/docs/${c.doc.id}/sharing/${c.otherMember}`) },
   { name: "can't raise their own role", roles: ["commenter", "viewer"], expect: all(403), run: c => c.member.api.patch(c.selfPath, { role: "editor" }) },
   { name: "can't lower their own role either (only the owner changes roles)", roles: ["editor"], expect: all(403), run: c => c.member.api.patch(c.selfPath, { role: "viewer" }) },
-  { name: "can't make the doc public", expect: all(403), run: c => c.member.api.put(`/docs/${c.doc.id}/public`, { access: "view" }) },
+  { name: "can't make the doc public", expect: all(403), run: c => c.member.api.put(`/v1/docs/${c.doc.id}/public`, { access: "view" }) },
 
   // Ownership and the trash
-  { name: "can't transfer the doc", expect: all(403), run: c => c.member.api.post(`/docs/${c.doc.id}/transfer`, { to: c.other.id }) },
-  { name: "can't move the doc to the trash", expect: all(403), run: c => c.member.api.del(`/docs/${c.doc.id}`) },
-  { name: "can't restore the doc from the trash", expect: all(403), run: c => c.member.api.post(`/docs/${c.doc.id}/restore`) },
-  { name: "can't delete the doc permanently", expect: all(403), run: c => c.member.api.del(`/docs/${c.doc.id}/permanently?confirm=${c.doc.id}`) },
+  { name: "can't transfer the doc", expect: all(403), run: c => c.member.api.post(`/v1/docs/${c.doc.id}/transfer`, { to: c.other.id }) },
+  { name: "can't move the doc to the trash", expect: all(403), run: c => c.member.api.del(`/v1/docs/${c.doc.id}`) },
+  { name: "can't restore the doc from the trash", expect: all(403), run: c => c.member.api.post(`/v1/docs/${c.doc.id}/restore`) },
+  { name: "can't delete the doc permanently", expect: all(403), run: c => c.member.api.del(`/v1/docs/${c.doc.id}/permanently?confirm=${c.doc.id}`) },
 
   // Leaving
   {
@@ -529,11 +529,11 @@ const CHECKS = [
     expect: all(204),
     run: c => c.member.api.del(c.selfPath),
     then: async (_res, c) => {
-      expectStatus(await c.member.api.get(`/docs/${c.doc.id}`), 404, "opening the doc after leaving");
-      expectStatus(await c.member.api.get(`/docs/${c.doc.id}/markdown`), 404, "reading the doc after leaving");
-      expectStatus(await c.member.api.post(`/docs/${c.doc.id}/live`), 404, "a live ticket after leaving");
-      if (c.folder) expectStatus(await c.member.api.get(`/folders/${c.folder.id}`), 404, "opening the folder after leaving");
-      const res = await c.owner.api.get(`/docs/${c.doc.id}/sharing`);
+      expectStatus(await c.member.api.get(`/v1/docs/${c.doc.id}`), 404, "opening the doc after leaving");
+      expectStatus(await c.member.api.get(`/v1/docs/${c.doc.id}/markdown`), 404, "reading the doc after leaving");
+      expectStatus(await c.member.api.post(`/v1/docs/${c.doc.id}/live`), 404, "a live ticket after leaving");
+      if (c.folder) expectStatus(await c.member.api.get(`/v1/folders/${c.folder.id}`), 404, "opening the folder after leaving");
+      const res = await c.owner.api.get(`/v1/docs/${c.doc.id}/sharing`);
       assert.ok(!res.body.members.some(m => m.account?.uuid === c.member.uuid), `gone from the members: ${brief(res.body)}`);
     },
   },
@@ -584,20 +584,20 @@ describe("roles and rights", () => {
     const member = await share(owner.api, "docs", doc.id, friend.id, "editor");
     assert.equal(member.account.uuid, friend.uuid);
     assert.equal(member.invited_by.uuid, owner.uuid);
-    expectStatus(await friend.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Drafted", new: "Written" }] }), 200, "the Carbon editing");
+    expectStatus(await friend.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Drafted", new: "Written" }] }), 200, "the Carbon editing");
     // The Carbon editor invites a Silicon by its si:id.
     const second = await share(friend.api, "docs", doc.id, other.id, "commenter");
     assert.equal(second.account.kind, "silicon");
     assert.equal(await roleOn(other.api, doc.id), "commenter");
     // The Silicon owner changes and removes people.
-    expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" }), 200, "the Silicon owner lowering a role");
+    expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" }), 200, "the Silicon owner lowering a role");
     assert.equal(await roleOn(friend.api, doc.id), "viewer");
-    expectStatus(await friend.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Written", new: "Typed" }] }), 403, "a viewer editing");
-    expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }), 200, "the Silicon owner making it public");
-    expectStatus(await owner.api.del(`/docs/${doc.id}/sharing/${member.id}`), 204, "the Silicon owner removing the Carbon");
+    expectStatus(await friend.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Written", new: "Typed" }] }), 403, "a viewer editing");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }), 200, "the Silicon owner making it public");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${member.id}`), 204, "the Silicon owner removing the Carbon");
     // Still public (view), so the Carbon now reads it only through the link.
     assert.equal(await roleOn(friend.api, doc.id), "viewer");
-    expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "none" }), 200, "making it private");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" }), 200, "making it private");
     assert.equal(await roleOn(friend.api, doc.id), 404);
   });
 
@@ -610,17 +610,17 @@ describe("roles and rights", () => {
     const title = `Private ${unique()}`;
     const folder = await newFolder(owner.api, `Private folder ${unique()}`);
     const doc = await newDoc(owner.api, { title, folder_id: folder.id, markdown: `# Private\n\nNothing to see ${word}.\n` });
-    const thread = expectStatus(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Nothing" }, body: "A private note." }), 201, "a comment").body;
+    const thread = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Nothing" }, body: "A private note." }), 201, "a comment").body;
     const comment = thread.comments[0].id;
-    expectStatus(await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "see", new: "see here" }], suggest: true }), 200, "a suggestion");
-    const sid = expectStatus(await owner.api.get(`/docs/${doc.id}/suggestions`), 200, "the suggestions").body.suggestions[0].id;
+    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "see", new: "see here" }], suggest: true }), 200, "a suggestion");
+    const sid = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/suggestions`), 200, "the suggestions").body.suggestions[0].id;
     const member = await share(owner.api, "docs", doc.id, heir.id, "viewer");
     const folderMember = await share(owner.api, "folders", folder.id, `write.private.${unique()}@example.test`, "viewer");
-    expectStatus(await owner.api.patch(`/docs/${doc.id}`, { title: `${title} renamed` }), 200, "renaming");
-    const renamed = expectStatus(await owner.api.get(`/docs/${doc.id}/activity`), 200, "the activity").body.events.find(e => e.kind === "doc.renamed");
-    const transfer = expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: heir.id }), 200, "a transfer").body;
-    const D = `/docs/${doc.id}`;
-    const F = `/folders/${folder.id}`;
+    expectStatus(await owner.api.patch(`/v1/docs/${doc.id}`, { title: `${title} renamed` }), 200, "renaming");
+    const renamed = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/activity`), 200, "the activity").body.events.find(e => e.kind === "doc.renamed");
+    const transfer = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: heir.id }), 200, "a transfer").body;
+    const D = `/v1/docs/${doc.id}`;
+    const F = `/v1/folders/${folder.id}`;
     const edit = { edits: [{ old: "Nothing", new: "Everything" }] };
     const routes = [
       ["GET", D], ["GET", `${D}/markdown`], ["GET", `${D}/markdown?suggestions=critic&comments=inline`], ["GET", `${D}/prosemirror`],
@@ -635,15 +635,15 @@ describe("roles and rights", () => {
       ["POST", `${D}/suggestions/reject-all`], ["POST", `${D}/sharing`, { to: stranger.id, role: "editor" }],
       ["PATCH", `${D}/sharing/${member.id}`, { role: "editor" }], ["DELETE", `${D}/sharing/${member.id}`], ["PUT", `${D}/public`, { access: "edit" }],
       ["POST", `${D}/transfer`, { to: stranger.id }], ["DELETE", D], ["POST", `${D}/restore`], ["DELETE", `${D}/permanently?confirm=${doc.id}`],
-      ["POST", `/threads/${thread.id}/comments`, { body: "Hi" }], ["POST", `/threads/${thread.id}/resolve`], ["POST", `/threads/${thread.id}/reopen`],
-      ["PATCH", `/comments/${comment}`, { body: "Mine" }], ["DELETE", `/comments/${comment}`], ["POST", `/comments/${comment}/reactions`, { emoji: "👍" }],
-      ["POST", `/activity/${renamed.id}/undo`], ["POST", `/transfers/${transfer.id}/accept`], ["POST", `/transfers/${transfer.id}/decline`],
-      ["POST", `/transfers/${transfer.id}/cancel`],
-      ["GET", F], ["GET", `${F}/sharing`], ["GET", `${F}/activity`], ["GET", `/library?folder=${folder.id}`], ["PATCH", F, { name: "Mine" }],
+      ["POST", `/v1/threads/${thread.id}/comments`, { body: "Hi" }], ["POST", `/v1/threads/${thread.id}/resolve`], ["POST", `/v1/threads/${thread.id}/reopen`],
+      ["PATCH", `/v1/comments/${comment}`, { body: "Mine" }], ["DELETE", `/v1/comments/${comment}`], ["POST", `/v1/comments/${comment}/reactions`, { emoji: "👍" }],
+      ["POST", `/v1/activity/${renamed.id}/undo`], ["POST", `/v1/transfers/${transfer.id}/accept`], ["POST", `/v1/transfers/${transfer.id}/decline`],
+      ["POST", `/v1/transfers/${transfer.id}/cancel`],
+      ["GET", F], ["GET", `${F}/sharing`], ["GET", `${F}/activity`], ["GET", `/v1/library?folder=${folder.id}`], ["PATCH", F, { name: "Mine" }],
       ["PATCH", F, { parent_id: null }], ["POST", `${F}/sharing`, { to: stranger.id, role: "editor" }], ["PATCH", `${F}/sharing/${folderMember.id}`, { role: "editor" }],
       ["DELETE", `${F}/sharing/${folderMember.id}`], ["POST", `${F}/transfer`, { to: stranger.id }], ["DELETE", F], ["POST", `${F}/restore`],
-      ["DELETE", `${F}/permanently?confirm=${folder.id}`], ["POST", "/docs", { title: "In their folder", folder_id: folder.id }],
-      ["POST", "/folders", { name: "In their folder", parent_id: folder.id }],
+      ["DELETE", `${F}/permanently?confirm=${folder.id}`], ["POST", "/v1/docs", { title: "In their folder", folder_id: folder.id }],
+      ["POST", "/v1/folders", { name: "In their folder", parent_id: folder.id }],
     ];
     const uploads = [
       ["POST", `${D}/import`, "update.md", "# Mine\n", "text/markdown"],
@@ -675,28 +675,28 @@ describe("roles and rights", () => {
       assert.deepEqual(wrong, [], "every route answers 401 to an anonymous caller");
     });
     await t.test("nothing is listed, searched or resolved for the stranger", async () => {
-      for (const path of ["/docs", "/library?view=shared", "/library?view=recent", "/library"]) {
+      for (const path of ["/v1/docs", "/v1/library?view=shared", "/v1/library?view=recent", "/v1/library"]) {
         const res = expectStatus(await stranger.api.get(path), 200, path);
         assert.ok(!res.body.docs.some(d => d.id === doc.id), `${path} lists the private doc`);
       }
-      assert.ok(!expectStatus(await stranger.api.get("/folders"), 200, "folders").body.folders.some(f => f.id === folder.id));
-      assert.equal(expectStatus(await stranger.api.get(`/search?q=${word}`), 200, "search").body.results.length, 0);
-      assert.equal(expectStatus(await stranger.api.get(`/links?title=${encodeURIComponent(`${title} renamed`)}`), 200, "a link").body.doc, null);
+      assert.ok(!expectStatus(await stranger.api.get("/v1/folders"), 200, "folders").body.folders.some(f => f.id === folder.id));
+      assert.equal(expectStatus(await stranger.api.get(`/v1/search?q=${word}`), 200, "search").body.results.length, 0);
+      assert.equal(expectStatus(await stranger.api.get(`/v1/links?title=${encodeURIComponent(`${title} renamed`)}`), 200, "a link").body.doc, null);
     });
     await t.test("and nothing changed", async () => {
-      const md = expectStatus(await owner.api.get(`/docs/${doc.id}/markdown`), 200, "the owner reading").body.markdown;
+      const md = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/markdown`), 200, "the owner reading").body.markdown;
       assert.match(md, new RegExp(`Nothing to see ${word}`));
-      const view = expectStatus(await owner.api.get(`/docs/${doc.id}`), 200, "the owner opening").body;
+      const view = expectStatus(await owner.api.get(`/v1/docs/${doc.id}`), 200, "the owner opening").body;
       assert.equal(view.title, `${title} renamed`);
       assert.equal(view.public_access, "none");
       assert.equal(view.deleted_at, null);
       const list = await sharing(owner.api, "docs", doc.id);
       assert.deepEqual(list.members.map(m => `${m.account?.uuid ?? m.email}:${m.role}`).sort(), [`${heir.uuid}:viewer`, `${folderMember.email}:viewer`].sort());
-      const threads = expectStatus(await owner.api.get(`/docs/${doc.id}/threads?status=all`), 200, "the threads").body.threads;
+      const threads = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/threads?status=all`), 200, "the threads").body.threads;
       assert.equal(threads.length, 1);
       assert.equal(threads[0].comments.length, 1);
       assert.equal(threads[0].status, "open");
-      const transfers = expectStatus(await owner.api.get("/transfers"), 200, "the transfers").body.outgoing;
+      const transfers = expectStatus(await owner.api.get("/v1/transfers"), 200, "the transfers").body.outgoing;
       assert.equal(transfers.find(x => x.id === transfer.id)?.status, "pending");
     });
   });
@@ -724,7 +724,7 @@ describe("inviting by c:id and si:id", () => {
       assert.equal(m.pending, false);
       assert.equal(m.email, null);
       assert.equal(m.invited_by.uuid, owner.uuid);
-      const shared = expectStatus(await who.api.get("/library?view=shared"), 200, "the shared library").body;
+      const shared = expectStatus(await who.api.get("/v1/library?view=shared"), 200, "the shared library").body;
       assert.ok(shared.docs.some(d => d.id === doc.id && d.role === role), `${who.id} sees the doc as ${role}: ${brief(shared)}`);
     }
     const list = await sharing(owner.api, "docs", doc.id);
@@ -732,7 +732,7 @@ describe("inviting by c:id and si:id", () => {
     assert.equal(list.public_access, "none");
     assert.deepEqual(list.members.map(m => m.account.uuid).sort(), [friend.uuid, helper.uuid].sort());
     // The owner's own library doesn't list it as shared with them.
-    const mine = expectStatus(await owner.api.get("/library?view=shared"), 200, "the owner's shared library").body;
+    const mine = expectStatus(await owner.api.get("/v1/library?view=shared"), 200, "the owner's shared library").body;
     assert.ok(!mine.docs.some(d => d.id === doc.id));
   });
 
@@ -764,53 +764,53 @@ describe("inviting by c:id and si:id", () => {
     const friend = await carbon("friend");
     const doc = await newDoc(owner.api);
     await t.test("not with the owner", async () => {
-      const res = expectStatus(await owner.api.post(`/docs/${doc.id}/sharing`, { to: owner.id, role: "viewer" }), 422, "sharing with the owner");
+      const res = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: owner.id, role: "viewer" }), 422, "sharing with the owner");
       assert.equal(res.body.error.code, "invalid");
       const folder = await newFolder(owner.api);
-      const again = expectStatus(await owner.api.post(`/folders/${folder.id}/sharing`, { to: owner.id, role: "editor" }), 422, "sharing a folder with its owner");
+      const again = expectStatus(await owner.api.post(`/v1/folders/${folder.id}/sharing`, { to: owner.id, role: "editor" }), 422, "sharing a folder with its owner");
       assert.equal(again.body.error.code, "invalid");
       const editor = await carbon("editor");
       await share(owner.api, "docs", doc.id, editor.id, "editor");
-      expectStatus(await editor.api.post(`/docs/${doc.id}/sharing`, { to: owner.id, role: "viewer" }), 422, "an editor sharing the doc with its owner");
+      expectStatus(await editor.api.post(`/v1/docs/${doc.id}/sharing`, { to: owner.id, role: "viewer" }), 422, "an editor sharing the doc with its owner");
       assert.ok(!(await sharing(owner.api, "docs", doc.id)).members.some(m => m.account?.uuid === owner.uuid), "the owner never becomes a member");
     });
     await t.test("not with an account that doesn't exist", async () => {
-      const res = expectStatus(await owner.api.post(`/docs/${doc.id}/sharing`, { to: `c:nobody_${unique()}`, role: "viewer" }), 404, "sharing with nobody");
+      const res = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: `c:nobody_${unique()}`, role: "viewer" }), 404, "sharing with nobody");
       assert.equal(res.body.error.code, "not_found");
-      expectStatus(await owner.api.post(`/docs/${doc.id}/sharing`, { to: `si:nobody_${unique()}`, role: "viewer" }), 404, "sharing with no Silicon");
+      expectStatus(await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: `si:nobody_${unique()}`, role: "viewer" }), 404, "sharing with no Silicon");
     });
     for (const role of ["owner", "admin", "", "Editor"]) {
       await t.test(`not as role ${JSON.stringify(role)}`, async () => {
-        const res = expectStatus(await owner.api.post(`/docs/${doc.id}/sharing`, { to: friend.id, role }), 422, `sharing as ${role}`);
+        const res = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: friend.id, role }), 422, `sharing as ${role}`);
         assert.equal(res.body.error.code, "invalid");
       });
     }
     await t.test("not by changing a member to owner", async () => {
       const m = await share(owner.api, "docs", doc.id, friend.id, "viewer");
-      expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${m.id}`, { role: "owner" }), 422, "making a member the owner");
+      expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${m.id}`, { role: "owner" }), 422, "making a member the owner");
       assert.equal(await roleOn(friend.api, doc.id), "viewer");
     });
     await t.test("nothing changes for a member of another doc", async () => {
       const otherDoc = await newDoc(owner.api);
       const m = await share(owner.api, "docs", otherDoc.id, friend.id, "viewer");
-      expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${m.id}`, { role: "editor" }), 404, "changing a member through the wrong doc");
-      expectStatus(await owner.api.del(`/docs/${doc.id}/sharing/${m.id}`), 404, "removing a member through the wrong doc");
+      expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${m.id}`, { role: "editor" }), 404, "changing a member through the wrong doc");
+      expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${m.id}`), 404, "removing a member through the wrong doc");
       assert.equal(await roleOn(friend.api, otherDoc.id), "viewer");
     });
     await t.test("a stranger can't share a doc they can't open", async () => {
       const stranger = await carbon("stranger");
-      expectStatus(await stranger.api.post(`/docs/${doc.id}/sharing`, { to: stranger.id, role: "editor" }), 404, "a stranger sharing");
-      expectStatus(await stranger.api.get(`/docs/${doc.id}/sharing`), 404, "a stranger reading the members");
+      expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/sharing`, { to: stranger.id, role: "editor" }), 404, "a stranger sharing");
+      expectStatus(await stranger.api.get(`/v1/docs/${doc.id}/sharing`), 404, "a stranger reading the members");
     });
   });
 
   test("the owner can't invite their own email address, as with their c:id", { timeout: TEST_TIMEOUT }, async () => {
     const owner = await carbon("owner");
     // The owner has used Silicon Write for a moment, so it has seen the email they signed in with.
-    expectStatus(await owner.api.get("/me"), 200, "using Silicon Write");
+    expectStatus(await owner.api.get("/v1/me"), 200, "using Silicon Write");
     await sleep(2_000);
     const doc = await newDoc(owner.api);
-    const res = await owner.api.post(`/docs/${doc.id}/sharing`, { to: owner.email.toUpperCase(), role: "editor" });
+    const res = await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: owner.email.toUpperCase(), role: "editor" });
     await sleep(500);
     const mails = await emailsTo(owner.email);
     const list = await sharing(owner.api, "docs", doc.id);
@@ -824,7 +824,7 @@ describe("inviting by c:id and si:id", () => {
     const doc = await newDoc(owner.api);
     for (const [what, body] of [["no `to`", { role: "viewer" }], ["no `role`", { to: "c:someone" }], ["`to` not text", { to: 42, role: "viewer" }]]) {
       await t.test(what, async () => {
-        const res = await owner.api.post(`/docs/${doc.id}/sharing`, body);
+        const res = await owner.api.post(`/v1/docs/${doc.id}/sharing`, body);
         assert.equal(res.status, 422, `${what}: ${res.status}`);
         const shown = Buffer.isBuffer(res.body) ? res.body.toString() : JSON.stringify(res.body);
         assert.equal(typeof res.body?.error?.code, "string", `${what}: errors are {"error": {"code", "message"}} (docs/api.md), got ${res.headers.get("content-type")} ${shown}`);
@@ -838,7 +838,7 @@ describe("inviting by c:id and si:id", () => {
     const doc = await newDoc(owner.api);
     for (const to of ["bob", "x@y", "si:", "c:", "@", "c:a b", "carbon:bob"]) {
       await t.test(JSON.stringify(to), async () => {
-        const res = await owner.api.post(`/docs/${doc.id}/sharing`, { to, role: "viewer" });
+        const res = await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to, role: "viewer" });
         assert.ok([404, 422].includes(res.status), `sharing with ${JSON.stringify(to)}: expected 422 (or 404), got ${res.status} ${brief(res.body)}`);
         assert.notEqual(res.body?.error?.code, "unavailable");
       });
@@ -857,18 +857,18 @@ describe("owner and editors invite; only the owner changes or removes other peop
     const friend = await carbon("friend");
     const doc = await newDoc(owner.api, { markdown: "One two three." });
     const m = await share(owner.api, "docs", doc.id, friend.id, "viewer");
-    expectStatus(await friend.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "two", new: "2" }] }), 403, "a viewer editing");
-    const changed = expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${m.id}`, { role: "editor" }), 200, "the owner raising the role").body;
+    expectStatus(await friend.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "two", new: "2" }] }), 403, "a viewer editing");
+    const changed = expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${m.id}`, { role: "editor" }), 200, "the owner raising the role").body;
     assert.equal(changed.role, "editor");
-    expectStatus(await friend.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "two", new: "2" }] }), 200, "the new editor editing");
-    expectStatus(await owner.api.del(`/docs/${doc.id}/sharing/${m.id}`), 204, "the owner removing them");
+    expectStatus(await friend.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "two", new: "2" }] }), 200, "the new editor editing");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${m.id}`), 204, "the owner removing them");
     assert.equal(await roleOn(friend.api, doc.id), 404);
     // Sharing again later works, as a new member.
     const again = await share(owner.api, "docs", doc.id, friend.id, "commenter");
     assert.notEqual(again.id, m.id);
     assert.equal(await roleOn(friend.api, doc.id), "commenter");
     // The history keeps the sharing changes.
-    const activity = expectStatus(await owner.api.get(`/docs/${doc.id}/activity`), 200, "the doc's activity").body.events.map(e => e.kind);
+    const activity = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/activity`), 200, "the doc's activity").body.events.map(e => e.kind);
     for (const kind of ["share.added", "share.changed", "share.removed"]) assert.ok(activity.includes(kind), `activity has ${kind}: ${activity}`);
   });
 
@@ -882,14 +882,14 @@ describe("owner and editors invite; only the owner changes or removes other peop
     assert.equal(m.invited_by.uuid, editor.uuid);
     assert.equal(await roleOn(guest.api, doc.id), "editor");
     // But only the owner can then change or remove them.
-    expectStatus(await editor.api.patch(`/docs/${doc.id}/sharing/${m.id}`, { role: "viewer" }), 403, "the editor changing the role of the person they invited");
-    expectStatus(await editor.api.del(`/docs/${doc.id}/sharing/${m.id}`), 403, "the editor removing the person they invited");
-    const invite = expectStatus(await editor.api.post(`/docs/${doc.id}/sharing`, { to: `invitee.${unique()}@example.test`, role: "viewer" }), 201, "the editor inviting by email").body;
+    expectStatus(await editor.api.patch(`/v1/docs/${doc.id}/sharing/${m.id}`, { role: "viewer" }), 403, "the editor changing the role of the person they invited");
+    expectStatus(await editor.api.del(`/v1/docs/${doc.id}/sharing/${m.id}`), 403, "the editor removing the person they invited");
+    const invite = expectStatus(await editor.api.post(`/v1/docs/${doc.id}/sharing`, { to: `invitee.${unique()}@example.test`, role: "viewer" }), 201, "the editor inviting by email").body;
     assert.equal(invite.invited_by.uuid, editor.uuid);
     // A pending invitation is someone too: only the owner changes or cancels it.
-    expectStatus(await editor.api.patch(`/docs/${doc.id}/sharing/${invite.id}`, { role: "editor" }), 403, "the editor changing a pending invitation");
-    expectStatus(await editor.api.del(`/docs/${doc.id}/sharing/${invite.id}`), 403, "the editor cancelling a pending invitation");
-    expectStatus(await owner.api.del(`/docs/${doc.id}/sharing/${invite.id}`), 204, "the owner cancelling it");
+    expectStatus(await editor.api.patch(`/v1/docs/${doc.id}/sharing/${invite.id}`, { role: "editor" }), 403, "the editor changing a pending invitation");
+    expectStatus(await editor.api.del(`/v1/docs/${doc.id}/sharing/${invite.id}`), 403, "the editor cancelling a pending invitation");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${invite.id}`), 204, "the owner cancelling it");
     const list = await sharing(owner.api, "docs", doc.id);
     assert.deepEqual(list.members.map(x => x.account?.uuid ?? x.email).sort(), [editor.uuid, guest.uuid].sort());
   });
@@ -902,11 +902,11 @@ describe("owner and editors invite; only the owner changes or removes other peop
     const conn = await openLive(reader.api, doc.id);
     try {
       assert.equal(conn.events.find(ev => ev.type === "hello")?.role, "viewer");
-      expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${m.id}`, { role: "editor" }), 200, "raising the viewer to editor");
+      expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${m.id}`, { role: "editor" }), 200, "raising the viewer to editor");
       await eventually(() => conn.events.some(ev => ev.type === "role" && ev.role === "editor"), { what: "the editor role to reach the open connection" });
       const text = `raised${unique()}`;
       appendToFirstBlock(conn.ydoc, ` ${text}`);
-      await eventually(async () => (await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown.includes(text), { what: "the raised editor's live change to land" });
+      await eventually(async () => (await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown.includes(text), { what: "the raised editor's live change to land" });
       assert.ok(!conn.events.some(ev => ev.type === "rejected"), `nothing was rejected: ${brief(conn.events)}`);
     } finally {
       conn.close();
@@ -922,8 +922,8 @@ describe("owner and editors invite; only the owner changes or removes other peop
     await share(owner.api, "docs", doc.id, editor.id, "editor");
     await share(owner.api, "docs", doc.id, colleague.id, "editor");
     await share(owner.api, "docs", doc.id, reader.id, "viewer");
-    const down = await editor.api.post(`/docs/${doc.id}/sharing`, { to: colleague.id, role: "viewer" });
-    const up = await editor.api.post(`/docs/${doc.id}/sharing`, { to: reader.id, role: "editor" });
+    const down = await editor.api.post(`/v1/docs/${doc.id}/sharing`, { to: colleague.id, role: "viewer" });
+    const up = await editor.api.post(`/v1/docs/${doc.id}/sharing`, { to: reader.id, role: "editor" });
     const list = await sharing(owner.api, "docs", doc.id);
     const roleOf = who => memberFor(list, who).map(m => m.role).join(",");
     assert.equal(roleOf(colleague), "editor", `another editor stays an editor (the editor's re-invite answered ${down.status} ${brief(down.body)})`);
@@ -937,7 +937,7 @@ describe("owner and editors invite; only the owner changes or removes other peop
     await share(owner.api, "docs", doc.id, editor.id, "editor");
     const email = `invitee.${unique()}@example.test`;
     await share(owner.api, "docs", doc.id, email, "viewer");
-    const res = await editor.api.post(`/docs/${doc.id}/sharing`, { to: email, role: "editor" });
+    const res = await editor.api.post(`/v1/docs/${doc.id}/sharing`, { to: email, role: "editor" });
     const list = await sharing(owner.api, "docs", doc.id);
     const pending = list.members.find(m => m.email === email);
     assert.equal(pending?.role, "viewer", `the owner's invitation stays as viewer (the editor's re-invite answered ${res.status} ${brief(res.body)})`);
@@ -952,14 +952,14 @@ describe("owner and editors invite; only the owner changes or removes other peop
     const doc = await newDoc(owner.api);
     const a = await share(owner.api, "docs", doc.id, reader.id, "viewer");
     const b = await share(owner.api, "folders", folder.id, helper.id, "commenter");
-    expectStatus(await reader.api.del(`/docs/${doc.id}/sharing/${a.id}`), 204, "a viewer leaving a doc");
-    expectStatus(await helper.api.del(`/folders/${folder.id}/sharing/${b.id}`), 204, "a Silicon leaving a folder");
+    expectStatus(await reader.api.del(`/v1/docs/${doc.id}/sharing/${a.id}`), 204, "a viewer leaving a doc");
+    expectStatus(await helper.api.del(`/v1/folders/${folder.id}/sharing/${b.id}`), 204, "a Silicon leaving a folder");
     assert.equal(await roleOn(reader.api, doc.id), 404);
     assert.equal(await roleOn(helper.api, inside.id), 404);
-    expectStatus(await helper.api.get(`/folders/${folder.id}`), 404, "opening the folder after leaving");
+    expectStatus(await helper.api.get(`/v1/folders/${folder.id}`), 404, "opening the folder after leaving");
     // A folder share can't be left (or removed) through a doc inside it.
     const c = await share(owner.api, "folders", folder.id, reader.id, "viewer");
-    expectStatus(await reader.api.del(`/docs/${inside.id}/sharing/${c.id}`), 404, "leaving a folder share through a doc in it");
+    expectStatus(await reader.api.del(`/v1/docs/${inside.id}/sharing/${c.id}`), 404, "leaving a folder share through a doc in it");
     assert.equal(await roleOn(reader.api, inside.id), "viewer");
   });
 
@@ -971,17 +971,17 @@ describe("owner and editors invite; only the owner changes or removes other peop
     const e = await share(owner.api, "docs", doc.id, editor.id, "editor");
     const r = await share(owner.api, "docs", doc.id, reader.id, "viewer");
     const editorConn = await openLive(editor.api, doc.id);
-    const readerTicket = expectStatus(await reader.api.post(`/docs/${doc.id}/live`), 200, "a ticket").body;
+    const readerTicket = expectStatus(await reader.api.post(`/v1/docs/${doc.id}/live`), 200, "a ticket").body;
     const readerConn = await openLive(reader.api, doc.id, readerTicket);
     try {
       assert.equal(editorConn.events.find(ev => ev.type === "hello")?.role, "editor");
-      expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${e.id}`, { role: "viewer" }), 200, "lowering the editor");
+      expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${e.id}`, { role: "viewer" }), 200, "lowering the editor");
       await eventually(() => editorConn.events.some(ev => ev.type === "role" && ev.role === "viewer"), { what: "the role event" });
       appendToFirstBlock(editorConn.ydoc, " after the change");
       await eventually(() => editorConn.events.some(ev => ev.type === "rejected"), { what: "the lowered editor's change to be rejected" });
-      assert.doesNotMatch((await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown, /after the change/);
+      assert.doesNotMatch((await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown, /after the change/);
 
-      expectStatus(await owner.api.del(`/docs/${doc.id}/sharing/${r.id}`), 204, "removing the Silicon");
+      expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${r.id}`), 204, "removing the Silicon");
       await eventually(() => readerConn.closed(), { what: "the removed Silicon's connection to close" });
       assert.ok(readerConn.events.some(ev => ev.type === "role" && ev.role === null), `told it lost access: ${brief(readerConn.events)}`);
       // The ticket it got before is still in date, but no longer opens the doc.
@@ -1031,7 +1031,7 @@ describe("live connections", () => {
     const doc = await newDoc(owner.api);
     const secret = await newDoc(owner.api, { markdown: "Not shared." });
     await share(owner.api, "docs", doc.id, editor.id, "editor");
-    const ticket = expectStatus(await editor.api.post(`/docs/${doc.id}/live`), 200, "a ticket").body;
+    const ticket = expectStatus(await editor.api.post(`/v1/docs/${doc.id}/live`), 200, "a ticket").body;
     const otherUrl = ticket.url.replace(doc.id, secret.id);
     assert.equal(await upgradeStatus(`${ticket.url}?ticket=${encodeURIComponent(ticket.ticket)}`), 101, "the ticket opens its doc");
     assert.equal(await upgradeStatus(`${otherUrl}?ticket=${encodeURIComponent(ticket.ticket)}`), 403, "the ticket doesn't open another doc");
@@ -1057,13 +1057,13 @@ describe("live connections", () => {
         try {
           appendToFirstBlock(conn.ydoc, ` forged${unique()}`, { suggestionInsert: { id, author: owner.uuid } });
           await within(async () => {
-            const list = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions ?? [];
+            const list = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions ?? [];
             return { done: conn.events.some(e => e.type === "rejected") || list.some(s => s.id === id) };
           }, { timeout: 5_000 });
         } finally {
           conn.close();
         }
-        const list = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
+        const list = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
         const forged = list.find(s => s.id === id);
         assert.ok(!forged || forged.author?.uuid === who.uuid, `a suggestion made by ${who.id} shows as made by ${forged?.author?.id}: ${brief(list)}`);
       });
@@ -1092,25 +1092,25 @@ describe("shared folders", () => {
     const atTop = await newDoc(owner.api, { folder_id: top.id });
     const loose = await newDoc(owner.api);
     assert.equal(await roleOn(reader.api, loose.id), 404, "not shared before the move");
-    expectStatus(await owner.api.patch(`/docs/${loose.id}`, { folder_id: sub.id }), 200, "moving a doc into the shared folder");
+    expectStatus(await owner.api.patch(`/v1/docs/${loose.id}`, { folder_id: sub.id }), 200, "moving a doc into the shared folder");
     for (const [who, role] of [[reader, "viewer"], [helper, "editor"]]) {
       for (const doc of [early, late, atTop, loose]) assert.equal(await roleOn(who.api, doc.id), role, `${who.id} on ${doc.title}`);
-      const folders = expectStatus(await who.api.get("/folders"), 200, "every folder").body.folders.map(f => f.id);
+      const folders = expectStatus(await who.api.get("/v1/folders"), 200, "every folder").body.folders.map(f => f.id);
       for (const f of [top, sub, deeper]) assert.ok(folders.includes(f.id), `${who.id} can open ${f.name}`);
-      const shared = expectStatus(await who.api.get("/library?view=shared"), 200, "the shared library").body;
+      const shared = expectStatus(await who.api.get("/v1/library?view=shared"), 200, "the shared library").body;
       assert.ok(shared.folders.some(f => f.id === top.id && f.role === role), `the folder is shared with ${who.id}: ${brief(shared)}`);
-      const inside = expectStatus(await who.api.get(`/library?folder=${sub.id}`), 200, "the subfolder's content").body;
+      const inside = expectStatus(await who.api.get(`/v1/library?folder=${sub.id}`), 200, "the subfolder's content").body;
       assert.deepEqual(inside.docs.map(d => d.id).sort(), [early.id, loose.id].sort());
       assert.deepEqual(inside.folders.map(f => f.id), [deeper.id]);
       const found = expectStatus(await searchFor(who.api, word, [early.id, late.id]), 200, "searching").body.results.map(r => r.doc.id);
       assert.deepEqual(found.sort(), [early.id, late.id].sort(), `${who.id} finds both drafts`);
-      const view = expectStatus(await who.api.get(`/docs/${late.id}`), 200, "a doc deep down").body;
+      const view = expectStatus(await who.api.get(`/v1/docs/${late.id}`), 200, "a doc deep down").body;
       assert.deepEqual(view.path.map(p => p.id), [top.id, sub.id, deeper.id], "the path shows the shared folders");
     }
     // Moved out by its owner, a doc stops being shared through the folder, also for someone who has it open.
     const conn = await openLive(helper.api, loose.id);
     try {
-      expectStatus(await owner.api.patch(`/docs/${loose.id}`, { folder_id: null }), 200, "moving the doc out");
+      expectStatus(await owner.api.patch(`/v1/docs/${loose.id}`, { folder_id: null }), 200, "moving the doc out");
       await eventually(() => conn.closed(), { what: "the folder member's open connection to close" });
     } finally {
       conn.close();
@@ -1132,23 +1132,23 @@ describe("shared folders", () => {
     assert.equal(await roleOn(owner.api, made.id), "owner");
     const madeFolder = await newFolder(editor.api, `Made folder ${unique()}`, folder.id);
     assert.equal(madeFolder.owner.uuid, owner.uuid);
-    expectStatus(await editor.api.patch(`/docs/${made.id}`, { folder_id: sub.id }), 200, "moving a doc into a subfolder");
-    expectStatus(await editor.api.patch(`/folders/${madeFolder.id}`, { parent_id: sub.id }), 200, "moving a folder into a subfolder");
-    expectStatus(await editor.api.patch(`/folders/${sub.id}`, { name: `Renamed ${unique()}` }), 200, "renaming a subfolder");
+    expectStatus(await editor.api.patch(`/v1/docs/${made.id}`, { folder_id: sub.id }), 200, "moving a doc into a subfolder");
+    expectStatus(await editor.api.patch(`/v1/folders/${madeFolder.id}`, { parent_id: sub.id }), 200, "moving a folder into a subfolder");
+    expectStatus(await editor.api.patch(`/v1/folders/${sub.id}`, { name: `Renamed ${unique()}` }), 200, "renaming a subfolder");
     // But not out of the owner's folders, and not the owner-only things.
-    expectStatus(await editor.api.patch(`/docs/${made.id}`, { folder_id: null }), 403, "moving a doc out to the top level");
+    expectStatus(await editor.api.patch(`/v1/docs/${made.id}`, { folder_id: null }), 403, "moving a doc out to the top level");
     const own = await newFolder(editor.api);
-    expectStatus(await editor.api.patch(`/docs/${made.id}`, { folder_id: own.id }), 422, "moving a doc into a folder of another owner");
-    expectStatus(await editor.api.del(`/docs/${made.id}`), 403, "trashing a doc the folder's owner owns");
-    expectStatus(await editor.api.del(`/folders/${folder.id}`), 403, "trashing the shared folder");
-    expectStatus(await editor.api.post(`/folders/${folder.id}/transfer`, { to: editor.id }), 403, "transferring the shared folder");
-    expectStatus(await editor.api.del(`/folders/${folder.id}/permanently?confirm=${folder.id}`), 403, "deleting the folder permanently");
+    expectStatus(await editor.api.patch(`/v1/docs/${made.id}`, { folder_id: own.id }), 422, "moving a doc into a folder of another owner");
+    expectStatus(await editor.api.del(`/v1/docs/${made.id}`), 403, "trashing a doc the folder's owner owns");
+    expectStatus(await editor.api.del(`/v1/folders/${folder.id}`), 403, "trashing the shared folder");
+    expectStatus(await editor.api.post(`/v1/folders/${folder.id}/transfer`, { to: editor.id }), 403, "transferring the shared folder");
+    expectStatus(await editor.api.del(`/v1/folders/${folder.id}/permanently?confirm=${folder.id}`), 403, "deleting the folder permanently");
     // Editors of a folder can invite to it; only the owner changes or removes people.
     const guest = await carbon("guest");
     const m = await share(editor.api, "folders", folder.id, guest.id, "viewer");
-    expectStatus(await editor.api.patch(`/folders/${folder.id}/sharing/${m.id}`, { role: "editor" }), 403, "a folder editor changing a role");
-    expectStatus(await editor.api.del(`/folders/${folder.id}/sharing/${m.id}`), 403, "a folder editor removing someone");
-    expectStatus(await owner.api.patch(`/folders/${folder.id}/sharing/${m.id}`, { role: "commenter" }), 200, "the owner changing a role");
+    expectStatus(await editor.api.patch(`/v1/folders/${folder.id}/sharing/${m.id}`, { role: "editor" }), 403, "a folder editor changing a role");
+    expectStatus(await editor.api.del(`/v1/folders/${folder.id}/sharing/${m.id}`), 403, "a folder editor removing someone");
+    expectStatus(await owner.api.patch(`/v1/folders/${folder.id}/sharing/${m.id}`, { role: "commenter" }), 200, "the owner changing a role");
     assert.equal(await roleOn(guest.api, made.id), "commenter");
   });
 
@@ -1163,18 +1163,18 @@ describe("shared folders", () => {
     await share(owner.api, "folders", shared.id, folderEditor.id, "editor");
     await share(owner.api, "docs", doc.id, docEditor.id, "editor");
     // The folder editor: within the shared folder, yes; into the owner's other folders, no.
-    expectStatus(await folderEditor.api.patch(`/docs/${doc.id}`, { folder_id: privateFolder.id }), 404, "a folder editor moving a doc into a folder they can't open");
-    expectStatus(await folderEditor.api.patch(`/folders/${sub.id}`, { parent_id: privateFolder.id }), 404, "a folder editor moving a subfolder into a folder they can't open");
-    expectStatus(await folderEditor.api.patch(`/folders/${shared.id}`, { parent_id: privateFolder.id }), 404, "a folder editor moving the shared folder itself");
-    expectStatus(await folderEditor.api.patch(`/folders/${shared.id}`, { parent_id: sub.id }), 422, "moving a folder into its own subfolder");
-    expectStatus(await folderEditor.api.patch(`/docs/${doc.id}`, { folder_id: sub.id }), 200, "a folder editor moving a doc within the shared folder");
+    expectStatus(await folderEditor.api.patch(`/v1/docs/${doc.id}`, { folder_id: privateFolder.id }), 404, "a folder editor moving a doc into a folder they can't open");
+    expectStatus(await folderEditor.api.patch(`/v1/folders/${sub.id}`, { parent_id: privateFolder.id }), 404, "a folder editor moving a subfolder into a folder they can't open");
+    expectStatus(await folderEditor.api.patch(`/v1/folders/${shared.id}`, { parent_id: privateFolder.id }), 404, "a folder editor moving the shared folder itself");
+    expectStatus(await folderEditor.api.patch(`/v1/folders/${shared.id}`, { parent_id: sub.id }), 422, "moving a folder into its own subfolder");
+    expectStatus(await folderEditor.api.patch(`/v1/docs/${doc.id}`, { folder_id: sub.id }), 200, "a folder editor moving a doc within the shared folder");
     // The doc's own editor can open neither folder.
-    expectStatus(await docEditor.api.patch(`/docs/${doc.id}`, { folder_id: privateFolder.id }), 404, "a doc editor moving the doc into the owner's private folder");
-    expectStatus(await docEditor.api.patch(`/docs/${doc.id}`, { folder_id: shared.id }), 404, "a doc editor moving the doc into a folder they can't open");
-    expectStatus(await docEditor.api.patch(`/docs/${doc.id}`, { folder_id: null }), 403, "a doc editor moving the doc out to the top level");
-    const view = expectStatus(await owner.api.get(`/docs/${doc.id}`), 200, "the owner's view").body;
+    expectStatus(await docEditor.api.patch(`/v1/docs/${doc.id}`, { folder_id: privateFolder.id }), 404, "a doc editor moving the doc into the owner's private folder");
+    expectStatus(await docEditor.api.patch(`/v1/docs/${doc.id}`, { folder_id: shared.id }), 404, "a doc editor moving the doc into a folder they can't open");
+    expectStatus(await docEditor.api.patch(`/v1/docs/${doc.id}`, { folder_id: null }), 403, "a doc editor moving the doc out to the top level");
+    const view = expectStatus(await owner.api.get(`/v1/docs/${doc.id}`), 200, "the owner's view").body;
     assert.equal(view.folder_id, sub.id, "the doc is where the folder editor put it");
-    assert.equal(expectStatus(await owner.api.get(`/folders/${shared.id}`), 200, "the shared folder").body.parent_id, null, "the shared folder didn't move");
+    assert.equal(expectStatus(await owner.api.get(`/v1/folders/${shared.id}`), 200, "the shared folder").body.parent_id, null, "the shared folder didn't move");
     assert.equal(await roleOn(folderEditor.api, doc.id), "editor");
   });
 
@@ -1186,10 +1186,10 @@ describe("shared folders", () => {
     const made = await newDoc(helper.api, { folder_id: folder.id, markdown: "Drafted by a Silicon in the owner's folder." });
     assert.equal(made.owner.uuid, owner.uuid);
     assert.equal(made.created_by.uuid, helper.uuid);
-    expectStatus(await helper.api.del(`/docs/${made.id}`), 403, "the creator trashing a doc the folder's owner owns");
-    expectStatus(await owner.api.del(`/folders/${folder.id}/sharing/${m.id}`), 204, "ending the folder share");
+    expectStatus(await helper.api.del(`/v1/docs/${made.id}`), 403, "the creator trashing a doc the folder's owner owns");
+    expectStatus(await owner.api.del(`/v1/folders/${folder.id}/sharing/${m.id}`), 204, "ending the folder share");
     assert.equal(await roleOn(helper.api, made.id), 404, "no access left to the doc they made");
-    const view = expectStatus(await owner.api.get(`/docs/${made.id}`), 200, "the owner's view").body;
+    const view = expectStatus(await owner.api.get(`/v1/docs/${made.id}`), 200, "the owner's view").body;
     assert.equal(view.created_by.uuid, helper.uuid, "it still shows who created it");
   });
 
@@ -1202,11 +1202,11 @@ describe("shared folders", () => {
     const viaFolder = await share(owner.api, "folders", folder.id, who.id, "editor");
     await share(owner.api, "docs", doc.id, who.id, "viewer");
     assert.equal(await roleOn(who.api, doc.id), "editor");
-    expectStatus(await owner.api.del(`/folders/${folder.id}/sharing/${viaFolder.id}`), 204, "removing the folder share");
+    expectStatus(await owner.api.del(`/v1/folders/${folder.id}/sharing/${viaFolder.id}`), 204, "removing the folder share");
     assert.equal(await roleOn(who.api, doc.id), "viewer");
     assert.equal(await roleOn(who.api, other.id), 404);
-    expectStatus(await who.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello", new: "Hi" }] }), 403, "editing with only the viewer share left");
-    const shared = expectStatus(await who.api.get("/library?view=shared"), 200, "the shared library").body;
+    expectStatus(await who.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello", new: "Hi" }] }), 403, "editing with only the viewer share left");
+    const shared = expectStatus(await who.api.get("/v1/library?view=shared"), 200, "the shared library").body;
     assert.ok(shared.docs.some(d => d.id === doc.id && d.role === "viewer"));
     assert.ok(!shared.folders.some(f => f.id === folder.id));
   });
@@ -1223,17 +1223,17 @@ describe("shared folders", () => {
     for (const [who, role] of [[commenter, "commenter"], [viewer, "viewer"]]) {
       await t.test(`a folder ${role}`, async () => {
         assert.equal(await roleOn(who.api, doc.id), role);
-        expectStatus(await who.api.post("/docs", { title: "Nope", folder_id: folder.id }), 403, "creating a doc in the folder");
-        expectStatus(await who.api.post("/folders", { name: "Nope", parent_id: folder.id }), 403, "creating a folder in it");
-        expectStatus(await who.api.patch(`/docs/${doc.id}`, { folder_id: sub.id }), 403, "moving a doc inside it");
-        expectStatus(await who.api.patch(`/folders/${sub.id}`, { name: "Nope" }), 403, "renaming a subfolder");
-        expectStatus(await who.api.post(`/folders/${folder.id}/sharing`, { to: `x.${unique()}@example.test`, role: "viewer" }), 403, "inviting to the folder");
+        expectStatus(await who.api.post("/v1/docs", { title: "Nope", folder_id: folder.id }), 403, "creating a doc in the folder");
+        expectStatus(await who.api.post("/v1/folders", { name: "Nope", parent_id: folder.id }), 403, "creating a folder in it");
+        expectStatus(await who.api.patch(`/v1/docs/${doc.id}`, { folder_id: sub.id }), 403, "moving a doc inside it");
+        expectStatus(await who.api.patch(`/v1/folders/${sub.id}`, { name: "Nope" }), 403, "renaming a subfolder");
+        expectStatus(await who.api.post(`/v1/folders/${folder.id}/sharing`, { to: `x.${unique()}@example.test`, role: "viewer" }), 403, "inviting to the folder");
         // A commenter's edit becomes their suggestion; a viewer can't change anything.
-        const edit = expectStatus(await who.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "text", new: "words" }] }), role === "commenter" ? 200 : 403, "editing a doc in it");
+        const edit = expectStatus(await who.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "text", new: "words" }] }), role === "commenter" ? 200 : 403, "editing a doc in it");
         if (role === "commenter") assert.equal(edit.body.suggested, true, "a folder commenter's edit is a suggestion");
-        expectStatus(await who.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Folder" }, body: "Hm." }), role === "commenter" ? 201 : 403, "commenting on a doc in it");
-        expectStatus(await who.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "here", new: "over here" }], suggest: true }), role === "commenter" ? 200 : 403, "suggesting in a doc in it");
-        expectStatus(await who.api.get(`/folders/${folder.id}/activity`), 403, "reading the folder's activity");
+        expectStatus(await who.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Folder" }, body: "Hm." }), role === "commenter" ? 201 : 403, "commenting on a doc in it");
+        expectStatus(await who.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "here", new: "over here" }], suggest: true }), role === "commenter" ? 200 : 403, "suggesting in a doc in it");
+        expectStatus(await who.api.get(`/v1/folders/${folder.id}/activity`), 403, "reading the folder's activity");
       });
     }
   });
@@ -1247,13 +1247,13 @@ describe("shared folders", () => {
     const m = await share(owner.api, "folders", folder.id, helper.id, "editor");
     const conn = await openLive(helper.api, doc.id);
     try {
-      expectStatus(await owner.api.patch(`/folders/${folder.id}/sharing/${m.id}`, { role: "viewer" }), 200, "lowering the folder role");
+      expectStatus(await owner.api.patch(`/v1/folders/${folder.id}/sharing/${m.id}`, { role: "viewer" }), 200, "lowering the folder role");
       await eventually(() => conn.events.some(ev => ev.type === "role" && ev.role === "viewer"), { what: "the lowered folder role to reach the open doc" });
-      expectStatus(await owner.api.del(`/folders/${folder.id}/sharing/${m.id}`), 204, "removing the folder share");
+      expectStatus(await owner.api.del(`/v1/folders/${folder.id}/sharing/${m.id}`), 204, "removing the folder share");
       await eventually(() => conn.closed(), { what: "the connection to the doc in the subfolder to close" });
       assert.equal(await roleOn(helper.api, doc.id), 404);
-      expectStatus(await helper.api.get(`/folders/${sub.id}`), 404, "opening the subfolder");
-      expectStatus(await helper.api.get(`/library?folder=${folder.id}`), 404, "listing the folder");
+      expectStatus(await helper.api.get(`/v1/folders/${sub.id}`), 404, "opening the subfolder");
+      expectStatus(await helper.api.get(`/v1/library?folder=${folder.id}`), 404, "listing the folder");
     } finally {
       conn.close();
     }
@@ -1281,9 +1281,9 @@ describe("the highest role wins, and the members list shows where access comes f
     assert.equal(await roleOn(a.api, other.id), "viewer");
     assert.equal(await roleOn(b.api, doc.id), "editor");
     assert.equal(await roleOn(b.api, other.id), "editor");
-    expectStatus(await a.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "both", new: "two" }] }), 200, "editing with the direct editor role");
-    expectStatus(await b.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "ways", new: "routes" }] }), 200, "editing with the folder editor role");
-    const live = expectStatus(await b.api.post(`/docs/${doc.id}/live`), 200, "a live ticket").body;
+    expectStatus(await a.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "both", new: "two" }] }), 200, "editing with the direct editor role");
+    expectStatus(await b.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "ways", new: "routes" }] }), 200, "editing with the folder editor role");
+    const live = expectStatus(await b.api.post(`/v1/docs/${doc.id}/live`), 200, "a live ticket").body;
     assert.equal(live.role, "editor");
   });
 
@@ -1301,7 +1301,7 @@ describe("the highest role wins, and the members list shows where access comes f
     assert.equal(await roleOn(who.api, atTop.id), "viewer");
     assert.equal(await roleOn(who.api, atMid.id), "editor");
     assert.equal(await roleOn(who.api, atLow.id), "editor");
-    const folderRole = expectStatus(await who.api.get(`/folders/${low.id}`), 200, "the low folder").body.role;
+    const folderRole = expectStatus(await who.api.get(`/v1/folders/${low.id}`), 200, "the low folder").body.role;
     assert.equal(folderRole, "editor");
   });
 
@@ -1351,10 +1351,10 @@ describe("the highest role wins, and the members list shows where access comes f
     const doc = await newDoc(owner.api, { folder_id: folder.id });
     await share(owner.api, "folders", folder.id, folderMember.id, "viewer");
     await share(owner.api, "docs", doc.id, docMember.id, "commenter");
-    const view = expectStatus(await docMember.api.get(`/docs/${doc.id}`), 200, "the doc").body;
+    const view = expectStatus(await docMember.api.get(`/v1/docs/${doc.id}`), 200, "the doc").body;
     assert.deepEqual(view.path, [], "the path hides folders they can't open");
-    expectStatus(await docMember.api.get(`/folders/${folder.id}`), 404, "opening the folder");
-    expectStatus(await docMember.api.get(`/library?folder=${folder.id}`), 404, "listing the folder");
+    expectStatus(await docMember.api.get(`/v1/folders/${folder.id}`), 404, "opening the folder");
+    expectStatus(await docMember.api.get(`/v1/library?folder=${folder.id}`), 404, "listing the folder");
     const list = await sharing(docMember.api, "docs", doc.id);
     const leaked = list.members.filter(m => JSON.stringify(m).includes(secret)).map(m => m.via);
     assert.deepEqual(leaked, [], `the members list doesn't name the folder they can't open`);
@@ -1369,9 +1369,9 @@ describe("the highest role wins, and the members list shows where access comes f
     const sub = await newFolder(owner.api, `Shared sub ${unique()}`, top.id);
     await share(owner.api, "folders", top.id, topMember.id, "viewer");
     await share(owner.api, "folders", sub.id, subMember.id, "editor");
-    const view = expectStatus(await subMember.api.get(`/folders/${sub.id}`), 200, "the subfolder").body;
+    const view = expectStatus(await subMember.api.get(`/v1/folders/${sub.id}`), 200, "the subfolder").body;
     assert.deepEqual(view.path, [], "the path hides the folder above");
-    expectStatus(await subMember.api.get(`/folders/${top.id}`), 404, "opening the folder above");
+    expectStatus(await subMember.api.get(`/v1/folders/${top.id}`), 404, "opening the folder above");
     const list = await sharing(subMember.api, "folders", sub.id);
     const leaked = list.members.filter(m => JSON.stringify(m).includes(secret)).map(m => m.via);
     assert.deepEqual(leaked, [], `the subfolder's members list doesn't name the folder above, which they can't open`);
@@ -1422,7 +1422,7 @@ describe("email invitations", () => {
     const email = `write.invitee.${unique()}@example.test`;
     const m = await share(owner.api, "docs", doc.id, email, "viewer");
     // The owner can change a pending invitation's role; the invitee gets the role it has when they arrive.
-    const changed = expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${m.id}`, { role: "editor" }), 200, "changing a pending invitation").body;
+    const changed = expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${m.id}`, { role: "editor" }), 200, "changing a pending invitation").body;
     assert.equal(changed.role, "editor");
     assert.equal(changed.pending, true);
     const invitee = await carbon("invitee", { email });
@@ -1431,12 +1431,12 @@ describe("email invitations", () => {
       return r === 404 ? null : r;
     }, { what: "the invitation to be matched" });
     assert.equal(role, "editor");
-    expectStatus(await invitee.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "For", new: "Now for" }] }), 200, "the invitee editing");
+    expectStatus(await invitee.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "For", new: "Now for" }] }), 200, "the invitee editing");
     const list = await sharing(owner.api, "docs", doc.id);
     const row = list.members.find(x => x.id === m.id);
     assert.equal(row?.pending, false, `the invitation is now a member: ${brief(list.members)}`);
     assert.equal(row?.account?.uuid, invitee.uuid);
-    const shared = expectStatus(await invitee.api.get("/library?view=shared"), 200, "the shared library").body;
+    const shared = expectStatus(await invitee.api.get("/v1/library?view=shared"), 200, "the shared library").body;
     assert.ok(shared.docs.some(d => d.id === doc.id));
   });
 
@@ -1447,7 +1447,7 @@ describe("email invitations", () => {
     await share(owner.api, "docs", doc.id, email, "viewer");
     const invitee = await carbon("invitee", { email });
     // Following the link in the email, the first thing the web editor asks for is the doc itself.
-    const first = await invitee.api.get(`/docs/${doc.id}`);
+    const first = await invitee.api.get(`/v1/docs/${doc.id}`);
     expectStatus(first, 200, "the invitee's first request, for the doc they were invited to");
   });
 
@@ -1463,8 +1463,8 @@ describe("email invitations", () => {
       const account = await signUpCarbon("burst", { email });
       const api = writeApi((await carbonTokens(account)).access_token);
       await Promise.all([
-        api.get("/me"), api.get("/library"), api.get("/library?view=shared"), api.get("/library?view=recent"), api.get(`/docs/${doc.id}`),
-        api.get(`/docs/${doc.id}/markdown`), api.get("/docs"), api.get("/folders"), api.get("/transfers"), api.get("/search?q=burst"),
+        api.get("/v1/me"), api.get("/v1/library"), api.get("/v1/library?view=shared"), api.get("/v1/library?view=recent"), api.get(`/v1/docs/${doc.id}`),
+        api.get(`/v1/docs/${doc.id}/markdown`), api.get("/v1/docs"), api.get("/v1/folders"), api.get("/v1/transfers"), api.get("/v1/search?q=burst"),
       ]);
       const outcome = await within(async () => {
         const role = await roleOn(api, doc.id);
@@ -1483,7 +1483,7 @@ describe("email invitations", () => {
     const doc = await newDoc(owner.api);
     const email = `write.twice.${unique()}@example.test`;
     // A double click on "Invite", or a script retrying.
-    const answers = await Promise.all(Array.from({ length: 6 }, () => owner.api.post(`/docs/${doc.id}/sharing`, { to: email, role: "viewer" })));
+    const answers = await Promise.all(Array.from({ length: 6 }, () => owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: email, role: "viewer" })));
     const statuses = answers.map(r => r.status);
     const list = await sharing(owner.api, "docs", doc.id);
     await sleep(500);
@@ -1523,8 +1523,8 @@ describe("email invitations", () => {
     const owner = await carbon("owner");
     const regular = await carbon("regular");
     // They have used Silicon Write before the invitation.
-    expectStatus(await regular.api.get("/me"), 200, "using Silicon Write");
-    expectStatus(await regular.api.get("/library"), 200, "using Silicon Write");
+    expectStatus(await regular.api.get("/v1/me"), 200, "using Silicon Write");
+    expectStatus(await regular.api.get("/v1/library"), 200, "using Silicon Write");
     await sleep(2_000);
     const doc = await newDoc(owner.api);
     await share(owner.api, "docs", doc.id, regular.email, "commenter");
@@ -1546,7 +1546,7 @@ describe("email invitations", () => {
     const tokens = await carbonTokens(late);
     const api = writeApi(tokens.access_token);
     // Their first requests to Silicon Write; wait until the invitation is handled (it no longer shows as pending).
-    expectStatus(await api.get("/me"), 200, "the invitee's first request");
+    expectStatus(await api.get("/v1/me"), 200, "the invitee's first request");
     await eventually(async () => {
       const list = await sharing(owner.api, "docs", doc.id);
       return !list.members.some(m => m.pending);
@@ -1562,7 +1562,7 @@ describe("email invitations", () => {
     await share(owner.api, "docs", doc.id, invited, "editor");
     const c = await share(owner.api, "docs", doc.id, cancelled, "editor");
     const someoneElse = await carbon("someoneelse");
-    expectStatus(await owner.api.del(`/docs/${doc.id}/sharing/${c.id}`), 204, "the owner cancelling an invitation");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${c.id}`), 204, "the owner cancelling an invitation");
     const latecomer = await carbon("latecomer", { email: cancelled });
     await sleep(2_500);
     assert.equal(await roleOn(someoneElse.api, doc.id), 404, "another email doesn't get in");
@@ -1580,7 +1580,7 @@ describe("email invitations", () => {
     await share(owner.api, "docs", doc.id, viewer.id, "viewer");
     for (const who of [commenter, viewer]) {
       const email = `write.nope.${unique()}@example.test`;
-      expectStatus(await who.api.post(`/docs/${doc.id}/sharing`, { to: email, role: "viewer" }), 403, `${who.id} inviting by email`);
+      expectStatus(await who.api.post(`/v1/docs/${doc.id}/sharing`, { to: email, role: "viewer" }), 403, `${who.id} inviting by email`);
       assert.equal((await emailsTo(email)).length, 0, "no email was queued");
     }
   });
@@ -1597,29 +1597,29 @@ describe("public links", () => {
     const anon = writeApi(null);
     const doc = await newDoc(owner.api);
     assert.equal(doc.public_access, "none");
-    for (const path of [`/docs/${doc.id}`, `/docs/${doc.id}/markdown`, `/docs/${doc.id}/prosemirror`, `/docs/${doc.id}/export?format=md`]) {
+    for (const path of [`/v1/docs/${doc.id}`, `/v1/docs/${doc.id}/markdown`, `/v1/docs/${doc.id}/prosemirror`, `/v1/docs/${doc.id}/export?format=md`]) {
       expectStatus(await anon.get(path), [401, 404], `anonymous GET ${path}`);
       expectStatus(await stranger.api.get(path), 404, `a stranger's GET ${path}`);
     }
-    expectStatus(await anon.post(`/docs/${doc.id}/live`), [401, 404], "an anonymous live ticket");
-    expectStatus(await stranger.api.post(`/docs/${doc.id}/live`), 404, "a stranger's live ticket");
+    expectStatus(await anon.post(`/v1/docs/${doc.id}/live`), [401, 404], "an anonymous live ticket");
+    expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/live`), 404, "a stranger's live ticket");
   });
 
   test("with a view link, anonymous callers read the doc through the read routes only", { timeout: TEST_TIMEOUT }, async t => {
     const owner = await carbon("owner");
     const doc = await newDoc(owner.api, { markdown: "# Public\n\nAnyone can read this.\n" });
-    const thread = expectStatus(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Anyone" }, body: "A private note." }), 201, "a comment").body;
-    expectStatus(await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "read", new: "read and enjoy" }], suggest: true }), 200, "a suggestion");
-    const made = expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }), 200, "making it public").body;
+    const thread = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Anyone" }, body: "A private note." }), 201, "a comment").body;
+    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "read", new: "read and enjoy" }], suggest: true }), 200, "a suggestion");
+    const made = expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }), 200, "making it public").body;
     assert.equal(made.public_access, "view");
     const anon = writeApi(null);
     const reads = [
-      ["the doc", () => anon.get(`/docs/${doc.id}`), res => { assert.equal(res.body.role, "viewer"); assert.equal(res.body.public_access, "view"); }],
-      ["its Markdown", () => anon.get(`/docs/${doc.id}/markdown`), res => { assert.match(res.body.markdown, /Anyone can read this/); assert.doesNotMatch(res.body.markdown, /enjoy/, "no pending suggestions"); }],
-      ["its rendering", () => anon.get(`/docs/${doc.id}/prosemirror`), res => assert.doesNotMatch(JSON.stringify(res.body.doc), /enjoy/)],
-      ["a download", () => anon.get(`/docs/${doc.id}/export?format=md`), res => assert.match(res.body.toString(), /Anyone can read this/)],
-      ["a download as a web page", () => anon.get(`/docs/${doc.id}/export?format=html`)],
-      ["a live ticket (as a viewer)", () => anon.post(`/docs/${doc.id}/live`), res => { assert.equal(res.body.role, "viewer"); assert.equal(res.body.account, null); }],
+      ["the doc", () => anon.get(`/v1/docs/${doc.id}`), res => { assert.equal(res.body.role, "viewer"); assert.equal(res.body.public_access, "view"); }],
+      ["its Markdown", () => anon.get(`/v1/docs/${doc.id}/markdown`), res => { assert.match(res.body.markdown, /Anyone can read this/); assert.doesNotMatch(res.body.markdown, /enjoy/, "no pending suggestions"); }],
+      ["its rendering", () => anon.get(`/v1/docs/${doc.id}/prosemirror`), res => assert.doesNotMatch(JSON.stringify(res.body.doc), /enjoy/)],
+      ["a download", () => anon.get(`/v1/docs/${doc.id}/export?format=md`), res => assert.match(res.body.toString(), /Anyone can read this/)],
+      ["a download as a web page", () => anon.get(`/v1/docs/${doc.id}/export?format=html`)],
+      ["a live ticket (as a viewer)", () => anon.post(`/v1/docs/${doc.id}/live`), res => { assert.equal(res.body.role, "viewer"); assert.equal(res.body.account, null); }],
     ];
     for (const [what, call, check] of reads) {
       await t.test(`reads ${what}`, async () => {
@@ -1628,32 +1628,32 @@ describe("public links", () => {
       });
     }
     const refused = [
-      ["pending suggestions (critic)", () => anon.get(`/docs/${doc.id}/markdown?suggestions=critic`)],
-      ["comments inline", () => anon.get(`/docs/${doc.id}/markdown?comments=inline`)],
-      ["an older version's rendering", () => anon.get(`/docs/${doc.id}/prosemirror?seq=1`)],
-      ["an older version's download", () => anon.get(`/docs/${doc.id}/export?format=md&seq=1`)],
-      ["the comments", () => anon.get(`/docs/${doc.id}/threads`)],
-      ["commenting", () => anon.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Anyone" }, body: "Hi" })],
-      ["replying", () => anon.post(`/threads/${thread.id}/comments`, { body: "Hi" })],
-      ["resolving", () => anon.post(`/threads/${thread.id}/resolve`)],
-      ["reacting", () => anon.post(`/comments/${thread.comments[0].id}/reactions`, { emoji: "👍" })],
-      ["the suggestions", () => anon.get(`/docs/${doc.id}/suggestions`)],
-      ["editing", () => anon.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Anyone", new: "Everyone" }] })],
-      ["suggesting", () => anon.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Anyone", new: "Everyone" }], suggest: true })],
-      ["writing Markdown", () => anon.put(`/docs/${doc.id}/markdown`, { markdown: "Gone" })],
-      ["renaming", () => anon.patch(`/docs/${doc.id}`, { title: "Mine" })],
-      ["the versions", () => anon.get(`/docs/${doc.id}/versions`)],
-      ["restoring a version", () => anon.post(`/docs/${doc.id}/restore-version`, { seq: 1 })],
-      ["the members", () => anon.get(`/docs/${doc.id}/sharing`)],
-      ["inviting", () => anon.post(`/docs/${doc.id}/sharing`, { to: owner.id, role: "editor" })],
-      ["changing public access", () => anon.put(`/docs/${doc.id}/public`, { access: "edit" })],
-      ["the backlinks", () => anon.get(`/docs/${doc.id}/backlinks`)],
-      ["the authorship", () => anon.get(`/docs/${doc.id}/authorship`)],
-      ["the activity", () => anon.get(`/docs/${doc.id}/activity`)],
-      ["copying", () => anon.post(`/docs/${doc.id}/copy`, {})],
-      ["trashing", () => anon.del(`/docs/${doc.id}`)],
-      ["transferring", () => anon.post(`/docs/${doc.id}/transfer`, { to: owner.id })],
-      ["adding an image", () => upload(null, `/docs/${doc.id}/assets`, "dot.png", PNG, "image/png")],
+      ["pending suggestions (critic)", () => anon.get(`/v1/docs/${doc.id}/markdown?suggestions=critic`)],
+      ["comments inline", () => anon.get(`/v1/docs/${doc.id}/markdown?comments=inline`)],
+      ["an older version's rendering", () => anon.get(`/v1/docs/${doc.id}/prosemirror?seq=1`)],
+      ["an older version's download", () => anon.get(`/v1/docs/${doc.id}/export?format=md&seq=1`)],
+      ["the comments", () => anon.get(`/v1/docs/${doc.id}/threads`)],
+      ["commenting", () => anon.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Anyone" }, body: "Hi" })],
+      ["replying", () => anon.post(`/v1/threads/${thread.id}/comments`, { body: "Hi" })],
+      ["resolving", () => anon.post(`/v1/threads/${thread.id}/resolve`)],
+      ["reacting", () => anon.post(`/v1/comments/${thread.comments[0].id}/reactions`, { emoji: "👍" })],
+      ["the suggestions", () => anon.get(`/v1/docs/${doc.id}/suggestions`)],
+      ["editing", () => anon.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Anyone", new: "Everyone" }] })],
+      ["suggesting", () => anon.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Anyone", new: "Everyone" }], suggest: true })],
+      ["writing Markdown", () => anon.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Gone" })],
+      ["renaming", () => anon.patch(`/v1/docs/${doc.id}`, { title: "Mine" })],
+      ["the versions", () => anon.get(`/v1/docs/${doc.id}/versions`)],
+      ["restoring a version", () => anon.post(`/v1/docs/${doc.id}/restore-version`, { seq: 1 })],
+      ["the members", () => anon.get(`/v1/docs/${doc.id}/sharing`)],
+      ["inviting", () => anon.post(`/v1/docs/${doc.id}/sharing`, { to: owner.id, role: "editor" })],
+      ["changing public access", () => anon.put(`/v1/docs/${doc.id}/public`, { access: "edit" })],
+      ["the backlinks", () => anon.get(`/v1/docs/${doc.id}/backlinks`)],
+      ["the authorship", () => anon.get(`/v1/docs/${doc.id}/authorship`)],
+      ["the activity", () => anon.get(`/v1/docs/${doc.id}/activity`)],
+      ["copying", () => anon.post(`/v1/docs/${doc.id}/copy`, {})],
+      ["trashing", () => anon.del(`/v1/docs/${doc.id}`)],
+      ["transferring", () => anon.post(`/v1/docs/${doc.id}/transfer`, { to: owner.id })],
+      ["adding an image", () => upload(null, `/v1/docs/${doc.id}/assets`, "dot.png", PNG, "image/png")],
     ];
     for (const [what, call] of refused) {
       await t.test(`can't use ${what}`, async () => {
@@ -1661,19 +1661,19 @@ describe("public links", () => {
       });
     }
     // Nothing changed.
-    const md = (await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown;
+    const md = (await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown;
     assert.match(md, /Anyone can read this/);
-    assert.equal((await owner.api.get(`/docs/${doc.id}/threads`)).body.threads[0].comments.length, 1);
+    assert.equal((await owner.api.get(`/v1/docs/${doc.id}/threads`)).body.threads[0].comments.length, 1);
   });
 
   test("with a view link, signed-in strangers are viewers", { timeout: TEST_TIMEOUT }, async () => {
     const owner = await carbon("owner");
     const stranger = await silicon("stranger");
     const doc = await newDoc(owner.api, { markdown: "Readable text." });
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "view" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" });
     assert.equal(await roleOn(stranger.api, doc.id), "viewer");
-    expectStatus(await stranger.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Readable" }, body: "Hi" }), 403, "a viewer through the link commenting");
-    expectStatus(await stranger.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Readable", new: "Edited" }] }), 403, "a viewer through the link editing");
+    expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Readable" }, body: "Hi" }), 403, "a viewer through the link commenting");
+    expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Readable", new: "Edited" }] }), 403, "a viewer through the link editing");
   });
 
   test("with a comment link, anonymous callers still only read; signed-in strangers comment and suggest but don't edit", { timeout: TEST_TIMEOUT }, async () => {
@@ -1681,21 +1681,21 @@ describe("public links", () => {
     const stranger = await carbon("stranger");
     const anon = writeApi(null);
     const doc = await newDoc(owner.api, { markdown: "Comment on this text." });
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "comment" });
-    assert.equal(expectStatus(await anon.get(`/docs/${doc.id}`), 200, "anonymous read").body.role, "viewer");
-    expectStatus(await anon.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Comment" }, body: "Hi" }), 401, "anonymous commenting needs signing in");
-    expectStatus(await anon.get(`/docs/${doc.id}/markdown?suggestions=critic`), [401, 403], "anonymous critic Markdown");
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "comment" });
+    assert.equal(expectStatus(await anon.get(`/v1/docs/${doc.id}`), 200, "anonymous read").body.role, "viewer");
+    expectStatus(await anon.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Comment" }, body: "Hi" }), 401, "anonymous commenting needs signing in");
+    expectStatus(await anon.get(`/v1/docs/${doc.id}/markdown?suggestions=critic`), [401, 403], "anonymous critic Markdown");
     assert.equal(await roleOn(stranger.api, doc.id), "commenter");
-    const thread = expectStatus(await stranger.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Comment" }, body: "Signed in, so this has a name." }), 201, "a signed-in stranger commenting").body;
+    const thread = expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Comment" }, body: "Signed in, so this has a name." }), 201, "a signed-in stranger commenting").body;
     assert.equal(thread.created_by.uuid, stranger.uuid);
-    expectStatus(await stranger.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "text", new: "words" }], suggest: true }), 200, "suggesting through the link");
+    expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "text", new: "words" }], suggest: true }), 200, "suggesting through the link");
     // Commenting through the link makes them a commenter: what they change becomes their suggestion.
-    const edited = expectStatus(await stranger.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "text", new: "words" }] }), 200, "editing through a comment link");
+    const edited = expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "text", new: "words" }] }), 200, "editing through a comment link");
     assert.equal(edited.body.suggested, true, "an edit through a comment link is a suggestion");
-    const written = expectStatus(await stranger.api.put(`/docs/${doc.id}/markdown`, { markdown: "Replaced." }), 200, "writing Markdown through a comment link");
+    const written = expectStatus(await stranger.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Replaced." }), 200, "writing Markdown through a comment link");
     assert.equal(written.body.suggested, true, "a whole new version through a comment link is a suggestion");
-    assert.doesNotMatch((await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown, /Replaced/, "and the doc doesn't change");
-    expectStatus(await stranger.api.post(`/docs/${doc.id}/sharing`, { to: stranger.id, role: "editor" }), 403, "inviting through a comment link");
+    assert.doesNotMatch((await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown, /Replaced/, "and the doc doesn't change");
+    expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/sharing`, { to: stranger.id, role: "editor" }), 403, "inviting through a comment link");
     // Live, too: only their own suggestions.
     const direct = await liveChange(stranger, owner.api, doc.id);
     assert.equal(direct.status, "rejected");
@@ -1704,7 +1704,7 @@ describe("public links", () => {
     // Anonymous visitors can't suggest live either: every suggestion has someone behind it.
     const anonymous = await liveChange({ api: anon, uuid: "anonymous" }, owner.api, doc.id, { suggestion: true });
     assert.equal(anonymous.status, "rejected");
-    const authors = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions.map(s => s.author?.uuid);
+    const authors = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions.map(s => s.author?.uuid);
     assert.ok(authors.every(a => a === stranger.uuid), `every suggestion is the signed-in stranger's: ${brief(authors)}`);
   });
 
@@ -1712,19 +1712,19 @@ describe("public links", () => {
     const owner = await carbon("owner");
     const stranger = await silicon("stranger");
     const doc = await newDoc(owner.api, { markdown: "Open to edit." });
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" });
     const conn = await openLive(stranger.api, doc.id);
     try {
       assert.equal(conn.ticket.role, "editor");
-      expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }), 200, "lowering the link to view");
+      expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }), 200, "lowering the link to view");
       await eventually(() => conn.events.some(ev => ev.type === "role" && ev.role === "viewer"), { what: "the viewer role to reach the open connection" });
       appendToFirstBlock(conn.ydoc, " after lowering");
       await eventually(() => conn.events.some(ev => ev.type === "rejected"), { what: "the change to be rejected" });
     } finally {
       conn.close();
     }
-    assert.doesNotMatch((await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown, /after lowering/);
-    expectStatus(await stranger.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Open", new: "Shut" }] }), 403, "editing through a view link");
+    assert.doesNotMatch((await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown, /after lowering/);
+    expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Open", new: "Shut" }] }), 403, "editing through a view link");
   });
 
   test("a doc's images follow the doc's access: they stop loading for people who lost it", { timeout: TEST_TIMEOUT }, async () => {
@@ -1734,20 +1734,20 @@ describe("public links", () => {
     const anon = writeApi(null);
     const doc = await newDoc(owner.api, { markdown: "A picture follows." });
     const m = await share(owner.api, "docs", doc.id, reader.id, "viewer");
-    const image = expectStatus(await upload(owner.token, `/docs/${doc.id}/assets`, "dot.png", PNG, "image/png"), 201, "adding an image").body;
-    expectStatus(await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: `A picture follows.\n\n![dot](${image.url})\n` }), 200, "putting it in the doc");
-    const status = async who => (await who.get(`/assets/${image.id}`)).status;
+    const image = expectStatus(await upload(owner.token, `/v1/docs/${doc.id}/assets`, "dot.png", PNG, "image/png"), 201, "adding an image").body;
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: `A picture follows.\n\n![dot](${image.url})\n` }), 200, "putting it in the doc");
+    const status = async who => (await who.get(`/v1/assets/${image.id}`)).status;
     assert.equal(await status(owner.api), 200, "the owner sees it");
     assert.equal(await status(reader.api), 200, "a member sees it");
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "view" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" });
     assert.equal(await status(anon), 200, "anyone with the public link sees it");
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "none" });
-    expectStatus(await owner.api.del(`/docs/${doc.id}/sharing/${m.id}`), 204, "removing the member");
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" });
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${m.id}`), 204, "removing the member");
     const after = { anonymous: await status(anon), removed: await status(reader.api), stranger: await status(stranger.api) };
     assert.deepEqual(
       Object.fromEntries(Object.entries(after).map(([k, v]) => [k, [401, 404].includes(v) ? "refused" : v])),
       { anonymous: "refused", removed: "refused", stranger: "refused" },
-      `GET /assets/{id} is "public (doc access)" (docs/api.md); after the doc went private and the member was removed it answered ${JSON.stringify(after)}`,
+      `GET /v1/assets/{id} is "public (doc access)" (docs/api.md); after the doc went private and the member was removed it answered ${JSON.stringify(after)}`,
     );
   });
 
@@ -1757,25 +1757,25 @@ describe("public links", () => {
     const commenter = await silicon("commenter");
     const editor = await carbon("editor");
     const anon = writeApi(null);
-    const pdf = expectStatus(await upload(owner.token, "/docs/import", "hello.pdf", PDF, "application/pdf"), 201, "opening a PDF").body;
+    const pdf = expectStatus(await upload(owner.token, "/v1/docs/import", "hello.pdf", PDF, "application/pdf"), 201, "opening a PDF").body;
     assert.equal(pdf.kind, "pdf");
     await share(owner.api, "docs", pdf.id, viewer.id, "viewer");
     await share(owner.api, "docs", pdf.id, commenter.id, "commenter");
     await share(owner.api, "docs", pdf.id, editor.id, "editor");
     const area = { kind: "pdf", rect: { x: 0.1, y: 0.1, w: 0.3, h: 0.2, page: 1 } };
-    const original = expectStatus(await viewer.api.get(`/docs/${pdf.id}/original`), 200, "a viewer reading the PDF");
+    const original = expectStatus(await viewer.api.get(`/v1/docs/${pdf.id}/original`), 200, "a viewer reading the PDF");
     assert.equal(original.body.subarray(0, 5).toString(), "%PDF-");
-    expectStatus(await anon.get(`/docs/${pdf.id}/original`), [401, 404], "anonymous, while it's private");
-    expectStatus(await viewer.api.post(`/docs/${pdf.id}/threads`, { anchor: area, body: "Hm." }), 403, "a viewer commenting on the PDF");
-    expectStatus(await commenter.api.post(`/docs/${pdf.id}/threads`, { anchor: area, body: "This part." }), 201, "a commenter commenting on an area");
-    expectStatus(await viewer.api.post(`/docs/${pdf.id}/convert`), 403, "a viewer turning it into a doc");
-    expectStatus(await commenter.api.post(`/docs/${pdf.id}/convert`), 403, "a commenter turning it into a doc");
-    await owner.api.put(`/docs/${pdf.id}/public`, { access: "view" });
-    expectStatus(await anon.get(`/docs/${pdf.id}/original`), 200, "anonymous, through the public link");
-    expectStatus(await anon.post(`/docs/${pdf.id}/convert`), 401, "anonymous turning it into a doc");
-    await owner.api.put(`/docs/${pdf.id}/public`, { access: "none" });
-    expectStatus(await anon.get(`/docs/${pdf.id}/original`), [401, 404], "anonymous, once private again");
-    const converted = expectStatus(await editor.api.post(`/docs/${pdf.id}/convert`), 200, "an editor turning it into a doc").body;
+    expectStatus(await anon.get(`/v1/docs/${pdf.id}/original`), [401, 404], "anonymous, while it's private");
+    expectStatus(await viewer.api.post(`/v1/docs/${pdf.id}/threads`, { anchor: area, body: "Hm." }), 403, "a viewer commenting on the PDF");
+    expectStatus(await commenter.api.post(`/v1/docs/${pdf.id}/threads`, { anchor: area, body: "This part." }), 201, "a commenter commenting on an area");
+    expectStatus(await viewer.api.post(`/v1/docs/${pdf.id}/convert`), 403, "a viewer turning it into a doc");
+    expectStatus(await commenter.api.post(`/v1/docs/${pdf.id}/convert`), 403, "a commenter turning it into a doc");
+    await owner.api.put(`/v1/docs/${pdf.id}/public`, { access: "view" });
+    expectStatus(await anon.get(`/v1/docs/${pdf.id}/original`), 200, "anonymous, through the public link");
+    expectStatus(await anon.post(`/v1/docs/${pdf.id}/convert`), 401, "anonymous turning it into a doc");
+    await owner.api.put(`/v1/docs/${pdf.id}/public`, { access: "none" });
+    expectStatus(await anon.get(`/v1/docs/${pdf.id}/original`), [401, 404], "anonymous, once private again");
+    const converted = expectStatus(await editor.api.post(`/v1/docs/${pdf.id}/convert`), 200, "an editor turning it into a doc").body;
     assert.equal(converted.kind, "doc");
   });
 
@@ -1784,10 +1784,10 @@ describe("public links", () => {
     const stranger = await silicon("stranger");
     const anon = writeApi(null);
     const doc = await newDoc(owner.api, { markdown: "Edit this text." });
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" });
-    assert.equal(expectStatus(await anon.get(`/docs/${doc.id}`), 200, "anonymous read").body.role, "viewer");
-    expectStatus(await anon.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Edit", new: "Anonymous" }] }), 401, "anonymous editing needs signing in");
-    expectStatus(await anon.put(`/docs/${doc.id}/markdown`, { markdown: "Anonymous" }), 401, "anonymous Markdown needs signing in");
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" });
+    assert.equal(expectStatus(await anon.get(`/v1/docs/${doc.id}`), 200, "anonymous read").body.role, "viewer");
+    expectStatus(await anon.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Edit", new: "Anonymous" }] }), 401, "anonymous editing needs signing in");
+    expectStatus(await anon.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Anonymous" }), 401, "anonymous Markdown needs signing in");
     const conn = await openLive(anon, doc.id);
     try {
       assert.equal(conn.ticket.role, "viewer");
@@ -1796,12 +1796,12 @@ describe("public links", () => {
     } finally {
       conn.close();
     }
-    assert.doesNotMatch((await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown, /anonymous change/);
+    assert.doesNotMatch((await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown, /anonymous change/);
     assert.equal(await roleOn(stranger.api, doc.id), "editor");
-    expectStatus(await stranger.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Edit", new: "Edited" }] }), 200, "a signed-in stranger editing through the link");
+    expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Edit", new: "Edited" }] }), 200, "a signed-in stranger editing through the link");
     assert.equal((await liveChange(stranger, owner.api, doc.id)).status, "applied");
     // Every change has someone behind it.
-    const versions = expectStatus(await owner.api.get(`/docs/${doc.id}/versions`), 200, "versions").body.versions;
+    const versions = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/versions`), 200, "versions").body.versions;
     assert.ok(versions.every(v => v.authors.every(a => a.uuid)), `every version has an author: ${brief(versions)}`);
     assert.ok(versions.some(v => v.authors.some(a => a.uuid === stranger.uuid)));
   });
@@ -1811,19 +1811,19 @@ describe("public links", () => {
     const stranger = await carbon("stranger");
     const anon = writeApi(null);
     const doc = await newDoc(owner.api, { markdown: "Soon private." });
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" });
     const anonConn = await openLive(anon, doc.id);
     const strangerConn = await openLive(stranger.api, doc.id);
     const anonTicket = anonConn.ticket;
     try {
-      const res = expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "none" }), 200, "making it private").body;
+      const res = expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" }), 200, "making it private").body;
       assert.equal(res.public_access, "none");
       await eventually(() => anonConn.closed() && strangerConn.closed(), { what: "both link connections to close" });
-      expectStatus(await anon.get(`/docs/${doc.id}`), [401, 404], "anonymous read after");
-      expectStatus(await anon.get(`/docs/${doc.id}/markdown`), [401, 404], "anonymous Markdown after");
-      expectStatus(await anon.post(`/docs/${doc.id}/live`), [401, 404], "anonymous ticket after");
-      expectStatus(await stranger.api.get(`/docs/${doc.id}`), 404, "the stranger's read after");
-      expectStatus(await stranger.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Soon", new: "Still" }] }), 404, "the stranger's edit after");
+      expectStatus(await anon.get(`/v1/docs/${doc.id}`), [401, 404], "anonymous read after");
+      expectStatus(await anon.get(`/v1/docs/${doc.id}/markdown`), [401, 404], "anonymous Markdown after");
+      expectStatus(await anon.post(`/v1/docs/${doc.id}/live`), [401, 404], "anonymous ticket after");
+      expectStatus(await stranger.api.get(`/v1/docs/${doc.id}`), 404, "the stranger's read after");
+      expectStatus(await stranger.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Soon", new: "Still" }] }), 404, "the stranger's edit after");
       const reopened = await openLive(anon, doc.id, anonTicket).catch(error => ({ error }));
       if (!reopened.error) {
         assert.ok(!reopened.provider.synced, "an old anonymous ticket doesn't open the doc");
@@ -1839,10 +1839,10 @@ describe("public links", () => {
     const owner = await carbon("owner");
     const stranger = await carbon("stranger");
     const doc = await newDoc(owner.api, { markdown: "Open for a while." });
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" });
     // Editing through the link makes the stranger an editor, and editors can invite...
-    const self = await stranger.api.post(`/docs/${doc.id}/sharing`, { to: stranger.id, role: "editor" });
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "none" });
+    const self = await stranger.api.post(`/v1/docs/${doc.id}/sharing`, { to: stranger.id, role: "editor" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" });
     assert.equal(await roleOn(stranger.api, doc.id), 404, `the link stops working for them (inviting themselves answered ${self.status} ${brief(self.body)})`);
   });
 
@@ -1852,8 +1852,8 @@ describe("public links", () => {
     const doc = await newDoc(owner.api);
     const email = `write.private.${unique()}@example.test`;
     await share(owner.api, "docs", doc.id, email, "editor");
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "view" });
-    const res = await stranger.api.get(`/docs/${doc.id}/sharing`);
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" });
+    const res = await stranger.api.get(`/v1/docs/${doc.id}/sharing`);
     assert.ok(!(res.status === 200 && JSON.stringify(res.body).includes(email)), `a public-link visitor reads ${res.status} ${brief(res.body)}`);
   });
 
@@ -1862,17 +1862,17 @@ describe("public links", () => {
     const editor = await silicon("editor");
     const doc = await newDoc(owner.api);
     await share(owner.api, "docs", doc.id, editor.id, "editor");
-    expectStatus(await editor.api.put(`/docs/${doc.id}/public`, { access: "view" }), 403, "an editor making it public");
+    expectStatus(await editor.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }), 403, "an editor making it public");
     for (const access of ["everyone", "public", "", "VIEW"]) {
-      const res = expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access }), 422, `public access ${JSON.stringify(access)}`);
+      const res = expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access }), 422, `public access ${JSON.stringify(access)}`);
       assert.equal(res.body.error.code, "invalid");
     }
     for (const access of ["view", "comment", "edit", "none"]) {
-      const res = expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access }), 200, `public access ${access}`);
+      const res = expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access }), 200, `public access ${access}`);
       assert.equal(res.body.public_access, access);
       assert.equal((await sharing(owner.api, "docs", doc.id)).public_access, access);
     }
-    const activity = (await owner.api.get(`/docs/${doc.id}/activity`)).body.events.filter(e => e.kind === "doc.public");
+    const activity = (await owner.api.get(`/v1/docs/${doc.id}/activity`)).body.events.filter(e => e.kind === "doc.public");
     assert.equal(activity.length, 4, "each change is in the history");
   });
 
@@ -1882,13 +1882,13 @@ describe("public links", () => {
     const word = `zq${unique()}`;
     const title = `Public ${unique()}`;
     const doc = await newDoc(owner.api, { title, markdown: `Findable ${word}.` });
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" });
     assert.equal(await roleOn(stranger.api, doc.id), "editor");
     const lists = [
-      ["/docs", b => b.docs],
-      ["/library?view=shared", b => b.docs],
-      ["/library?view=recent", b => b.docs],
-      ["/library?view=mine", b => b.docs],
+      ["/v1/docs", b => b.docs],
+      ["/v1/library?view=shared", b => b.docs],
+      ["/v1/library?view=recent", b => b.docs],
+      ["/v1/library?view=mine", b => b.docs],
     ];
     for (const [path, docs] of lists) {
       const res = expectStatus(await stranger.api.get(path), 200, path);
@@ -1896,9 +1896,9 @@ describe("public links", () => {
     }
     const ownSearch = await searchFor(owner.api, word, [doc.id]);
     assert.ok(ownSearch.body.results.some(r => r.doc.id === doc.id), "the doc is searchable (its owner finds it)");
-    const found = expectStatus(await stranger.api.get(`/search?q=${word}`), 200, "search").body.results;
+    const found = expectStatus(await stranger.api.get(`/v1/search?q=${word}`), 200, "search").body.results;
     assert.ok(!found.some(r => r.doc.id === doc.id), "a stranger's search doesn't find it");
-    const link = expectStatus(await stranger.api.get(`/links?title=${encodeURIComponent(title)}`), 200, "resolving a link").body;
+    const link = expectStatus(await stranger.api.get(`/v1/links?title=${encodeURIComponent(title)}`), 200, "resolving a link").body;
     assert.equal(link.doc, null);
   });
 
@@ -1909,10 +1909,10 @@ describe("public links", () => {
     const doc = await newDoc(owner.api, { markdown: "Mixed access." });
     await share(owner.api, "docs", doc.id, viewer.id, "viewer");
     await share(owner.api, "docs", doc.id, editor.id, "editor");
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "comment" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "comment" });
     assert.equal(await roleOn(viewer.api, doc.id), "commenter");
     assert.equal(await roleOn(editor.api, doc.id), "editor");
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "none" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" });
     assert.equal(await roleOn(viewer.api, doc.id), "viewer");
   });
 });
@@ -2030,25 +2030,25 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     const doc = await newDoc(owner.api, { markdown: "To the trash and back." });
     await share(owner.api, "docs", doc.id, editor.id, "editor");
     await share(owner.api, "docs", doc.id, reader.id, "viewer");
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "view" });
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" });
     const conn = await openLive(editor.api, doc.id);
     try {
-      expectStatus(await owner.api.del(`/docs/${doc.id}`), 204, "trashing");
+      expectStatus(await owner.api.del(`/v1/docs/${doc.id}`), 204, "trashing");
       await eventually(() => conn.closed(), { what: "the editor's connection to close" });
     } finally {
       conn.close();
     }
     assert.equal(await roleOn(editor.api, doc.id), 404);
     assert.equal(await roleOn(reader.api, doc.id), 404);
-    expectStatus(await writeApi(null).get(`/docs/${doc.id}`), [401, 404], "the public link while it's in the trash");
-    expectStatus(await editor.api.post(`/docs/${doc.id}/restore`), 404, "a member restoring it");
-    expectStatus(await editor.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 404, "a member deleting it permanently");
-    assert.ok(!(await editor.api.get("/library?view=shared")).body.docs.some(d => d.id === doc.id));
-    assert.ok(!(await editor.api.get("/library?view=trash")).body.docs.some(d => d.id === doc.id), "it's not in a member's trash");
-    expectStatus(await owner.api.post(`/docs/${doc.id}/restore`), 200, "restoring");
+    expectStatus(await writeApi(null).get(`/v1/docs/${doc.id}`), [401, 404], "the public link while it's in the trash");
+    expectStatus(await editor.api.post(`/v1/docs/${doc.id}/restore`), 404, "a member restoring it");
+    expectStatus(await editor.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 404, "a member deleting it permanently");
+    assert.ok(!(await editor.api.get("/v1/library?view=shared")).body.docs.some(d => d.id === doc.id));
+    assert.ok(!(await editor.api.get("/v1/library?view=trash")).body.docs.some(d => d.id === doc.id), "it's not in a member's trash");
+    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/restore`), 200, "restoring");
     assert.equal(await roleOn(editor.api, doc.id), "editor");
     assert.equal(await roleOn(reader.api, doc.id), "viewer");
-    assert.equal(expectStatus(await writeApi(null).get(`/docs/${doc.id}`), 200, "the public link after restoring").body.role, "viewer");
+    assert.equal(expectStatus(await writeApi(null).get(`/v1/docs/${doc.id}`), 200, "the public link after restoring").body.role, "viewer");
   });
 
   test("a folder in the trash hides everything in it from its members until restored", { timeout: TEST_TIMEOUT }, async () => {
@@ -2060,13 +2060,13 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     const direct = await silicon("direct");
     await share(owner.api, "folders", folder.id, reader.id, "commenter");
     await share(owner.api, "docs", doc.id, direct.id, "editor");
-    expectStatus(await reader.api.del(`/folders/${folder.id}`), 403, "a member trashing the folder");
-    expectStatus(await owner.api.del(`/folders/${folder.id}`), 204, "trashing the folder");
+    expectStatus(await reader.api.del(`/v1/folders/${folder.id}`), 403, "a member trashing the folder");
+    expectStatus(await owner.api.del(`/v1/folders/${folder.id}`), 204, "trashing the folder");
     assert.equal(await roleOn(reader.api, doc.id), 404);
     assert.equal(await roleOn(direct.api, doc.id), 404, "a doc shared on its own goes to the trash with its folder too");
-    expectStatus(await reader.api.get(`/folders/${sub.id}`), 404, "the subfolder while trashed");
-    expectStatus(await reader.api.post(`/folders/${folder.id}/restore`), 404, "a member restoring the folder");
-    expectStatus(await owner.api.post(`/folders/${folder.id}/restore`), 200, "restoring the folder");
+    expectStatus(await reader.api.get(`/v1/folders/${sub.id}`), 404, "the subfolder while trashed");
+    expectStatus(await reader.api.post(`/v1/folders/${folder.id}/restore`), 404, "a member restoring the folder");
+    expectStatus(await owner.api.post(`/v1/folders/${folder.id}/restore`), 200, "restoring the folder");
     assert.equal(await roleOn(reader.api, doc.id), "commenter");
     assert.equal(await roleOn(direct.api, doc.id), "editor");
   });
@@ -2076,10 +2076,10 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     const friend = await carbon("friend");
     await enrolled(friend);
     const doc = await newDoc(owner.api, { title: `Binned ${unique()}` });
-    expectStatus(await owner.api.del(`/docs/${doc.id}`), 204, "trashing");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}`), 204, "trashing");
     const email = `write.binned.${unique()}@example.test`;
-    const byId = await owner.api.post(`/docs/${doc.id}/sharing`, { to: friend.id, role: "editor" });
-    const byEmail = await owner.api.post(`/docs/${doc.id}/sharing`, { to: email, role: "editor" });
+    const byId = await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: friend.id, role: "editor" });
+    const byEmail = await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: email, role: "editor" });
     await sleep(4_000);
     const tings = (await tingsFor(friend.uuid)).filter(t => t.data?.id === doc.id);
     const mails = await emailsTo(email);
@@ -2099,15 +2099,15 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     const doc = await newDoc(owner.api, { folder_id: folder.id, markdown: "Worth keeping." });
     await share(owner.api, "folders", folder.id, editor.id, "editor");
     await share(owner.api, "docs", doc.id, viewer.id, "viewer");
-    await owner.api.put(`/docs/${doc.id}/public`, { access: "comment" });
-    const copy = expectStatus(await viewer.api.post(`/docs/${doc.id}/copy`, {}), 201, "a viewer copying the doc").body;
+    await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "comment" });
+    const copy = expectStatus(await viewer.api.post(`/v1/docs/${doc.id}/copy`, {}), 201, "a viewer copying the doc").body;
     assert.equal(copy.owner.uuid, viewer.uuid);
     assert.equal(copy.public_access, "none");
     assert.equal(copy.folder_id, null);
     assert.equal((await sharing(viewer.api, "docs", copy.id)).members.length, 0, "nobody is shared on the copy");
     assert.equal(await roleOn(owner.api, copy.id), 404, "the original's owner can't open it");
     assert.equal(await roleOn(editor.api, copy.id), 404, "the original's folder editor can't open it");
-    expectStatus(await viewer.api.post(`/docs/${doc.id}/copy`, { folder_id: folder.id }), 404, "a viewer copying into the owner's folder");
+    expectStatus(await viewer.api.post(`/v1/docs/${doc.id}/copy`, { folder_id: folder.id }), 404, "a viewer copying into the owner's folder");
   });
 
   test("undoing from the history needs the right role: viewers and commenters can't, editors can't trash, strangers get not found", { timeout: TEST_TIMEOUT }, async () => {
@@ -2121,17 +2121,17 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     await share(owner.api, "docs", doc.id, viewer.id, "viewer");
     await share(owner.api, "docs", doc.id, commenter.id, "commenter");
     await share(owner.api, "docs", doc.id, editor.id, "editor");
-    expectStatus(await owner.api.patch(`/docs/${doc.id}`, { title: `${title} renamed` }), 200, "renaming");
-    const events = expectStatus(await owner.api.get(`/docs/${doc.id}/activity`), 200, "the activity").body.events;
+    expectStatus(await owner.api.patch(`/v1/docs/${doc.id}`, { title: `${title} renamed` }), 200, "renaming");
+    const events = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/activity`), 200, "the activity").body.events;
     const renamed = events.find(e => e.kind === "doc.renamed");
     const created = events.find(e => e.kind === "doc.created");
-    expectStatus(await viewer.api.post(`/activity/${renamed.id}/undo`), 403, "a viewer undoing the rename");
-    expectStatus(await commenter.api.post(`/activity/${renamed.id}/undo`), 403, "a commenter undoing the rename");
-    expectStatus(await stranger.api.post(`/activity/${renamed.id}/undo`), 404, "a stranger undoing the rename");
-    expectStatus(await editor.api.post(`/activity/${created.id}/undo`), 403, "an editor undoing the doc's creation (which would trash it)");
-    assert.equal(expectStatus(await owner.api.get(`/docs/${doc.id}`), 200, "the doc").body.title, `${title} renamed`);
-    expectStatus(await editor.api.post(`/activity/${renamed.id}/undo`), 200, "an editor undoing the rename");
-    const view = expectStatus(await owner.api.get(`/docs/${doc.id}`), 200, "the doc").body;
+    expectStatus(await viewer.api.post(`/v1/activity/${renamed.id}/undo`), 403, "a viewer undoing the rename");
+    expectStatus(await commenter.api.post(`/v1/activity/${renamed.id}/undo`), 403, "a commenter undoing the rename");
+    expectStatus(await stranger.api.post(`/v1/activity/${renamed.id}/undo`), 404, "a stranger undoing the rename");
+    expectStatus(await editor.api.post(`/v1/activity/${created.id}/undo`), 403, "an editor undoing the doc's creation (which would trash it)");
+    assert.equal(expectStatus(await owner.api.get(`/v1/docs/${doc.id}`), 200, "the doc").body.title, `${title} renamed`);
+    expectStatus(await editor.api.post(`/v1/activity/${renamed.id}/undo`), 200, "an editor undoing the rename");
+    const view = expectStatus(await owner.api.get(`/v1/docs/${doc.id}`), 200, "the doc").body;
     assert.equal(view.title, title);
     assert.equal(view.deleted_at, null);
   });
@@ -2141,12 +2141,12 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     const editor = await carbon("editor");
     const doc = await newDoc(owner.api);
     await share(owner.api, "docs", doc.id, editor.id, "editor");
-    expectStatus(await editor.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 403, "an editor deleting permanently");
-    expectStatus(await owner.api.del(`/docs/${doc.id}`), 204, "trashing");
-    expectStatus(await owner.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "deleting permanently");
+    expectStatus(await editor.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 403, "an editor deleting permanently");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}`), 204, "trashing");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`), 204, "deleting permanently");
     assert.equal(await roleOn(editor.api, doc.id), 404);
-    expectStatus(await owner.api.get(`/docs/${doc.id}/sharing`), 404, "the members of a deleted doc");
-    assert.ok(!(await editor.api.get("/docs")).body.docs.some(d => d.id === doc.id));
+    expectStatus(await owner.api.get(`/v1/docs/${doc.id}/sharing`), 404, "the members of a deleted doc");
+    assert.ok(!(await editor.api.get("/v1/docs")).body.docs.some(d => d.id === doc.id));
   });
 
   test("after a transfer the new owner manages sharing, the previous owner keeps edit access, and other members keep theirs", { timeout: TEST_TIMEOUT }, async () => {
@@ -2156,11 +2156,11 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     const doc = await newDoc(owner.api, { markdown: "Passed on." });
     await share(owner.api, "docs", doc.id, heir.id, "viewer");
     const r = await share(owner.api, "docs", doc.id, reader.id, "viewer");
-    expectStatus(await heir.api.post(`/docs/${doc.id}/transfer`, { to: heir.id }), 403, "a member transferring the doc to themselves");
-    const transfer = expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: heir.id }), 200, "starting the transfer").body;
+    expectStatus(await heir.api.post(`/v1/docs/${doc.id}/transfer`, { to: heir.id }), 403, "a member transferring the doc to themselves");
+    const transfer = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: heir.id }), 200, "starting the transfer").body;
     assert.equal(await roleOn(heir.api, doc.id), "viewer", "nothing moves before it's accepted");
-    expectStatus(await reader.api.post(`/transfers/${transfer.id}/accept`), 404, "someone else accepting");
-    expectStatus(await heir.api.post(`/transfers/${transfer.id}/accept`), 200, "accepting");
+    expectStatus(await reader.api.post(`/v1/transfers/${transfer.id}/accept`), 404, "someone else accepting");
+    expectStatus(await heir.api.post(`/v1/transfers/${transfer.id}/accept`), 200, "accepting");
     assert.equal(await roleOn(heir.api, doc.id), "owner");
     assert.equal(await roleOn(owner.api, doc.id), "editor");
     assert.equal(await roleOn(reader.api, doc.id), "viewer");
@@ -2169,9 +2169,9 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     assert.equal(memberFor(list, heir).length, 0, "the new owner isn't listed as a member");
     assert.deepEqual(memberFor(list, owner).map(m => m.role), ["editor"]);
     // Only the new owner changes people now.
-    expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${r.id}`, { role: "editor" }), 403, "the previous owner changing a role");
-    expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }), 403, "the previous owner making it public");
-    expectStatus(await heir.api.patch(`/docs/${doc.id}/sharing/${r.id}`, { role: "commenter" }), 200, "the new owner changing a role");
+    expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${r.id}`, { role: "editor" }), 403, "the previous owner changing a role");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }), 403, "the previous owner making it public");
+    expectStatus(await heir.api.patch(`/v1/docs/${doc.id}/sharing/${r.id}`, { role: "commenter" }), 200, "the new owner changing a role");
     assert.equal(await roleOn(reader.api, doc.id), "commenter");
   });
 
@@ -2182,10 +2182,10 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     const folder = await newFolder(owner.api);
     const doc = await newDoc(owner.api, { folder_id: folder.id });
     await share(owner.api, "folders", folder.id, reader.id, "commenter");
-    const transfer = expectStatus(await owner.api.post(`/folders/${folder.id}/transfer`, { to: heir.id }), 200, "starting the transfer").body;
+    const transfer = expectStatus(await owner.api.post(`/v1/folders/${folder.id}/transfer`, { to: heir.id }), 200, "starting the transfer").body;
     assert.equal(await roleOn(heir.api, doc.id), 404, "the recipient gets nothing before accepting");
-    expectStatus(await heir.api.get(`/folders/${folder.id}`), 404, "the recipient opening the folder before accepting");
-    expectStatus(await heir.api.post(`/transfers/${transfer.id}/accept`), 200, "accepting");
+    expectStatus(await heir.api.get(`/v1/folders/${folder.id}`), 404, "the recipient opening the folder before accepting");
+    expectStatus(await heir.api.post(`/v1/transfers/${transfer.id}/accept`), 200, "accepting");
     assert.equal(await roleOn(heir.api, doc.id), "owner");
     assert.equal(await roleOn(owner.api, doc.id), "editor");
     assert.equal(await roleOn(reader.api, doc.id), "commenter");
@@ -2200,11 +2200,11 @@ describe("sharing across the trash, permanent deletion and transfers", () => {
     const doc = await newDoc(owner.api, { folder_id: folder.id });
     await share(owner.api, "folders", folder.id, folderMember.id, "editor");
     await share(owner.api, "docs", doc.id, docMember.id, "viewer");
-    expectStatus(await folderMember.api.post(`/docs/${doc.id}/transfer`, { to: heir.id }), 403, "a folder editor transferring the owner's doc");
-    const transfer = expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: heir.id }), 200, "starting the transfer").body;
+    expectStatus(await folderMember.api.post(`/v1/docs/${doc.id}/transfer`, { to: heir.id }), 403, "a folder editor transferring the owner's doc");
+    const transfer = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: heir.id }), 200, "starting the transfer").body;
     assert.equal(await roleOn(heir.api, doc.id), 404, "the recipient gets nothing before accepting");
-    expectStatus(await heir.api.post(`/transfers/${transfer.id}/accept`), 200, "accepting");
-    const view = expectStatus(await heir.api.get(`/docs/${doc.id}`), 200, "the new owner's view").body;
+    expectStatus(await heir.api.post(`/v1/transfers/${transfer.id}/accept`), 200, "accepting");
+    const view = expectStatus(await heir.api.get(`/v1/docs/${doc.id}`), 200, "the new owner's view").body;
     assert.equal(view.role, "owner");
     assert.equal(view.folder_id, null, "a folder never holds a doc its owner doesn't control");
     assert.equal(await roleOn(folderMember.api, doc.id), 404);

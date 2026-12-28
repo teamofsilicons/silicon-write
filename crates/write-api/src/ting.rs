@@ -37,7 +37,7 @@ async fn ensure_types(state: &AppState) -> anyhow::Result<()> {
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("Ting is not configured"))?
         .trim_end_matches('/');
-    let url = format!("{base}/apps/{}/types", state.config.app_id);
+    let url = format!("{base}/v1/apps/{}/types", state.config.app_id);
     let response = state.http.get(&url).send().await?.error_for_status()?;
     let catalog: Value = response.json().await?;
     let existing = catalog["items"]
@@ -112,7 +112,7 @@ async fn enroll_once(state: &AppState, caller: &Caller, ting: &str) {
     };
     let response = state
         .http
-        .post(format!("{}/subscriptions", ting.trim_end_matches('/')))
+        .post(format!("{}/v1/subscriptions", ting.trim_end_matches('/')))
         .bearer_auth(proof.proof_token.expose())
         .json(&json!({ "app_id": state.config.app_id, "for": caller.uuid }))
         .timeout(Duration::from_secs(15))
@@ -278,7 +278,7 @@ async fn send(state: &AppState, ting: &str, proof: &str, item: Pending) -> anyho
     }
     let response = state
         .http
-        .post(format!("{}/tings", ting.trim_end_matches('/')))
+        .post(format!("{}/v1/tings", ting.trim_end_matches('/')))
         .bearer_auth(proof)
         .json(&json!({ "type": item.kind, "for": item.for_uuid, "from": item.from_uuid, "key": item.key, "data": item.data, "metadata": {} }))
         .timeout(Duration::from_secs(15))

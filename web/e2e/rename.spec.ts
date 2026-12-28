@@ -13,7 +13,7 @@ async function openTestDoc(browser: Browser) {
   const context = await accountsSession(browser, "carbon", { reducedMotion: "reduce" });
   const page = await context.newPage();
   await signIn(page, runAccounts().carbon.email, "/library");
-  const response = await page.request.post("/api/docs", {
+  const response = await page.request.post("/api/v1/docs", {
     headers: sameOrigin(),
     data: { title: `Rename ${Date.now()}`, markdown: "Keep this writing.\n" },
   });
@@ -29,7 +29,7 @@ test("rename finishes on PATCH confirmation while an older metadata read is held
   const releasePatch = gate(), releaseRead = gate();
   const patchCommitted = gate();
   let reads = 0;
-  const endpoint = `/api/docs/${doc.id}`;
+  const endpoint = `/api/v1/docs/${doc.id}`;
   await page.route(`**${endpoint}`, async route => {
     if (route.request().method() === "PATCH") {
       // Let the real service persist and broadcast the rename, but hold its reply.
@@ -86,7 +86,7 @@ test("rename finishes on PATCH confirmation while an older metadata read is held
 test("failed rename restores the saved title and keeps the attempted name for retry", async ({ browser }) => {
   const { context, page, doc } = await openTestDoc(browser);
   let fail = true;
-  const endpoint = `/api/docs/${doc.id}`;
+  const endpoint = `/api/v1/docs/${doc.id}`;
   await page.route(`**${endpoint}`, async route => {
     if (route.request().method() === "PATCH" && fail) {
       fail = false;

@@ -24,7 +24,7 @@ test("write a doc and comment on it", async ({ browser }) => {
     const docId = page.url().split("/d/")[1];
     // The service has it.
     await expect
-      .poll(async () => (await (await page.request.get(`/api/docs/${docId}/markdown`)).json()).markdown as string, { timeout: 15_000 })
+      .poll(async () => (await (await page.request.get(`/api/v1/docs/${docId}/markdown`)).json()).markdown as string, { timeout: 15_000 })
       .toContain("The quick brown fox");
     // Reading mode: choose Comment beside the selected text to open the composer.
     await chooseDocMode(page, "Reading");

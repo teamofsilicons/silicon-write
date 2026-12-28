@@ -11,12 +11,12 @@ import type { Doc, Folder } from "@/lib/write/types";
 import styles from "./import-files.module.css";
 
 const transport: ImportTransport<File> = {
-  createFolder: (name, parentId) => api.post<Folder>("/folders", { name, parent_id: parentId }),
+  createFolder: (name, parentId) => api.post<Folder>("/v1/folders", { name, parent_id: parentId }),
   importFile: (file, folderId) => {
     const form = new FormData();
     form.append("file", file, file.name);
     if (folderId) form.append("folder_id", folderId);
-    return upload<Doc>("/docs/import", form);
+    return upload<Doc>("/v1/docs/import", form);
   },
   describeError: classifyImportError,
 };

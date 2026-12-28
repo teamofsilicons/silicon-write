@@ -39,7 +39,7 @@ export function BeautifulPdfDialog({ id, title, initialTheme, live, onClose }: {
         throw new Error("Your latest changes haven't saved yet. Check your connection and try again.");
       }
       controller.signal.throwIfAborted();
-      const path = `/api/docs/${seg(id)}/beautiful-pdf?theme=${theme}`;
+      const path = `/api/v1/docs/${seg(id)}/beautiful-pdf?theme=${theme}`;
       const response = await fetch(path, { signal: controller.signal });
       if (!response.ok) {
         const failure = errorFromResponse(response, await response.json().catch(() => null), "GET", path);

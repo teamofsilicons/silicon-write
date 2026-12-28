@@ -25,7 +25,7 @@ test("previous and next tabs work with shortcuts while writing, without changing
     await signIn(page, runAccounts().carbon.email, "/library");
     const docs: Doc[] = [];
     for (const name of ["First", "Second", "Third"]) {
-      const response = await page.request.post("/api/docs", {
+      const response = await page.request.post("/api/v1/docs", {
         headers: sameOrigin(),
         data: { title: `${name} tab ${Date.now()}`, markdown: Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} of the ${name.toLowerCase()} document.`).join("\n\n") },
       });
@@ -121,7 +121,7 @@ test("phone tabs keep their title, close control, and navigation visible at 390 
     await signIn(page, runAccounts().carbon.email, "/library");
     const docs: Doc[] = [];
     for (const name of ["First", "Second", "Third"]) {
-      const response = await page.request.post("/api/docs", {
+      const response = await page.request.post("/api/v1/docs", {
         headers: sameOrigin(),
         data: { title: `${name} document with a deliberately long name ${Date.now()}`, markdown: "A phone-sized writing space.\n" },
       });

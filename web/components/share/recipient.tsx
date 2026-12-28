@@ -58,7 +58,7 @@ export function Recipient({
       /^(c|si):[a-z0-9_-]+(?:\.[a-z0-9_-]+)?$/.test(term),
     queryFn: ({ signal }) =>
       api.get<{ person: Person }>(
-        `/people/lookup?q=${encodeURIComponent(term)}`,
+        `/v1/people/lookup?q=${encodeURIComponent(term)}`,
         { signal },
       ),
     retry: false,

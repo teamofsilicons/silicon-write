@@ -46,7 +46,7 @@ pub async fn context<'a>(state: &AppState, c: &'a Caller) -> ApiResult<&'a Conte
             let res = state
                 .http
                 .get(format!(
-                    "{}/integrations/{}/me",
+                    "{}/v1/integrations/{}/me",
                     state.config.organizations_url.trim_end_matches('/'),
                     state.config.app_id
                 ))

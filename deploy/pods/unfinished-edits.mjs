@@ -51,7 +51,7 @@ const waits = text => until(`"${text}" to wait`, async () =>
 
 /** Sends an edit, and returns what ends its connection. */
 function edit(person, doc, old, next) {
-  const sent = http.request(`${stack.address.url}/docs/${doc}/edits`, { method: "POST", agent: false, headers: { authorization: `Bearer ${person.token}`, "content-type": "application/json" } });
+  const sent = http.request(`${stack.address.url}/v1/docs/${doc}/edits`, { method: "POST", agent: false, headers: { authorization: `Bearer ${person.token}`, "content-type": "application/json" } });
   sent.on("error", () => {});
   sent.end(JSON.stringify({ edits: [{ old, new: next }] }));
   return () => sent.destroy();
@@ -91,7 +91,7 @@ try {
     return answer.body;
   };
   const text = ydoc => ydoc.getXmlFragment("default").toString().replace(/<[^>]*>/g, " ").trim();
-  const read = async doc => (await call(owner, "GET", `/docs/${doc}/markdown`, undefined, 200)).markdown.trim();
+  const read = async doc => (await call(owner, "GET", `/v1/docs/${doc}/markdown`, undefined, 200)).markdown.trim();
   const stored = async doc => {
     const ydoc = new Y.Doc({ gc: false });
     const rows = (await stack.sql(`select seq, encode(update, 'hex') from doc_updates where doc_id = '${doc}' order by seq`)).split("\n").map(row => row.split("|"));
@@ -102,10 +102,10 @@ try {
 
   const docs = [];
   for (const [moment, begin] of Object.entries(moments)) {
-    const { id: doc } = await call(owner, "POST", "/docs", { title: moment, markdown: "start one" }, 201);
-    await call(owner, "POST", `/docs/${doc}/sharing`, { to: other.id, role: "editor" }, 201);
+    const { id: doc } = await call(owner, "POST", "/v1/docs", { title: moment, markdown: "start one" }, 201);
+    await call(owner, "POST", `/v1/docs/${doc}/sharing`, { to: other.id, role: "editor" }, 201);
     // Everybody is known by now, so that the next edit does nothing but save.
-    for (const [person, word] of [[owner, "start a"], [other, "start b"]]) await call(person, "POST", `/docs/${doc}/edits`, { edits: [{ old: "start", new: word }] }, 200);
+    for (const [person, word] of [[owner, "start a"], [other, "start b"]]) await call(person, "POST", `/v1/docs/${doc}/edits`, { edits: [{ old: "start", new: word }] }, 200);
     const page = await open(stack.address.url, other, doc);
     await until("the page", () => page.hasLoaded);
     const leave = await begin(owner, doc);
@@ -119,7 +119,7 @@ try {
     check(`${moment}: no connection keeps an open transaction`, none);
     // Somebody else goes on, right beside it.
     await until("the next edit", async () =>
-      (await request(stack.address.url, "POST", `/docs/${doc}/edits`, { token: other.token, body: { edits: [{ old: "one", new: "one second" }] } })).status === 200, 15_000, 200);
+      (await request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: other.token, body: { edits: [{ old: "one", new: "one second" }] } })).status === 200, 15_000, 200);
     const now = await stored(doc);
     check(`${moment}: the stored changes fit together`, now.whole);
     const same = await until("the page to be the same", async () => text(page.ydoc) === (await stored(doc)).text && page.provider.synced, 15_000, 200).then(() => true, () => false);
@@ -129,12 +129,12 @@ try {
   }
 
   for (const [what, lost] of [["Postgres never got the COMMIT", "commit"], ["Postgres did the COMMIT, and its answer was lost", "answer"]]) {
-    const { id: doc } = await call(owner, "POST", "/docs", { title: what, markdown: "start one" }, 201);
+    const { id: doc } = await call(owner, "POST", "/v1/docs", { title: what, markdown: "start one" }, 201);
     const page = await open(stack.address.url, owner, doc);
     await until("the page", () => page.hasLoaded);
     const times = async word => (await stored(doc)).text.split(word).length - 1;
     await between.ask("POST", `/lose/${lost}`);
-    const answer = await request(stack.address.url, "POST", `/docs/${doc}/edits`, { token: owner.token, body: { edits: [{ old: "one", new: "one edited" }] } });
+    const answer = await request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: owner.token, body: { edits: [{ old: "one", new: "one edited" }] } });
     check(`${what}: an edit is there once, and its caller hears so`, answer.status === 200 && (await times("edited")) === 1, { status: answer.status, times: await times("edited") });
     await between.ask("POST", `/lose/${lost}`);
     page.ydoc.getXmlFragment("default").get(0).get(0).insert(0, "typed ");
@@ -146,16 +146,16 @@ try {
   }
 
   {
-    const { id: doc } = await call(owner, "POST", "/docs", { title: "Removed", markdown: "start one" }, 201);
-    const { id: member } = await call(owner, "POST", `/docs/${doc}/sharing`, { to: other.id, role: "editor" }, 201);
-    const send = (person, word) => request(stack.address.url, "POST", `/docs/${doc}/edits`, { token: person.token, body: { edits: [{ old: "one", new: `one ${word}` }] } });
+    const { id: doc } = await call(owner, "POST", "/v1/docs", { title: "Removed", markdown: "start one" }, 201);
+    const { id: member } = await call(owner, "POST", `/v1/docs/${doc}/sharing`, { to: other.id, role: "editor" }, 201);
+    const send = (person, word) => request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: person.token, body: { edits: [{ old: "one", new: `one ${word}` }] } });
     const letGo = await hold(doc);
     const first = send(owner, "first");
     await waits("select seq, event_seq%for no key update");
     // Allowed now, but in line behind the first one.
     const late = send(other, "late");
     await sleep(500);
-    const removal = request(stack.address.url, "DELETE", `/docs/${doc}/sharing/${member}`, { token: owner.token });
+    const removal = request(stack.address.url, "DELETE", `/v1/docs/${doc}/sharing/${member}`, { token: owner.token });
     await waits("update docs set access_version");
     await letGo();
     const answers = (await Promise.all([first, removal, late])).map(answer => answer.status);
@@ -164,7 +164,7 @@ try {
   }
 
   {
-    const { id: doc } = await call(owner, "POST", "/docs", { title: "Frozen", markdown: "start one" }, 201);
+    const { id: doc } = await call(owner, "POST", "/v1/docs", { title: "Frozen", markdown: "start one" }, 201);
     const page = await open(stack.address.url, owner, doc);
     await until("the page", () => page.hasLoaded);
     await between.ask("POST", "/lose/both");

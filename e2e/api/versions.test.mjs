@@ -145,64 +145,64 @@ function expectApiError(r, statuses, code, what) {
 async function newDoc(owner, markdown, { title = `Versions ${unique()}`, share = [], folder } = {}) {
   const body = { title, markdown };
   if (folder) body.folder_id = folder;
-  const doc = expectStatus(await owner.api.post("/docs", body), 201, `${owner.id} creating a doc`);
+  const doc = expectStatus(await owner.api.post("/v1/docs", body), 201, `${owner.id} creating a doc`);
   for (const [who, role] of share) await shareDoc(owner, doc.id, who, role);
   return doc;
 }
 
 async function shareDoc(owner, docId, who, role) {
-  return expectStatus(await owner.api.post(`/docs/${docId}/sharing`, { to: who.id, role }), 201, `sharing the doc with ${who.id} as ${role}`);
+  return expectStatus(await owner.api.post(`/v1/docs/${docId}/sharing`, { to: who.id, role }), 201, `sharing the doc with ${who.id} as ${role}`);
 }
 
 /** One exact replacement through the API: `{ seq, markdown }` after it. */
 async function edit(who, docId, old, replacement, extra = {}) {
-  const r = await who.api.post(`/docs/${docId}/edits`, { edits: [{ old, new: replacement }], ...extra });
+  const r = await who.api.post(`/v1/docs/${docId}/edits`, { edits: [{ old, new: replacement }], ...extra });
   return expectStatus(r, 200, `${who.id} replacing ${JSON.stringify(old)}`);
 }
 
 async function putMarkdown(who, docId, markdown) {
-  return expectStatus(await who.api.put(`/docs/${docId}/markdown`, { markdown }), 200, `${who.id} writing the doc`);
+  return expectStatus(await who.api.put(`/v1/docs/${docId}/markdown`, { markdown }), 200, `${who.id} writing the doc`);
 }
 
 async function currentMarkdown(who, docId) {
-  return expectStatus(await who.api.get(`/docs/${docId}/markdown`), 200, "reading the doc").markdown;
+  return expectStatus(await who.api.get(`/v1/docs/${docId}/markdown`), 200, "reading the doc").markdown;
 }
 
 async function docSeq(who, docId) {
-  return expectStatus(await who.api.get(`/docs/${docId}`), 200, "reading the doc").seq;
+  return expectStatus(await who.api.get(`/v1/docs/${docId}`), 200, "reading the doc").seq;
 }
 
 async function listVersions(who, docId) {
-  return expectStatus(await who.api.get(`/docs/${docId}/versions`), 200, `${who.id} listing the versions`).versions;
+  return expectStatus(await who.api.get(`/v1/docs/${docId}/versions`), 200, `${who.id} listing the versions`).versions;
 }
 
 async function versionMarkdown(who, docId, seq) {
-  const body = expectStatus(await who.api.get(`/docs/${docId}/versions/${seq}/markdown`), 200, `reading version ${seq}`);
+  const body = expectStatus(await who.api.get(`/v1/docs/${docId}/versions/${seq}/markdown`), 200, `reading version ${seq}`);
   assert.equal(body.seq, seq, `version ${seq} answers as version ${body.seq}`);
   return body.markdown;
 }
 
 async function compare(who, docId, from, to) {
   const query = to === undefined ? `from=${from}` : `from=${from}&to=${to}`;
-  return expectStatus(await who.api.get(`/docs/${docId}/compare?${query}`), 200, `comparing ${query}`);
+  return expectStatus(await who.api.get(`/v1/docs/${docId}/compare?${query}`), 200, `comparing ${query}`);
 }
 
 async function restoreVersion(who, docId, body) {
-  return expectStatus(await who.api.post(`/docs/${docId}/restore-version`, body), 200, `${who.id} restoring ${JSON.stringify(body)}`);
+  return expectStatus(await who.api.post(`/v1/docs/${docId}/restore-version`, body), 200, `${who.id} restoring ${JSON.stringify(body)}`);
 }
 
 async function undoAccount(who, docId, account, since) {
-  return expectStatus(await who.api.post(`/docs/${docId}/undo`, { account: account.id, since }), 200, `${who.id} undoing ${account.id}'s changes since ${since}`);
+  return expectStatus(await who.api.post(`/v1/docs/${docId}/undo`, { account: account.id, since }), 200, `${who.id} undoing ${account.id}'s changes since ${since}`);
 }
 
 async function importInto(who, docId, markdown, filename = "notes.md") {
   const form = new FormData();
   form.append("file", new Blob([markdown], { type: "text/markdown" }), filename);
-  return expectStatus(await who.api.post(`/docs/${docId}/import`, form), 200, `${who.id} opening ${filename} on top of the doc`);
+  return expectStatus(await who.api.post(`/v1/docs/${docId}/import`, form), 200, `${who.id} opening ${filename} on top of the doc`);
 }
 
 async function activity(who, docId) {
-  return expectStatus(await who.api.get(`/docs/${docId}/activity`), 200, "reading the doc's activity").events;
+  return expectStatus(await who.api.get(`/v1/docs/${docId}/activity`), 200, "reading the doc's activity").events;
 }
 
 /** The ids of whoever a compare block or part names (the API answers a list of accounts; tolerate one). */
@@ -275,7 +275,7 @@ function yjs() {
 /** Opens a doc live as `who`, like the web editor does; resolves once it is synced. */
 async function openLive(who, docId, { gc = true } = {}) {
   const { Y, WebsocketProvider, decoding } = yjs();
-  const ticket = expectStatus(await who.api.post(`/docs/${docId}/live`), 200, `${who.id} opening the doc live`);
+  const ticket = expectStatus(await who.api.post(`/v1/docs/${docId}/live`), 200, `${who.id} opening the doc live`);
   const base = ticket.url.slice(0, ticket.url.lastIndexOf("/"));
   const ydoc = new Y.Doc({ gc });
   const events = [];
@@ -456,10 +456,10 @@ describe("the version list", () => {
     const s11 = await edit(writer, doc.id, "Imported twice.", "Imported twice, suggested.", { suggest: true });
     const s12 = await edit(writer, doc.id, "# Log", "# Log book", { suggest: true });
     assert.deepEqual([s11.seq, s12.seq], [11, 12]);
-    const suggestions = expectStatus(await owner.api.get(`/docs/${doc.id}/suggestions`), 200, "listing suggestions").suggestions;
+    const suggestions = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/suggestions`), 200, "listing suggestions").suggestions;
     assert.equal(suggestions.length, 2, `two suggestions: ${JSON.stringify(suggestions)}`);
-    const a13 = expectStatus(await owner.api.post(`/docs/${doc.id}/suggestions/${suggestions[0].id}/accept`), 200, "accepting a suggestion");
-    const r14 = expectStatus(await owner.api.post(`/docs/${doc.id}/suggestions/${suggestions[1].id}/reject`), 200, "rejecting a suggestion");
+    const a13 = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${suggestions[0].id}/accept`), 200, "accepting a suggestion");
+    const r14 = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${suggestions[1].id}/reject`), 200, "rejecting a suggestion");
     assert.deepEqual([a13.seq, r14.seq], [13, 14]);
 
     // Two more suggestions, then all of them accepted at once.
@@ -467,7 +467,7 @@ describe("the version list", () => {
     const s15 = await edit(writer, doc.id, heading, `${heading} final`, { suggest: true });
     const s16 = await edit(writer, doc.id, "Imported twice.", "Imported twice, final.", { suggest: true });
     assert.deepEqual([s15.seq, s16.seq], [15, 16]);
-    const all17 = expectStatus(await owner.api.post(`/docs/${doc.id}/suggestions/accept-all`), 200, "accepting every suggestion");
+    const all17 = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/suggestions/accept-all`), 200, "accepting every suggestion");
     assert.equal(all17.seq, 17);
 
     const list = await listVersions(owner, doc.id);
@@ -499,7 +499,7 @@ describe("the version list", () => {
 
   test("a doc made empty has no versions until its first change", { timeout: 300_000 }, async () => {
     const owner = await carbon("owner");
-    const doc = expectStatus(await owner.api.post("/docs", { title: `Empty ${unique()}` }), 201, "making an empty doc");
+    const doc = expectStatus(await owner.api.post("/v1/docs", { title: `Empty ${unique()}` }), 201, "making an empty doc");
     assert.equal(doc.seq, 0);
     assert.deepEqual(await listVersions(owner, doc.id), []);
     const first = await putMarkdown(owner, doc.id, "First words.\n");
@@ -546,7 +546,7 @@ describe("the version list", () => {
     ];
     for (const c of cases) {
       const doc = await newDoc(owner, c.start, { share: [[writer, "editor"]] });
-      const r = await writer.api.post(`/docs/${doc.id}/edits`, { edits: c.edits.map(([old, replacement]) => ({ old, new: replacement })) });
+      const r = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: c.edits.map(([old, replacement]) => ({ old, new: replacement })) });
       expectStatus(r, 200, `${c.what}: the Silicon's edit`);
       const [latest] = await listVersions(owner, doc.id);
       assert.equal(latest.summary, c.summary, `${c.what}`);
@@ -572,7 +572,7 @@ describe("naming versions", () => {
     const sent = await edit(owner, doc.id, "Draft one.", "Draft one, polished.");
     assert.deepEqual(outline(await listVersions(owner, doc.id)), [[2, 3, [owner.id]], [1, 1, [owner.id]]]);
 
-    const named = expectStatus(await owner.api.put(`/docs/${doc.id}/versions/3/name`, { name: "  Sent to the client  " }), 200, "naming version 3");
+    const named = expectStatus(await owner.api.put(`/v1/docs/${doc.id}/versions/3/name`, { name: "  Sent to the client  " }), 200, "naming version 3");
     assert.deepEqual(named, { seq: 3, name: "Sent to the client" });
     let list = await listVersions(owner, doc.id);
     assert.equal(list.find(v => v.seq === 3)?.name, "Sent to the client");
@@ -586,20 +586,20 @@ describe("naming versions", () => {
     assert.equal(await versionMarkdown(owner, doc.id, 3), sent.markdown, "the named version reads as it was");
 
     // Renaming replaces the name.
-    expectStatus(await owner.api.put(`/docs/${doc.id}/versions/3/name`, { name: "Sent to the client (final)" }), 200, "renaming version 3");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/versions/3/name`, { name: "Sent to the client (final)" }), 200, "renaming version 3");
     list = await listVersions(owner, doc.id);
     assert.deepEqual(list.filter(v => v.name).map(v => [v.seq, v.name]), [[3, "Sent to the client (final)"]]);
 
     // A Silicon editor names a change inside a version: that change becomes the end of its own version.
-    expectStatus(await writer.api.put(`/docs/${doc.id}/versions/4/name`, { name: "Checkpoint ✓" }), 200, "the Silicon naming version 4");
+    expectStatus(await writer.api.put(`/v1/docs/${doc.id}/versions/4/name`, { name: "Checkpoint ✓" }), 200, "the Silicon naming version 4");
     list = await listVersions(owner, doc.id);
     assertCoversHistory(list, after.seq);
     assert.deepEqual(list.map(v => [v.from_seq, v.seq, v.name]), [[5, 5, null], [4, 4, "Checkpoint ✓"], [2, 3, "Sent to the client (final)"], [1, 1, null]]);
 
     // Removing names (again is fine too).
-    expectStatus(await owner.api.del(`/docs/${doc.id}/versions/3/name`), 204, "removing version 3's name");
-    expectStatus(await owner.api.del(`/docs/${doc.id}/versions/3/name`), 204, "removing version 3's name again");
-    expectStatus(await writer.api.del(`/docs/${doc.id}/versions/4/name`), 204, "the Silicon removing version 4's name");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/versions/3/name`), 204, "removing version 3's name");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/versions/3/name`), 204, "removing version 3's name again");
+    expectStatus(await writer.api.del(`/v1/docs/${doc.id}/versions/4/name`), 204, "the Silicon removing version 4's name");
     list = await listVersions(owner, doc.id);
     assert.deepEqual(list.filter(v => v.name !== null), [], "no version has a name any more");
     assertCoversHistory(list, after.seq);
@@ -611,11 +611,11 @@ describe("naming versions", () => {
     const doc = await newDoc(owner, "# Names\n\nText.\n");
     const latest = (await edit(owner, doc.id, "Text.", "Text, changed.")).seq;
     for (const name of ["", "   ", "x".repeat(201)]) {
-      expectApiError(await owner.api.put(`/docs/${doc.id}/versions/${latest}/name`, { name }), [422], "invalid", `naming a version ${JSON.stringify(name.slice(0, 20))}${name.length > 20 ? "…" : ""}`);
+      expectApiError(await owner.api.put(`/v1/docs/${doc.id}/versions/${latest}/name`, { name }), [422], "invalid", `naming a version ${JSON.stringify(name.slice(0, 20))}${name.length > 20 ? "…" : ""}`);
     }
-    expectStatus(await owner.api.put(`/docs/${doc.id}/versions/${latest}/name`, { name: "y".repeat(200) }), 200, "a 200-character name");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/versions/${latest}/name`, { name: "y".repeat(200) }), 200, "a 200-character name");
     for (const seq of [latest + 1, 999, -1]) {
-      expectApiError(await owner.api.put(`/docs/${doc.id}/versions/${seq}/name`, { name: "Nope" }), [404], "not_found", `naming version ${seq}, which doesn't exist`);
+      expectApiError(await owner.api.put(`/v1/docs/${doc.id}/versions/${seq}/name`, { name: "Nope" }), [404], "not_found", `naming version ${seq}, which doesn't exist`);
     }
     const list = await listVersions(owner, doc.id);
     assert.deepEqual(list.filter(v => v.name).map(v => [v.seq, v.name]), [[latest, "y".repeat(200)]], "only the valid name was kept");
@@ -624,7 +624,7 @@ describe("naming versions", () => {
   test("version 0, the doc before anything was written, isn't given a name nobody can find", { timeout: 300_000 }, async () => {
     const owner = await carbon("owner");
     const doc = await newDoc(owner, "# Names\n\nText.\n");
-    const r = await owner.api.put(`/docs/${doc.id}/versions/0/name`, { name: "Before anything" });
+    const r = await owner.api.put(`/v1/docs/${doc.id}/versions/0/name`, { name: "Before anything" });
     const list = await listVersions(owner, doc.id);
     if (r.status === 200) {
       assert.ok(
@@ -659,7 +659,7 @@ describe("reading old versions", () => {
     assert.equal(await versionMarkdown(owner, doc.id, 0), "", "version 0 is the doc before anything was written");
 
     // Rendered (what the web editor's version preview shows).
-    const pm = expectStatus(await owner.api.get(`/docs/${doc.id}/prosemirror?seq=2`), 200, "rendering version 2");
+    const pm = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/prosemirror?seq=2`), 200, "rendering version 2");
     assert.equal(pm.seq, 2);
     const rendered = JSON.stringify(pm.doc);
     assert.ok(rendered.includes("Silicon section with "), `version 2 renders the Silicon's section: ${rendered.slice(0, 300)}`);
@@ -667,30 +667,30 @@ describe("reading old versions", () => {
     assert.ok(!rendered.includes("Owner-approved") && !rendered.includes("one and a half"), "version 2 doesn't render later changes");
 
     // Downloaded in every format.
-    const md = await owner.api.raw("GET", `/docs/${doc.id}/export?format=md&seq=3`);
+    const md = await owner.api.raw("GET", `/v1/docs/${doc.id}/export?format=md&seq=3`);
     expectStatus(md, 200, "downloading version 3 as Markdown");
     assert.equal(md.body.toString("utf8"), recorded.get(3));
-    const txt = await owner.api.raw("GET", `/docs/${doc.id}/export?format=txt&seq=1`);
+    const txt = await owner.api.raw("GET", `/v1/docs/${doc.id}/export?format=txt&seq=1`);
     expectStatus(txt, 200, "downloading version 1 as text");
     assert.ok(txt.body.toString("utf8").includes("Welcome everyone."), `version 1 as text: ${txt.body.toString("utf8")}`);
     assert.ok(!txt.body.toString("utf8").includes("Silicon section"), "version 1 as text has nothing later");
-    const html = await owner.api.raw("GET", `/docs/${doc.id}/export?format=html&seq=4`);
+    const html = await owner.api.raw("GET", `/v1/docs/${doc.id}/export?format=html&seq=4`);
     expectStatus(html, 200, "downloading version 4 as a web page");
     assert.match(html.body.toString("utf8"), /Welcome <em>all<\/em>/);
     assert.ok(!html.body.toString("utf8").includes("Owner-approved"), "version 4 as a web page has nothing later");
-    const docx = await owner.api.raw("GET", `/docs/${doc.id}/export?format=docx&seq=1`);
+    const docx = await owner.api.raw("GET", `/v1/docs/${doc.id}/export?format=docx&seq=1`);
     expectStatus(docx, 200, "downloading version 1 as Word");
     const words = await zipText(docx.body, "word/document.xml", "version.docx");
     assert.ok(words.includes("everyone") && !words.includes("Silicon section"), `version 1 as Word: ${words.slice(0, 300)}`);
-    const odt = await owner.api.raw("GET", `/docs/${doc.id}/export?format=odt&seq=2`);
+    const odt = await owner.api.raw("GET", `/v1/docs/${doc.id}/export?format=odt&seq=2`);
     expectStatus(odt, 200, "downloading version 2 as OpenDocument");
     const odtWords = await zipText(odt.body, "content.xml", "version.odt");
     assert.ok(odtWords.includes("Silicon section with") && !odtWords.includes("Owner-approved") && !odtWords.includes("one and a half"), `version 2 as OpenDocument: ${odtWords.slice(0, 400)}`);
-    const rtf = await owner.api.raw("GET", `/docs/${doc.id}/export?format=rtf&seq=1`);
+    const rtf = await owner.api.raw("GET", `/v1/docs/${doc.id}/export?format=rtf&seq=1`);
     expectStatus(rtf, 200, "downloading version 1 as rich text");
     const rtfText = rtf.body.toString("latin1");
     assert.ok(rtfText.startsWith("{\\rtf") && rtfText.includes("everyone") && !rtfText.includes("Silicon section"), `version 1 as rich text: ${rtfText.slice(0, 300)}`);
-    const pdf = await owner.api.raw("GET", `/docs/${doc.id}/export?format=pdf&seq=1`);
+    const pdf = await owner.api.raw("GET", `/v1/docs/${doc.id}/export?format=pdf&seq=1`);
     expectStatus(pdf, 200, "downloading version 1 as a PDF");
     assert.equal(pdf.body.subarray(0, 5).toString("latin1"), "%PDF-", "a PDF");
     const pdfWords = await pdfText(pdf.body);
@@ -705,9 +705,9 @@ describe("reading old versions", () => {
     const owner = await carbon("owner");
     const doc = await newDoc(owner, "# Missing\n\nText.\n");
     for (const seq of [2, 50, -1]) {
-      expectApiError(await owner.api.get(`/docs/${doc.id}/versions/${seq}/markdown`), [404], "not_found", `reading version ${seq}`);
+      expectApiError(await owner.api.get(`/v1/docs/${doc.id}/versions/${seq}/markdown`), [404], "not_found", `reading version ${seq}`);
     }
-    expectApiError(await owner.api.get(`/docs/d_doesNotExist${unique()}/versions`), [404], "not_found", "versions of a doc that doesn't exist");
+    expectApiError(await owner.api.get(`/v1/docs/d_doesNotExist${unique()}/versions`), [404], "not_found", "versions of a doc that doesn't exist");
   });
 
   test("rendering or downloading a version that doesn't exist is refused, not answered with another version", { timeout: 300_000 }, async () => {
@@ -715,9 +715,9 @@ describe("reading old versions", () => {
     const doc = await newDoc(owner, "# Missing\n\nOnly version.\n");
     const problems = [];
     for (const path of ["prosemirror?seq=99", "prosemirror?seq=-1", "export?format=md&seq=99", "export?format=md&seq=-1", "export?format=html&seq=2"]) {
-      const r = await owner.api.raw("GET", `/docs/${doc.id}/${path}`);
+      const r = await owner.api.raw("GET", `/v1/docs/${doc.id}/${path}`);
       const problem = apiErrorProblem(r, [404], "not_found");
-      if (problem) problems.push(`GET /docs/{id}/${path} of a doc with only version 1: ${problem}`);
+      if (problem) problems.push(`GET /v1/docs/{id}/${path} of a doc with only version 1: ${problem}`);
     }
     assert.deepEqual(problems, [], "versions that don't exist are refused like /versions/{seq}/markdown refuses them");
   });
@@ -864,7 +864,7 @@ describe("comparing versions", () => {
     assert.deepEqual(toLatest.blocks, forward.blocks);
     assertCompareMatches(forward, "# Range\n\nOne.\n", v3.markdown);
     for (const query of ["from=4", "from=1&to=4", "from=-1&to=2", "from=99&to=100"]) {
-      expectApiError(await owner.api.get(`/docs/${doc.id}/compare?${query}`), [404], "not_found", `comparing ${query}`);
+      expectApiError(await owner.api.get(`/v1/docs/${doc.id}/compare?${query}`), [404], "not_found", `comparing ${query}`);
     }
   });
 
@@ -996,10 +996,10 @@ describe("restoring a version", () => {
     await putMarkdown(writer, doc.id, "Plain words now.\n");
     await restoreVersion(owner, doc.id, { seq: 1 });
     assert.equal(await currentMarkdown(owner, doc.id), v1);
-    const pm = JSON.stringify(expectStatus(await owner.api.get(`/docs/${doc.id}/prosemirror`), 200, "rendering the doc").doc);
+    const pm = JSON.stringify(expectStatus(await owner.api.get(`/v1/docs/${doc.id}/prosemirror`), 200, "rendering the doc").doc);
     assert.ok(pm.includes('"underline"') && pm.includes("#c0392b"), `the restored doc has its underline and colour again: ${pm}`);
     // A new doc made from that version keeps them too.
-    const copy = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { seq: 1 }), 201, "copying version 1");
+    const copy = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq: 1 }), 201, "copying version 1");
     assert.equal(await currentMarkdown(owner, copy.id), v1, "the copy keeps the underline and colour");
   });
 
@@ -1099,10 +1099,10 @@ describe("restoring a version", () => {
     const latest = (await edit(owner, doc.id, "Two.", "Two, changed.")).seq;
     const before = await currentMarkdown(owner, doc.id);
     for (const seq of [latest + 1, 999, -1]) {
-      expectApiError(await owner.api.post(`/docs/${doc.id}/restore-version`, { seq }), [404], "not_found", `restoring version ${seq}`);
+      expectApiError(await owner.api.post(`/v1/docs/${doc.id}/restore-version`, { seq }), [404], "not_found", `restoring version ${seq}`);
     }
     for (const blocks of [[2, 1], [0, 3], [3, 3], [7, 9]]) {
-      expectApiError(await owner.api.post(`/docs/${doc.id}/restore-version`, { seq: 1, blocks }), [422], "invalid", `restoring blocks ${JSON.stringify(blocks)} of a 3-block version`);
+      expectApiError(await owner.api.post(`/v1/docs/${doc.id}/restore-version`, { seq: 1, blocks }), [422], "invalid", `restoring blocks ${JSON.stringify(blocks)} of a 3-block version`);
     }
     assert.equal(await docSeq(owner, doc.id), latest, "no new version");
     assert.equal(await currentMarkdown(owner, doc.id), before);
@@ -1113,15 +1113,15 @@ describe("restoring a version", () => {
     const writer = await silicon("writer");
     const doc = await newDoc(owner, "# Trash\n\nKept.\n", { share: [[writer, "editor"]] });
     await edit(writer, doc.id, "Kept.", "Kept, edited by the Silicon.");
-    expectStatus(await owner.api.put(`/docs/${doc.id}/versions/2/name`, { name: "Before the trash" }), 200, "naming version 2");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/versions/2/name`, { name: "Before the trash" }), 200, "naming version 2");
     const beforeTrash = await listVersions(owner, doc.id);
 
-    expectStatus(await owner.api.del(`/docs/${doc.id}`), 204, "moving the doc to the trash");
-    expectOneOf(await writer.api.get(`/docs/${doc.id}/versions`), [403, 404], "an editor listing versions of a doc in the trash");
-    expectApiError(await owner.api.post(`/docs/${doc.id}/restore-version`, { seq: 1 }), [409], "conflict", "restoring a version of a doc in the trash");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}`), 204, "moving the doc to the trash");
+    expectOneOf(await writer.api.get(`/v1/docs/${doc.id}/versions`), [403, 404], "an editor listing versions of a doc in the trash");
+    expectApiError(await owner.api.post(`/v1/docs/${doc.id}/restore-version`, { seq: 1 }), [409], "conflict", "restoring a version of a doc in the trash");
     assert.deepEqual(await listVersions(owner, doc.id), beforeTrash, "the owner still sees the whole history in the trash");
 
-    expectStatus(await owner.api.post(`/docs/${doc.id}/restore`), 200, "taking the doc out of the trash");
+    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/restore`), 200, "taking the doc out of the trash");
     assert.deepEqual(await listVersions(owner, doc.id), beforeTrash, "the history is whole after the trash");
     assert.equal(await versionMarkdown(writer, doc.id, 1), "# Trash\n\nKept.\n");
     const restored = await restoreVersion(writer, doc.id, { seq: 1 });
@@ -1134,11 +1134,11 @@ describe("restoring a version", () => {
     const friend = await carbon("friend");
     const doc = await newDoc(owner, "# Handover\n\nOwner's text.\n", { share: [[friend, "editor"]] });
     await edit(friend, doc.id, "Owner's text.", "Owner's text, and the friend's.");
-    expectStatus(await owner.api.put(`/docs/${doc.id}/versions/1/name`, { name: "As first written" }), 200, "naming version 1");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/versions/1/name`, { name: "As first written" }), 200, "naming version 1");
     const before = await listVersions(owner, doc.id);
-    const transfer = expectStatus(await owner.api.post(`/docs/${doc.id}/transfer`, { to: friend.id }), 200, "offering the doc to the friend");
-    expectStatus(await friend.api.post(`/transfers/${transfer.id}/accept`), 200, "the friend accepting the doc");
-    assert.equal(expectStatus(await friend.api.get(`/docs/${doc.id}`), 200, "the friend reading the doc").owner.id, friend.id, "the friend owns the doc now");
+    const transfer = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/transfer`, { to: friend.id }), 200, "offering the doc to the friend");
+    expectStatus(await friend.api.post(`/v1/transfers/${transfer.id}/accept`), 200, "the friend accepting the doc");
+    assert.equal(expectStatus(await friend.api.get(`/v1/docs/${doc.id}`), 200, "the friend reading the doc").owner.id, friend.id, "the friend owns the doc now");
     assert.deepEqual(await listVersions(friend, doc.id), before, "the new owner sees the whole history, with its names");
     assert.equal(await versionMarkdown(friend, doc.id, 1), "# Handover\n\nOwner's text.\n");
   });
@@ -1278,9 +1278,9 @@ describe("undoing one account's changes since a version", () => {
       }
     })();
     await sleep(40);
-    let undo = await owner.api.post(`/docs/${doc.id}/undo`, { account: writer.id, since: 1 });
+    let undo = await owner.api.post(`/v1/docs/${doc.id}/undo`, { account: writer.id, since: 1 });
     await burst;
-    if (undo.status === 409) undo = await owner.api.post(`/docs/${doc.id}/undo`, { account: writer.id, since: 1 });
+    if (undo.status === 409) undo = await owner.api.post(`/v1/docs/${doc.id}/undo`, { account: writer.id, since: 1 });
     expectStatus(undo, 200, "undoing the Silicon while the friend keeps typing");
     const now = await currentMarkdown(owner, doc.id);
     assert.ok(!now.includes("Silicon text to undo."), `the Silicon's text is gone: ${now}`);
@@ -1295,9 +1295,9 @@ describe("undoing one account's changes since a version", () => {
     const doc = await newDoc(owner, "# Checks\n\nOne.\n", { share: [[writer, "editor"], [friend, "editor"]] });
     const latest = (await edit(writer, doc.id, "One.", "One, by the Silicon.")).seq;
     const before = await currentMarkdown(owner, doc.id);
-    expectApiError(await owner.api.post(`/docs/${doc.id}/undo`, { account: `si:nobody_${unique()}`, since: 1 }), [404], "not_found", "undoing an account that doesn't exist");
+    expectApiError(await owner.api.post(`/v1/docs/${doc.id}/undo`, { account: `si:nobody_${unique()}`, since: 1 }), [404], "not_found", "undoing an account that doesn't exist");
     for (const since of [latest + 1, -1]) {
-      expectApiError(await owner.api.post(`/docs/${doc.id}/undo`, { account: writer.id, since }), [404], "not_found", `undoing since version ${since}`);
+      expectApiError(await owner.api.post(`/v1/docs/${doc.id}/undo`, { account: writer.id, since }), [404], "not_found", `undoing since version ${since}`);
     }
     const nothing = await undoAccount(owner, doc.id, friend, 1);
     assert.equal(nothing.seq, latest, "undoing someone who changed nothing makes no new version");
@@ -1385,7 +1385,7 @@ describe("copying a version into a new doc", () => {
     const v1 = await versionMarkdown(owner, doc.id, 1);
     const v2 = (await edit(writer, doc.id, "Version one text.", "Version two text.")).markdown;
 
-    const copy = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { seq: 1, title: "Proposal as sent" }), 201, "copying version 1");
+    const copy = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq: 1, title: "Proposal as sent" }), 201, "copying version 1");
     assert.notEqual(copy.id, doc.id);
     assert.equal(copy.title, "Proposal as sent");
     assert.equal(copy.owner.id, owner.id);
@@ -1397,15 +1397,15 @@ describe("copying a version into a new doc", () => {
     assert.equal(await currentMarkdown(owner, doc.id), v2, "the doc itself is unchanged");
     assert.equal(await docSeq(owner, doc.id), 2);
 
-    const untitled = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { seq: 1 }), 201, "copying version 1 without a title");
+    const untitled = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq: 1 }), 201, "copying version 1 without a title");
     assert.equal(untitled.title, `Copy of ${title}`);
 
-    const siliconsCopy = expectStatus(await writer.api.post(`/docs/${doc.id}/copy`, { seq: 1 }), 201, "the Silicon copying version 1");
+    const siliconsCopy = expectStatus(await writer.api.post(`/v1/docs/${doc.id}/copy`, { seq: 1 }), 201, "the Silicon copying version 1");
     assert.equal(siliconsCopy.owner.id, writer.id, "the Silicon owns its copy");
     assert.equal(await currentMarkdown(writer, siliconsCopy.id), v1);
 
-    const folder = expectStatus(await owner.api.post("/folders", { name: `Sent ${unique()}` }), 201, "making a folder");
-    const filed = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { seq: 1, folder_id: folder.id }), 201, "copying version 1 into a folder");
+    const folder = expectStatus(await owner.api.post("/v1/folders", { name: `Sent ${unique()}` }), 201, "making a folder");
+    const filed = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq: 1, folder_id: folder.id }), 201, "copying version 1 into a folder");
     assert.equal(filed.folder_id, folder.id);
     assert.equal(await currentMarkdown(owner, filed.id), v1);
   });
@@ -1415,7 +1415,7 @@ describe("copying a version into a new doc", () => {
     const doc = await newDoc(owner, "# Copy\n\nOnly version.\n");
     const made = [];
     for (const seq of [99, -3]) {
-      const r = await owner.api.post(`/docs/${doc.id}/copy`, { seq });
+      const r = await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq });
       if (r.status === 201) made.push(`seq ${seq}: made ${r.body.id}, reading ${JSON.stringify(await currentMarkdown(owner, r.body.id))}`);
       else expectApiError(r, [404], "not_found", `copying version ${seq}`);
     }
@@ -1429,18 +1429,18 @@ describe("copying a version into a new doc", () => {
 
 function historyCalls(docId, ownerId) {
   return [
-    ["GET", `/docs/${docId}/versions`],
-    ["GET", `/docs/${docId}/versions/1/markdown`],
-    ["PUT", `/docs/${docId}/versions/1/name`, { name: "Not allowed" }],
-    ["DELETE", `/docs/${docId}/versions/1/name`],
-    ["GET", `/docs/${docId}/compare?from=1&to=2`],
-    ["POST", `/docs/${docId}/restore-version`, { seq: 1 }],
-    ["POST", `/docs/${docId}/restore-version`, { seq: 1, blocks: [1, 1] }],
-    ["POST", `/docs/${docId}/undo`, { account: ownerId, since: 1 }],
-    ["POST", `/docs/${docId}/copy`, { seq: 1 }],
-    ["GET", `/docs/${docId}/prosemirror?seq=1`],
-    ["GET", `/docs/${docId}/export?format=md&seq=1`],
-    ["GET", `/docs/${docId}/activity`],
+    ["GET", `/v1/docs/${docId}/versions`],
+    ["GET", `/v1/docs/${docId}/versions/1/markdown`],
+    ["PUT", `/v1/docs/${docId}/versions/1/name`, { name: "Not allowed" }],
+    ["DELETE", `/v1/docs/${docId}/versions/1/name`],
+    ["GET", `/v1/docs/${docId}/compare?from=1&to=2`],
+    ["POST", `/v1/docs/${docId}/restore-version`, { seq: 1 }],
+    ["POST", `/v1/docs/${docId}/restore-version`, { seq: 1, blocks: [1, 1] }],
+    ["POST", `/v1/docs/${docId}/undo`, { account: ownerId, since: 1 }],
+    ["POST", `/v1/docs/${docId}/copy`, { seq: 1 }],
+    ["GET", `/v1/docs/${docId}/prosemirror?seq=1`],
+    ["GET", `/v1/docs/${docId}/export?format=md&seq=1`],
+    ["GET", `/v1/docs/${docId}/activity`],
   ];
 }
 
@@ -1452,7 +1452,7 @@ describe("only editors use the history", () => {
     const commenter = await silicon("commenter");
     const doc = await newDoc(owner, "# Private\n\nFirst words.\n", { share: [[viewer, "viewer"], [commenter, "commenter"]] });
     const latest = (await edit(owner, doc.id, "First words.", "First words, then more.")).seq;
-    expectStatus(await owner.api.put(`/docs/${doc.id}/versions/2/name`, { name: "Owner's name" }), 200, "the owner naming version 2");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/versions/2/name`, { name: "Owner's name" }), 200, "the owner naming version 2");
     const before = await currentMarkdown(owner, doc.id);
 
     const check = async (who, statuses, setting) => {
@@ -1466,18 +1466,18 @@ describe("only editors use the history", () => {
     await check(stranger, [404], "a stranger");
     await check(anonymous(), [401], "anonymous, private doc");
 
-    expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }), 200, "making the doc public to view");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }), 200, "making the doc public to view");
     await check(anonymous(), [401, 403], "anonymous with the view link");
     await check(stranger, [403], "a stranger with the view link");
-    expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "comment" }), 200, "letting anyone with the link comment");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "comment" }), 200, "letting anyone with the link comment");
     await check(stranger, [403], "a stranger with the comment link");
     await check(anonymous(), [401, 403], "anonymous with the comment link");
     // Who wrote each part isn't history: it's for everyone signed in who can open the doc
     // (UNDERSTANDING.md, "Any part of a doc shows who wrote it").
     for (const [who, label] of [[viewer, "a viewer"], [commenter, "a Silicon commenter"], [stranger, "a stranger with the comment link"]]) {
-      expectStatus(await who.api.get(`/docs/${doc.id}/authorship`), 200, `${label} asking who wrote what`);
+      expectStatus(await who.api.get(`/v1/docs/${doc.id}/authorship`), 200, `${label} asking who wrote what`);
     }
-    expectOneOf(await anonymous().api.raw("GET", `/docs/${doc.id}/authorship`), [401], "anonymous asking who wrote what");
+    expectOneOf(await anonymous().api.raw("GET", `/v1/docs/${doc.id}/authorship`), [401], "anonymous asking who wrote what");
 
     assert.equal(await docSeq(owner, doc.id), latest, "nothing refused made a version");
     assert.equal(await currentMarkdown(owner, doc.id), before);
@@ -1494,8 +1494,8 @@ describe("only editors use the history", () => {
     const doc = await newDoc(owner, `# Offer\n\nPublic terms.\n\nConfidential: the ${secret}.\n`, { share: [[viewer, "viewer"], [commenter, "commenter"], [editor, "editor"]] });
     const after = await edit(owner, doc.id, `\n\nConfidential: the ${secret}.`, "");
     assert.equal(after.markdown, "# Offer\n\nPublic terms.\n", "the owner took the confidential paragraph out");
-    expectStatus(await viewer.api.get(`/docs/${doc.id}/versions`), 403, "a viewer can't read old versions");
-    expectStatus(await commenter.api.get(`/docs/${doc.id}/versions/1/markdown`), 403, "a commenter can't read old versions");
+    expectStatus(await viewer.api.get(`/v1/docs/${doc.id}/versions`), 403, "a viewer can't read old versions");
+    expectStatus(await commenter.api.get(`/v1/docs/${doc.id}/versions/1/markdown`), 403, "a commenter can't read old versions");
 
     // An editor may read every version, so the live doc can carry the history to them (this is what lets the check
     // below see deleted text at all).
@@ -1507,7 +1507,7 @@ describe("only editors use the history", () => {
       const { role, deleted } = await deletedTextOverLive(who, doc.id);
       if (deleted.includes(secret)) leaks.push(`${who.id} (${role}) received the deleted text: ${JSON.stringify(deleted)}`);
     }
-    expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }), 200, "making the doc public to view");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }), 200, "making the doc public to view");
     const reader = await deletedTextOverLive(anonymous(), doc.id);
     if (reader.deleted.includes(secret)) leaks.push(`anyone with the link, not signed in (${reader.role}), received the deleted text: ${JSON.stringify(reader.deleted)}`);
     assert.deepEqual(leaks, [], "only editors can open old versions, so only they get the doc's deleted text");
@@ -1519,36 +1519,36 @@ describe("only editors use the history", () => {
     const folderEditor = await carbon("foldered");
     const linkEditor = await carbon("linked");
     const writer = await silicon("writer");
-    const folder = expectStatus(await owner.api.post("/folders", { name: `Shared ${unique()}` }), 201, "making a folder");
-    expectStatus(await owner.api.post(`/folders/${folder.id}/sharing`, { to: folderEditor.id, role: "editor" }), 201, "sharing the folder");
+    const folder = expectStatus(await owner.api.post("/v1/folders", { name: `Shared ${unique()}` }), 201, "making a folder");
+    expectStatus(await owner.api.post(`/v1/folders/${folder.id}/sharing`, { to: folderEditor.id, role: "editor" }), 201, "sharing the folder");
     const doc = await newDoc(owner, "# Team\n\nOwner's first words.\n", { folder: folder.id, share: [[friend, "editor"], [writer, "editor"]] });
-    expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" }), 200, "letting anyone with the link edit");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" }), 200, "letting anyone with the link edit");
     await edit(owner, doc.id, "Owner's first words.", "Owner's first words, and more.");
 
     for (const who of [friend, writer, folderEditor, linkEditor]) {
       const label = `${who.id} (${who === friend ? "direct editor" : who === writer ? "Silicon editor" : who === folderEditor ? "folder editor" : "edit link"})`;
-      expectStatus(await who.api.get(`/docs/${doc.id}/versions`), 200, `${label} listing versions`);
-      expectStatus(await who.api.get(`/docs/${doc.id}/versions/1/markdown`), 200, `${label} reading version 1`);
-      expectStatus(await who.api.get(`/docs/${doc.id}/compare?from=1&to=2`), 200, `${label} comparing`);
-      expectStatus(await who.api.put(`/docs/${doc.id}/versions/1/name`, { name: `Named by ${who.id}` }), 200, `${label} naming`);
-      expectStatus(await who.api.get(`/docs/${doc.id}/prosemirror?seq=1`), 200, `${label} rendering version 1`);
-      expectStatus(await who.api.raw("GET", `/docs/${doc.id}/export?format=md&seq=1`), 200, `${label} downloading version 1`);
-      expectStatus(await who.api.post(`/docs/${doc.id}/restore-version`, { seq: 2 }), 200, `${label} restoring`);
-      expectStatus(await who.api.post(`/docs/${doc.id}/undo`, { account: owner.id, since: 1 }), 200, `${label} undoing the owner`);
-      const copy = expectStatus(await who.api.post(`/docs/${doc.id}/copy`, { seq: 1 }), 201, `${label} copying version 1`);
+      expectStatus(await who.api.get(`/v1/docs/${doc.id}/versions`), 200, `${label} listing versions`);
+      expectStatus(await who.api.get(`/v1/docs/${doc.id}/versions/1/markdown`), 200, `${label} reading version 1`);
+      expectStatus(await who.api.get(`/v1/docs/${doc.id}/compare?from=1&to=2`), 200, `${label} comparing`);
+      expectStatus(await who.api.put(`/v1/docs/${doc.id}/versions/1/name`, { name: `Named by ${who.id}` }), 200, `${label} naming`);
+      expectStatus(await who.api.get(`/v1/docs/${doc.id}/prosemirror?seq=1`), 200, `${label} rendering version 1`);
+      expectStatus(await who.api.raw("GET", `/v1/docs/${doc.id}/export?format=md&seq=1`), 200, `${label} downloading version 1`);
+      expectStatus(await who.api.post(`/v1/docs/${doc.id}/restore-version`, { seq: 2 }), 200, `${label} restoring`);
+      expectStatus(await who.api.post(`/v1/docs/${doc.id}/undo`, { account: owner.id, since: 1 }), 200, `${label} undoing the owner`);
+      const copy = expectStatus(await who.api.post(`/v1/docs/${doc.id}/copy`, { seq: 1 }), 201, `${label} copying version 1`);
       assert.equal(copy.owner.id, who.id, `${label} owns the copy`);
-      expectStatus(await who.api.get(`/docs/${doc.id}/activity`), 200, `${label} reading the activity`);
-      expectStatus(await who.api.get(`/docs/${doc.id}/authorship`), 200, `${label} asking who wrote what`);
+      expectStatus(await who.api.get(`/v1/docs/${doc.id}/activity`), 200, `${label} reading the activity`);
+      expectStatus(await who.api.get(`/v1/docs/${doc.id}/authorship`), 200, `${label} asking who wrote what`);
     }
 
     // Losing edit rights loses the history.
-    const sharing = expectStatus(await owner.api.get(`/docs/${doc.id}/sharing`), 200, "listing members");
+    const sharing = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/sharing`), 200, "listing members");
     const member = sharing.members.find(m => m.account?.id === friend.id && m.via === "doc");
     assert.ok(member, "the friend is a member");
-    expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" }), 200, "making the friend a viewer");
-    expectStatus(await owner.api.put(`/docs/${doc.id}/public`, { access: "none" }), 200, "making the doc private");
-    expectOneOf(await friend.api.get(`/docs/${doc.id}/versions`), [403], "a former editor listing versions");
-    expectOneOf(await linkEditor.api.get(`/docs/${doc.id}/versions`), [404], "an edit-link editor after the link stopped working");
+    expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${member.id}`, { role: "viewer" }), 200, "making the friend a viewer");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" }), 200, "making the doc private");
+    expectOneOf(await friend.api.get(`/v1/docs/${doc.id}/versions`), [403], "a former editor listing versions");
+    expectOneOf(await linkEditor.api.get(`/v1/docs/${doc.id}/versions`), [404], "an edit-link editor after the link stopped working");
   });
 });
 
@@ -1663,16 +1663,16 @@ describe("long histories", () => {
     for (const c of checkpoints) for (const s of [c - 1, c, c + 1]) if (s >= 1 && s <= latest) samples.add(s);
     for (const seq of [...samples].sort((a, b) => a - b)) assert.equal(await versionMarkdown(owner, doc.id, seq), recorded.get(seq), `version ${seq} of ${latest}`);
 
-    const pm = expectStatus(await owner.api.get(`/docs/${doc.id}/prosemirror?seq=201`), 200, "rendering version 201");
+    const pm = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/prosemirror?seq=201`), 200, "rendering version 201");
     assert.equal(pm.doc.content.length, blocksOf(recorded.get(201)).length, "version 201 renders all its blocks");
-    const exported = await owner.api.raw("GET", `/docs/${doc.id}/export?format=md&seq=401`);
+    const exported = await owner.api.raw("GET", `/v1/docs/${doc.id}/export?format=md&seq=401`);
     expectStatus(exported, 200, "downloading version 401");
     assert.equal(exported.body.toString("utf8"), recorded.get(401));
 
     assertCompareMatches(await compare(owner, doc.id, 150, latest), recorded.get(150), recorded.get(latest), "comparing 150 with the latest");
     assertCompareMatches(await compare(owner, doc.id, 199, 402), recorded.get(199), recorded.get(402), "comparing across checkpoints");
 
-    const copy = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { seq: 250 }), 201, "copying version 250");
+    const copy = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq: 250 }), 201, "copying version 250");
     assert.equal(await currentMarkdown(owner, copy.id), recorded.get(250));
 
     // Undo the Silicon's changes since version 300: its later paragraphs and edits go, the owner's stay.
@@ -1775,7 +1775,7 @@ describe("long histories", () => {
       for (const s of [1, 2, 3, 150, 151, 152, 153, 199, 200, 201, 352, 353, 354, 399, 400, 401, 452, 453]) {
         assert.equal(await versionMarkdown(owner, doc.id, s), expected.get(s), `version ${s} of a live-typed history`);
       }
-      const pm = JSON.stringify(expectStatus(await owner.api.get(`/docs/${doc.id}/prosemirror?seq=400`), 200, "rendering version 400").doc);
+      const pm = JSON.stringify(expectStatus(await owner.api.get(`/v1/docs/${doc.id}/prosemirror?seq=400`), 200, "rendering version 400").doc);
       assert.ok(pm.includes(`Start${keys.slice(0, 397)}"`), "version 400 renders the 397 letters typed by then");
 
       // Compare across both checkpoints: the friend's letters and the Silicon's notes, each by whoever wrote them.
@@ -1842,7 +1842,7 @@ describe("the doc's history around its versions", () => {
     const doc = await newDoc(owner, "# Who wrote it\n\nThe owner's paragraph.\n", { share: [[writer, "editor"], [friend, "editor"]] });
     await edit(writer, doc.id, "The owner's paragraph.", "The owner's paragraph.\n\nThe Silicon's paragraph.");
     await edit(friend, doc.id, "The owner's paragraph.", "The owner's paragraph, friend."); // fewer letters than the owner's
-    const authorship = expectStatus(await owner.api.get(`/docs/${doc.id}/authorship`), 200, "asking who wrote what").blocks;
+    const authorship = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/authorship`), 200, "asking who wrote what").blocks;
     assert.deepEqual(
       authorship.map(b => [b.index, b.authors.map(a => a.id)]),
       [[0, [owner.id]], [1, [owner.id, friend.id]], [2, [writer.id]]],
@@ -1855,17 +1855,17 @@ describe("the doc's history around its versions", () => {
     const writer = await silicon("writer");
     const doc = await newDoc(owner, "# Kept\n\nOne.\n\nTwo.\n", { share: [[writer, "editor"]] });
     await edit(writer, doc.id, "One.", "One, by the Silicon.");
-    expectStatus(await owner.api.put(`/docs/${doc.id}/versions/2/name`, { name: "Silicon pass" }), 200, "naming");
-    expectStatus(await owner.api.del(`/docs/${doc.id}/versions/2/name`), 204, "unnaming");
+    expectStatus(await owner.api.put(`/v1/docs/${doc.id}/versions/2/name`, { name: "Silicon pass" }), 200, "naming");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/versions/2/name`), 204, "unnaming");
     const whole = await restoreVersion(owner, doc.id, { seq: 1 });
     const part = await restoreVersion(writer, doc.id, { seq: 2, blocks: [1, 1] });
     const undone = await undoAccount(owner, doc.id, writer, whole.seq);
-    const copy = expectStatus(await owner.api.post(`/docs/${doc.id}/copy`, { seq: 2 }), 201, "copying version 2");
+    const copy = expectStatus(await owner.api.post(`/v1/docs/${doc.id}/copy`, { seq: 2 }), 201, "copying version 2");
     await edit(writer, doc.id, "Two.", "Two, suggested.", { suggest: true });
     await edit(writer, doc.id, "# Kept", "# Kept well", { suggest: true });
-    const suggestions = expectStatus(await owner.api.get(`/docs/${doc.id}/suggestions`), 200, "listing suggestions").suggestions;
-    expectStatus(await owner.api.post(`/docs/${doc.id}/suggestions/${suggestions[0].id}/accept`), 200, "accepting");
-    expectStatus(await owner.api.post(`/docs/${doc.id}/suggestions/${suggestions[1].id}/reject`), 200, "rejecting");
+    const suggestions = expectStatus(await owner.api.get(`/v1/docs/${doc.id}/suggestions`), 200, "listing suggestions").suggestions;
+    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${suggestions[0].id}/accept`), 200, "accepting");
+    expectStatus(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${suggestions[1].id}/reject`), 200, "rejecting");
 
     const events = await activity(owner, doc.id);
     const find = (kind, match = () => true) => events.find(e => e.kind === kind && match(e));
@@ -1907,16 +1907,16 @@ describe("the doc's history around its versions", () => {
     const friend = await carbon("friend");
     const doc = await newDoc(owner, "# History\n\nComment on this sentence.\n");
     const renamed = `Renamed ${unique()}`;
-    expectStatus(await owner.api.patch(`/docs/${doc.id}`, { title: renamed }), 200, "renaming");
-    const folder = expectStatus(await owner.api.post("/folders", { name: `Archive ${unique()}` }), 201, "making a folder");
-    expectStatus(await owner.api.patch(`/docs/${doc.id}`, { folder_id: folder.id }), 200, "moving the doc into the folder");
+    expectStatus(await owner.api.patch(`/v1/docs/${doc.id}`, { title: renamed }), 200, "renaming");
+    const folder = expectStatus(await owner.api.post("/v1/folders", { name: `Archive ${unique()}` }), 201, "making a folder");
+    expectStatus(await owner.api.patch(`/v1/docs/${doc.id}`, { folder_id: folder.id }), 200, "moving the doc into the folder");
     const member = await shareDoc(owner, doc.id, friend, "editor");
-    expectStatus(await owner.api.patch(`/docs/${doc.id}/sharing/${member.id}`, { role: "commenter" }), 200, "changing the friend's role");
-    const thread = expectOneOf(await friend.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Comment on this sentence." }, body: "A note from the friend" }), [200, 201], "commenting");
-    const reply = expectOneOf(await friend.api.post(`/threads/${thread.id}/comments`, { body: "A reply to delete" }), [200, 201], "replying");
-    expectOneOf(await friend.api.del(`/comments/${reply.id}`), [200, 204], "deleting the reply");
-    expectStatus(await owner.api.post(`/threads/${thread.id}/resolve`), 200, "resolving the thread");
-    expectStatus(await owner.api.del(`/docs/${doc.id}/sharing/${member.id}`), 204, "removing the friend");
+    expectStatus(await owner.api.patch(`/v1/docs/${doc.id}/sharing/${member.id}`, { role: "commenter" }), 200, "changing the friend's role");
+    const thread = expectOneOf(await friend.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Comment on this sentence." }, body: "A note from the friend" }), [200, 201], "commenting");
+    const reply = expectOneOf(await friend.api.post(`/v1/threads/${thread.id}/comments`, { body: "A reply to delete" }), [200, 201], "replying");
+    expectOneOf(await friend.api.del(`/v1/comments/${reply.id}`), [200, 204], "deleting the reply");
+    expectStatus(await owner.api.post(`/v1/threads/${thread.id}/resolve`), 200, "resolving the thread");
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${member.id}`), 204, "removing the friend");
 
     const events = await activity(owner, doc.id);
     const kinds = events.map(e => e.kind);
@@ -1934,14 +1934,14 @@ describe("the doc's history around its versions", () => {
     const owner = await carbon("owner");
     const doc = await newDoc(owner, "# Errors\n\nText.\n");
     const cases = [
-      ["POST", `/docs/${doc.id}/restore-version`, {}, "restoring without a seq"],
-      ["POST", `/docs/${doc.id}/restore-version`, { seq: 1, blocks: [-1, 0] }, "restoring blocks [-1, 0]"],
-      ["POST", `/docs/${doc.id}/restore-version`, { seq: 1, blocks: [0] }, "restoring blocks [0]"],
-      ["POST", `/docs/${doc.id}/undo`, { since: 1 }, "undoing without an account"],
-      ["PUT", `/docs/${doc.id}/versions/1/name`, {}, "naming without a name"],
-      ["GET", `/docs/${doc.id}/versions/latest/markdown`, undefined, "reading version `latest`"],
-      ["GET", `/docs/${doc.id}/compare`, undefined, "comparing without `from`"],
-      ["GET", `/docs/${doc.id}/compare?from=one`, undefined, "comparing from `one`"],
+      ["POST", `/v1/docs/${doc.id}/restore-version`, {}, "restoring without a seq"],
+      ["POST", `/v1/docs/${doc.id}/restore-version`, { seq: 1, blocks: [-1, 0] }, "restoring blocks [-1, 0]"],
+      ["POST", `/v1/docs/${doc.id}/restore-version`, { seq: 1, blocks: [0] }, "restoring blocks [0]"],
+      ["POST", `/v1/docs/${doc.id}/undo`, { since: 1 }, "undoing without an account"],
+      ["PUT", `/v1/docs/${doc.id}/versions/1/name`, {}, "naming without a name"],
+      ["GET", `/v1/docs/${doc.id}/versions/latest/markdown`, undefined, "reading version `latest`"],
+      ["GET", `/v1/docs/${doc.id}/compare`, undefined, "comparing without `from`"],
+      ["GET", `/v1/docs/${doc.id}/compare?from=one`, undefined, "comparing from `one`"],
     ];
     const problems = [];
     for (const [method, path, body, what] of cases) {

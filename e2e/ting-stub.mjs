@@ -2,13 +2,13 @@
 //
 // It speaks the part of Ting 0.4 that Silicon Write uses, and checks every proof for real with the
 // local Silicon Accounts stack (as the app `ting`), the way Ting does:
-// - POST /subscriptions: a User verification proof (receiving app ting, scope
+// - POST /v1/subscriptions: a User verification proof (receiving app ting, scope
 //   subscriptions.register) registers the proof's account as a recipient of the issuing app.
-// - POST /tings: an App verification proof (scope tings.send) from the app named by the type's
+// - POST /v1/tings: an App verification proof (scope tings.send) from the app named by the type's
 //   prefix; the recipient must be subscribed or the live anonymous receiver must accept the app.
 //   Two-part types and registered data schemas are enforced; changed key replays conflict.
-// - /apps/{app}/types: public reads and types.manage app-proof registration.
-// - /ws: anonymous receiver sessions, app registration, heartbeat and targeted hints.
+// - /v1/apps/{app}/types: public reads and types.manage app-proof registration.
+// - /v1/ws: anonymous receiver sessions, app registration, heartbeat and targeted hints.
 // Tests read what arrived at GET /_tings (?for=uuid) and GET /_subscriptions.
 //
 //   TING_STUB_SECRET=<ting's app secret> node e2e/ting-stub.mjs   (port 4372, TING_STUB_PORT to change)
@@ -35,7 +35,7 @@ const sessions = new Map();
 const rejected = []; // { path, status, reason }
 
 async function verify(token) {
-  const r = await fetch(`${accounts}/proofs/verify`, {
+  const r = await fetch(`${accounts}/v1/proofs/verify`, {
     method: "POST",
     headers: { authorization: basic, "content-type": "application/json" },
     body: JSON.stringify({ proof_token: token }),
@@ -83,7 +83,7 @@ const server = createServer(async (req, res) => {
       types.set(body.type, body);
       return send(res, 201, body);
     }
-    if (req.method === "POST" && url.pathname === "/subscriptions") {
+    if (req.method === "POST" && url.pathname === "/v1/subscriptions") {
       const body = await readJson(req);
       const proof = token && (await verify(token));
       if (!proof) return refuse(res, url.pathname, 401, "invalid_proof", "the proof isn't valid for ting");
@@ -99,7 +99,7 @@ const server = createServer(async (req, res) => {
       }
       return send(res, 201, { id: sub.id, app_id: sub.app_id, for: sub.account_id });
     }
-    if (req.method === "POST" && url.pathname === "/tings") {
+    if (req.method === "POST" && url.pathname === "/v1/tings") {
       const body = await readJson(req);
       const proof = token && (await verify(token));
       if (!proof) return refuse(res, url.pathname, 401, "invalid_proof", "the proof isn't valid for ting");
@@ -143,7 +143,7 @@ function validData(data, schema) {
   return true;
 }
 
-const sockets = new WebSocketServer({ server, path: "/ws" });
+const sockets = new WebSocketServer({ server, path: "/v1/ws" });
 sockets.on("connection", ws => {
   const id = `receiver_${randomBytes(16).toString("hex")}`;
   sessions.set(id, { ws, apps: [] });
