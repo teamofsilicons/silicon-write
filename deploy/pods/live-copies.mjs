@@ -199,7 +199,11 @@ async function main() {
     await until("everyone to be back", () => staying.every(person => !person.closedAt && person.live.provider.synced), 60_000).catch(() => {});
     const late = staying.map(person => (person.closedAt ? Infinity : (person.away.at(-1)?.to ?? 0) - since));
     const typed = new Map(writers.map(writer => [writer, writer.typed.size]));
+    // The page says "saved" only in a pause of more than 350 ms and the answer's way. Whoever types on may not see it for
+    // a long time although all is stored, so each of them finishes the word and waits for it. The programs go on.
+    for (const writer of writers) writer.rest();
     const saved = await until("new words to be saved", () => writers.every(writer => writer.saved.words.length + writer.saved.deleted.length >= typed.get(writer)), 20_000).then(() => true, () => false);
+    for (const writer of writers) writer.resting = false;
     check(`${when}: everyone is back soon, and their words are saved`, saved && Math.max(...late) <= BACK, {
       "seconds until the last was back": Math.max(0, ...late) / 1000, reconnected: staying.filter((person, n) => person.away.length > before[n] || person.away.at(-1)?.to > since).length, saved,
     });
