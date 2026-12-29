@@ -1239,9 +1239,9 @@ test.describe("together", () => {
   });
 
   for (const refusal of [
-    { reason: "An earlier change is missing. Reconnect to sync your changes first.", connections: 2 },
-    { reason: "You do not have permission to edit this document.", connections: 1 },
-  ]) test(`a lasting refusal preserves local text without retrying forever (${refusal.connections} connections)`, async ({ browser }) => {
+    { reason: "An earlier change is missing. Reconnect to sync your changes first.", connections: 3 },
+    { reason: "You do not have permission to edit this document.", connections: 2 },
+  ]) test(`a lasting refusal reloads the clean doc and offers typed text to copy without retrying forever (${refusal.connections} connections)`, async ({ browser }) => {
     const { page, context } = await signedIn(browser, "carbon");
     const doc = await newDoc(page, `Refused edit ${tag()}`, "Draft.");
     let armed = false;
@@ -1251,7 +1251,7 @@ test.describe("together", () => {
       const server = ws.connectToServer();
       ws.onMessage(message => {
         const bytes = Buffer.from(message);
-        if (armed && bytes[0] === 0 && (bytes[1] === 1 || bytes[1] === 2)) {
+        if (armed && bytes[0] === 0 && (bytes[1] === 1 || bytes[1] === 2) && bytes.length > 4) {
           const encoder = encoding.createEncoder();
           encoding.writeVarUint(encoder, 100);
           encoding.writeVarUint8Array(encoder, new TextEncoder().encode(JSON.stringify({ type: "rejected", reason: refusal.reason })));
@@ -1264,10 +1264,11 @@ test.describe("together", () => {
       await caretAfter(page, "Draft.");
       armed = true;
       await page.keyboard.insertText(" Keep this draft.");
-      await expect(docSyncState(page)).toHaveAccessibleName(refusal.reason);
-      await expect(page.getByRole("button", { name: "Mode: Reading", exact: true })).toBeVisible();
-      await expect(editorOf(page)).toHaveText("Draft. Keep this draft.");
-      await expect(page.getByRole("button", { name: "Copy local text", exact: true })).toBeVisible();
+      const warning = page.getByRole("alert").filter({ hasText: refusal.reason });
+      await expect(warning).toBeVisible();
+      await expect(warning).toContainText("Keep this draft.");
+      await expect(warning.getByRole("button", { name: "Copy unsaved text", exact: true })).toBeVisible();
+      await expect(editorOf(page)).toHaveText("Draft.");
       await expectMarkdown(page, doc.id, "Draft.\n");
       expect(connections).toBe(refusal.connections);
     } finally {

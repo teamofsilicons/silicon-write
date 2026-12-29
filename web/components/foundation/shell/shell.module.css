@@ -120,6 +120,8 @@
 .sheet.sheet { width: min(320px, calc(100vw - 48px)); }
 .sheetNav { display: grid; gap: var(--space-6); }
 .sheetFoot { margin-top: var(--space-6); border-top: 1px solid var(--border-subtle); padding-top: var(--space-4); color: var(--text-muted); font-size: var(--text-xs); }
+.confirmCopy { margin: 0 0 var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.confirmActions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 
 @media (max-width: 899px) {
   .desktopNav { display: none; }

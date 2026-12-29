@@ -1,6 +1,6 @@
 # web: Write's website
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -74,7 +74,10 @@ missing or wrong. Every address is in `lib/endpoints.ts`, with its default.
 ## Where data is kept
 
 Docs are only in the backend. The site keeps the sign-in: in the sealed cookie, and in the store described next. Unsent
-comment drafts and open tabs stay in the browser.
+comment drafts and open tabs stay in the browser. Unsaved document edits stay in IndexedDB (`silicon-write-unsaved`),
+keyed by account and document, until the server confirms them; they are sent the next time that account opens the doc,
+never shown or sent under another account, warned about and deleted on sign-out, and cleared after a refusal or lost
+write access once the typed text is offered to copy.
 
 ## Things that surprise people
 

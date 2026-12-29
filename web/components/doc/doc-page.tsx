@@ -14,7 +14,8 @@ import type { Editor } from "@tiptap/react";
 import "katex/dist/katex.min.css";
 import { api, seg, upload } from "@/lib/client/api";
 import { notify, notifyError } from "@/lib/notify";
-import { type LiveDoc } from "@/lib/write/live";
+import { type LiveDoc, type RecoveredDraft } from "@/lib/write/live";
+import { consumeUnsavedDraftText } from "@/lib/write/offline-drafts";
 import { acquireWorkspaceLive } from "@/lib/write/workspace-live";
 import { useTing } from "@/lib/write/use-ting";
 import { useWorkspaceTabs } from "@/components/workspace/workspace-tabs";
@@ -42,6 +43,7 @@ import { ImageAreas } from "./image-areas";
 import { SectionGutter } from "./section-gutter";
 import { CommentMarkers } from "./comment-markers";
 import { ContentLoading } from "./content-loading";
+import { LostDraftRecovery } from "./lost-draft-recovery";
 import styles from "./doc.module.css";
 
 const formatFallback = new Map<string, boolean>();
@@ -76,10 +78,33 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
   const canComment = atLeast(role, "commenter") && Boolean(account);
   const [mode, setMode] = useState<EditMode>(canEdit ? "editing" : canComment ? "suggesting" : "viewing");
   const [live, setLive] = useState<LiveDoc | null>(null);
+  const [reloadGen, setReloadGen] = useState(0);
+  const [recovered, setRecovered] = useState<RecoveredDraft | null>(null);
+  const liveView = useMemo<LiveDoc | null>(() => {
+    if (!live) return null;
+    void reloadGen;
+    return {
+      get ydoc() { return live.ydoc; },
+      get provider() { return live.provider; },
+      get authors() { return live.authors; },
+      get role() { return live.role; },
+      set role(value) { live.role = value; },
+      get account() { return live.account; },
+      set account(value) { live.account = value; },
+      on: listener => live.on(listener),
+      hasPendingChanges: () => live.hasPendingChanges(),
+      get hasLoaded() { return live.hasLoaded; },
+      get rejectionReason() { return live.rejectionReason; },
+      get recoveredDraft() { return live.recoveredDraft; },
+      clearRecoveredDraft: () => live.clearRecoveredDraft(),
+      flush: () => live.flush(),
+      destroy: () => live.destroy(),
+    };
+  }, [live, reloadGen]);
   const liveReady = useSyncExternalStore(useCallback(listener => {
-    live?.provider.on("sync", listener);
-    return () => { live?.provider.off("sync", listener); };
-  }, [live]), () => live?.hasLoaded ?? false, () => false);
+    liveView?.provider.on("sync", listener);
+    return () => { liveView?.provider.off("sync", listener); };
+  }, [liveView]), () => liveView?.hasLoaded ?? false, () => false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   // The thread to open first comes from a link (?thread=…).
@@ -149,6 +174,7 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
         }
         current = next;
         setLive(next);
+        if (next.recoveredDraft) setRecovered(next.recoveredDraft);
         if (next.rejectionReason) {
           setLiveError(next.rejectionReason);
           setMode("viewing");
@@ -160,6 +186,11 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
         else if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
           denyWorkspaceDoc(docId);
           setLostAccess(true);
+          if (account?.uuid) {
+            void consumeUnsavedDraftText(account.uuid, docId).then(text => {
+              if (!disposed && text) setRecovered({ reason: "You no longer have access to this document.", text });
+            });
+          }
         }
         setLiveError(error instanceof Error ? error.message : "The doc couldn't be opened.");
       });
@@ -185,14 +216,37 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
           client.invalidateQueries({ queryKey: keys.doc(docId) });
           break;
         case "role":
-          if (event.role === null) { denyWorkspaceDoc(docId); setLostAccess(true); }
+          if (event.role === null) {
+            if (live.recoveredDraft?.text) setRecovered(live.recoveredDraft);
+            denyWorkspaceDoc(docId);
+            setLostAccess(true);
+          } else if (event.role === "viewer") {
+            setMode("viewing");
+          } else if (event.role === "commenter") {
+            setMode(current => current === "editing" ? "suggesting" : current);
+          }
           client.invalidateQueries({ queryKey: keys.doc(docId) });
           break;
-        case "rejected":
-          notify.warning("That change wasn't saved", event.reason);
-          setLiveError(event.reason);
-          setMode("viewing");
+        case "reloaded":
+          setEditor(null);
+          setLiveError(null);
+          setReloadGen(n => n + 1);
           break;
+        case "rejected": {
+          notify.warning("That change wasn't saved", event.reason);
+          const text = event.text ?? live.recoveredDraft?.text ?? "";
+          setRecovered(prev => ({ reason: event.reason, text: text || prev?.text || "" }));
+          if (live.rejectionReason) {
+            setLiveError(event.reason);
+            setMode("viewing");
+          } else {
+            setLiveError(null);
+            if (live.role === "viewer") setMode("viewing");
+            else if (live.role === "commenter") setMode(current => current === "editing" ? "suggesting" : current);
+          }
+          client.invalidateQueries({ queryKey: keys.doc(docId) });
+          break;
+        }
       }
     });
   }, [live, client, docId]);
@@ -349,6 +403,19 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
       <div className={styles.gone}>
         <h1>You no longer have access</h1>
         <p>The owner changed who can open this doc.</p>
+        {recovered?.text ? (
+          <div className={styles.saveWarning} role="alert">
+            <p><strong>You had unsaved text for this doc.</strong> Copy it now — it won’t be kept in this browser.</p>
+            <pre className={styles.recoveredText}>{recovered.text}</pre>
+            <div className={styles.saveWarningActions}>
+              <button type="button" onClick={() => void navigator.clipboard.writeText(recovered.text).then(() => notify.success("Unsaved text copied")).catch(error => notifyError(error, "The text couldn’t be copied"))}>
+                Copy unsaved text
+              </button>
+            </div>
+          </div>
+        ) : (
+          <LostDraftRecovery docId={docId} accountUuid={account?.uuid ?? null} reason="You no longer have access to this document." />
+        )}
         <Link href="/library">Back to your docs</Link>
       </div>
     );
@@ -364,7 +431,7 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
       <TopBar
         doc={doc}
         account={account}
-        live={live}
+        live={liveView}
         editor={editor}
         mode={mode}
         onMode={setMode}
@@ -386,22 +453,54 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
       <div className={styles.body}>
         <main id="main" className={styles.main} tabIndex={-1} aria-busy={!contentReady && !liveError}>
           <DocHeading doc={doc} canEdit={canEdit} />
-          {live?.rejectionReason ? <div className={styles.saveWarning} role="alert">
-            <p><strong>That change wasn’t saved.</strong> {live.rejectionReason}</p>
-            <p>Your local text is still here. Copy it before reloading the saved version.</p>
-            {editor ? <button type="button" onClick={() => void navigator.clipboard.writeText(editor.getText()).then(() => notify.success("Local text copied")).catch(error => notifyError(error, "The text couldn’t be copied"))}>Copy local text</button> : null}
-          </div> : null}
-          {doc.deleted_at ? <p className={styles.trashNotice}>This doc is in the trash. Restore it to edit it again.</p> : null}
+          {recovered || liveView?.rejectionReason ? (
+            <div className={styles.saveWarning} role="alert">
+              <p><strong>That change wasn’t saved.</strong> {recovered?.reason ?? liveView?.rejectionReason}</p>
+              {recovered?.text ? (
+                <>
+                  <p>The saved document was reloaded. Copy your unsaved text below if you still need it.</p>
+                  <pre className={styles.recoveredText}>{recovered.text}</pre>
+                  <div className={styles.saveWarningActions}>
+                    <button type="button" onClick={() => void navigator.clipboard.writeText(recovered.text).then(() => notify.success("Unsaved text copied")).catch(error => notifyError(error, "The text couldn’t be copied"))}>
+                      Copy unsaved text
+                    </button>
+                    <button type="button" onClick={() => { liveView?.clearRecoveredDraft(); setRecovered(null); }}>
+                      Dismiss
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p>{liveView?.rejectionReason ? "Copy any unsaved text before reloading the saved version." : "The saved document was reloaded."}</p>
+                  <div className={styles.saveWarningActions}>
+                    {liveView?.rejectionReason && editor ? (
+                      <button type="button" onClick={() => void navigator.clipboard.writeText(editor.getText()).then(() => notify.success("Unsaved text copied")).catch(error => notifyError(error, "The text couldn’t be copied"))}>
+                        Copy unsaved text
+                      </button>
+                    ) : null}
+                    {recovered ? <button type="button" onClick={() => { liveView?.clearRecoveredDraft(); setRecovered(null); }}>Dismiss</button> : null}
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
+          {doc.deleted_at ? (
+            <>
+              <p className={styles.trashNotice}>This doc is in the trash. Restore it to edit it again.</p>
+              <LostDraftRecovery docId={docId} accountUuid={account?.uuid ?? null} reason="This doc is in the trash and can’t be edited." />
+            </>
+          ) : null}
           {findOpen && editor ? <FindBar editor={editor} canReplace={canEdit && mode === "editing"} onClose={() => setFindOpen(false)} /> : null}
           {doc.kind === "doc" && !contentReady ? (
             liveError ? <div className={styles.loading} role="alert"><p className={styles.error}>{liveError}</p><button type="button" className={styles.textButton} onClick={() => window.location.reload()}>Try again</button></div> : <ContentLoading />
           ) : null}
           {doc.kind === "pdf" ? (
             <PdfView doc={doc} canComment={canComment} canEdit={canEdit} threads={threads} activeThread={activeThread} pending={pending?.anchor ?? null} onActivate={openThread} onCommentArea={(anchor, at) => { openThread(null); setPending({ anchor, ...at }); }} />
-          ) : live && liveReady ? (
+          ) : liveView && liveReady ? (
             <div className={styles.column} hidden={!contentReady}>
               <DocEditor
-                live={live}
+                key={reloadGen}
+                live={liveView}
                 docId={docId}
                 account={account}
                 canEdit={canEdit}
@@ -415,7 +514,7 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
                 onUploadImage={uploadImage}
                 pickImage={pickImage}
               />
-              {editor ? <EditorMenu editor={editor} docId={docId} live={live} canEdit={canEdit} canComment={canComment} writable={writable && mode !== "viewing"} onComment={() => startComment()} onReview={() => showPanel("comments")} /> : null}
+              {editor ? <EditorMenu editor={editor} docId={docId} live={liveView} canEdit={canEdit} canComment={canComment} writable={writable && mode !== "viewing"} onComment={() => startComment()} onReview={() => showPanel("comments")} /> : null}
               {editor ? <CommentMarkers editor={editor} threads={threads} activeThread={activeThread} onActivate={id => openThread(id, "marker")} /> : null}
               {editor && canComment ? <SectionGutter editor={editor} onComment={pos => startComment({ kind: "block", range: { from: pos, to: pos } })} /> : null}
               {editor ? <ImageAreas editor={editor} threads={threads} activeThread={activeThread} pending={pending?.anchor ?? null} canComment={canComment} onActivate={openThread} onCommentArea={startImageAreaComment} /> : null}
@@ -438,9 +537,9 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
           ) : null}
         </main>
         {panel === "comments" && canComment ? (
-          <CommentsPanel docId={docId} doc={doc} account={account!} threads={allThreads} activeThread={activeThread} onActivate={revealThread} editor={editor} canEdit={canEdit} live={live} onClose={() => showPanel(null)} />
+          <CommentsPanel docId={docId} doc={doc} account={account!} threads={allThreads} activeThread={activeThread} onActivate={revealThread} editor={editor} canEdit={canEdit} live={liveView} onClose={() => showPanel(null)} />
         ) : null}
-        {panel === "versions" && canEdit ? <VersionsPanel doc={doc} editor={editor} live={live} onClose={() => showPanel(null)} /> : null}
+        {panel === "versions" && canEdit ? <VersionsPanel doc={doc} editor={editor} live={liveView} onClose={() => showPanel(null)} /> : null}
         {panel === "links" && account ? <LinksPanel doc={doc} onClose={() => showPanel(null)} /> : null}
       </div>
       {focusedThread && canComment ? <FocusedComment key={`${focusedThread.id}:${focusedThreadSource}`} docId={docId} thread={focusedThread} anchorSource={focusedThreadSource} account={account!} editor={editor} onClose={() => openThread(null)} onAll={() => showPanel("comments")} /> : null}
