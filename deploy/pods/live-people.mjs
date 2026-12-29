@@ -90,6 +90,7 @@ export class Reader {
   away = [];
   closes = [];
   closedAt = 0;
+  reloads = 0;
 
   /** `url` is where this person's connections go; without it, to the one address. */
   constructor(name, person, row, url = stack.address.url) {
@@ -99,14 +100,25 @@ export class Reader {
   async open(doc) {
     this.live = await open(this.url, this.person, doc);
     this.ydoc = this.live.ydoc;
-    this.live.provider.on("connection-close", event => {
-      this.closes.push(event?.code);
-      this.closedAt ||= Date.now();
-    });
-    this.live.provider.on("sync", synced => {
-      if (!synced || !this.closedAt) return;
+    const back = () => {
+      if (!this.live.provider.synced || !this.closedAt) return;
       this.away.push({ from: this.closedAt, to: Date.now() });
       this.closedAt = 0;
+    };
+    const follow = () => {
+      this.live.provider.on("connection-close", event => {
+        this.closes.push(event?.code);
+        this.closedAt ||= Date.now();
+      });
+      this.live.provider.on("sync", back);
+    };
+    follow();
+    // Whoever may not write any more, but has unsaved words, gets the doc anew, over a new connection.
+    this.live.on(event => {
+      if (event.type !== "reloaded") return;
+      this.reloads++;
+      follow();
+      back();
     });
     await until(`${this.name} to have the doc`, () => this.live.hasLoaded);
     return this;
