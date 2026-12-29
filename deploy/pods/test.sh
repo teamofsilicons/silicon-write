@@ -43,7 +43,7 @@ if [ "${BOX_TESTS:-success}" != success ]; then
   verdicts+=("NO  The box around the converters: its tests failed, see that step"); failed=1
 fi
 part "One copy: restarts, every API call, messages, migrate" deploy/pods/restart.sh 30
-part "Live writing through a restart" deploy/pods/live-restart.mjs 31
+part "Live writing through a restart" deploy/pods/live-restart.mjs 32
 part "Live writing with two copies" deploy/pods/live-copies.mjs 45
 part "Two copies: everything else" deploy/pods/two-copies.sh 20
 part "Edits that end while they are saved" deploy/pods/unfinished-edits.mjs 24

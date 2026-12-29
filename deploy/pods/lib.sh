@@ -123,6 +123,12 @@ prepare_data() {
   postgres_server postgres postgres:18-alpine /var/lib/postgresql
   start s3 --network-alias s3 -e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=write-files -e initialBuckets=write-files adobe/s3mock:4.7.0
   start node -v "$PWD/deploy/pods:/pods:ro" -v "$PWD/e2e/api/fixtures:/fixtures:ro" "$NODE_IMAGE" sleep 3600
+  # The store needs some seconds until it answers, and the first test may be faster.
+  for _ in $(seq 1 60); do
+    if docker exec "$(name node)" node -e 'fetch("http://s3:9090/write-files").then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))'; then return; fi
+    sleep 0.5
+  done
+  echo "s3 didn't start"; exit 1
 }
 # Everything but the backend.
 prepare() {

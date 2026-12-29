@@ -1,6 +1,6 @@
 # write-api: Write's backend
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -11,9 +11,11 @@ line, and interfaces and apps made by others call it. The routes are in [`docs/a
 
 ## How it works
 
-**A request.** `main.rs` lists every route. `auth.rs` checks the Accounts access token: its signature here, and with
-Accounts whether it is still active. `access.rs` decides the role on that doc (viewer, commenter, editor, owner). The
-handler then works on Postgres, or on the live doc for anything that touches text.
+**A request.** `main.rs` lists every route. `auth.rs` checks the Accounts access token with `TokenChecker`: signatures
+are verified locally, active answers are remembered per token while listening to Accounts' sign-out feed (so a sign-out
+takes effect within seconds, and at most 3 minutes if the feed is down), and irreversible actions (permanent deletion
+and ownership transfers) ask Accounts live (`check_live`). `access.rs` decides the role on that doc (viewer, commenter,
+editor, owner). The handler then works on Postgres, or on the live doc for anything that touches text.
 
 **A doc's text.** The numbered list of changes in `doc_updates` is the doc. A copy of the program that has the doc open
 keeps it in memory as one Yjs document, called a room (`rooms.rs`).

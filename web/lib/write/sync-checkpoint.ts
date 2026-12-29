@@ -13,9 +13,9 @@ export class SyncCheckpoint {
   private refused = false;
   private refusalReason: string | null = null;
 
-  constructor(private readonly options: { ready: () => boolean; send: () => void; onSaved: () => void; timeoutMs?: number }) {}
+  constructor(private readonly options: { ready: () => boolean; send: () => void; onSaved: () => void; onAck?: (acknowledgedRevision: number) => void; timeoutMs?: number }) {}
 
-  changed() { this.revision++; }
+  changed(): number { return ++this.revision; }
   get hasChanges() { return this.acknowledged < this.revision; }
   get rejectionReason() { return this.refusalReason; }
   /** Capture before dispatching a sync reply, because dispatch can start another request. */
@@ -40,7 +40,10 @@ export class SyncCheckpoint {
     if (!pending || token !== pending) return false;
     this.pending = null;
     clearTimeout(pending.timer);
-    if (!this.refused) this.acknowledged = Math.max(this.acknowledged, pending.revision);
+    if (!this.refused) {
+      this.acknowledged = Math.max(this.acknowledged, pending.revision);
+      this.options.onAck?.(this.acknowledged);
+    }
     pending.resolve(!this.refused);
     if (!this.hasChanges && !this.refused) this.options.onSaved();
     return true;

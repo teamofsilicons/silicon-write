@@ -9,13 +9,16 @@
  */
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ViewTransition, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ViewTransition, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BookOpen, CircleUserRound, LogOut, Menu, Search, Store } from "lucide-react";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import { Drawer, DrawerContent } from "@teamofsilicons/silicon-ui/drawer";
 import { BRAND_NAME, Wordmark } from "@/components/foundation/brand/app-mark";
 import type { SessionAccount } from "@/lib/account";
 import { appConfig } from "@/lib/app.config";
 import { useSignOut } from "@/lib/client/session";
+import { connectSignOutConfirm } from "@/lib/write/sign-out-guard";
 import { openCommandPalette, toggleCommandPalette, useRegisterCommands } from "@/lib/commands";
 import { navigationType, navItemFor } from "@/lib/navigation";
 import { notifyError } from "@/lib/notify";
@@ -39,6 +42,38 @@ export interface AppShellProps {
   /** Silicon Accounts' public origin: "Your account" opens it. */
   accountsUrl: string;
   children: ReactNode;
+}
+
+function SignOutUnsavedDialog() {
+  const [open, setOpen] = useState(false);
+  const pendingRef = useRef<((confirmed: boolean) => void) | null>(null);
+
+  useEffect(() => connectSignOutConfirm(() => new Promise<boolean>(resolve => {
+    pendingRef.current?.(false);
+    pendingRef.current = resolve;
+    setOpen(true);
+  })), []);
+
+  const settle = (confirmed: boolean) => {
+    setOpen(false);
+    const resolve = pendingRef.current;
+    pendingRef.current = null;
+    resolve?.(confirmed);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={next => { if (!next) settle(false); }}>
+      <DialogContent title="Sign out with unsaved changes?">
+        <p className={styles.confirmCopy}>
+          You have unsaved text in this browser that hasn’t reached {appConfig.name} yet. Signing out will permanently delete it.
+        </p>
+        <div className={styles.confirmActions}>
+          <Button variant="ghost" size="md" type="button" onClick={() => settle(false)}>Stay signed in</Button>
+          <Button variant="primary" size="md" type="button" onClick={() => settle(true)}>Delete and sign out</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 export function AppShell({ account, accountsUrl, children }: AppShellProps) {
@@ -126,6 +161,7 @@ export function AppShell({ account, accountsUrl, children }: AppShellProps) {
         </DrawerContent>
       </Drawer>
       <CommandMenu />
+      <SignOutUnsavedDialog />
     </div>
   );
 }

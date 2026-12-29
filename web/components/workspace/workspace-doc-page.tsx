@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { EmailGate } from "@/components/doc/email-gate";
 import { DocPage, type DocPageProps } from "@/components/doc/doc-page";
+import { LostDraftRecovery } from "@/components/doc/lost-draft-recovery";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { api, seg } from "@/lib/client/api";
 import { keys } from "@/lib/write/queries";
@@ -48,6 +49,7 @@ export function WorkspaceDocPage({ initialDoc, account, initialLiveTicket }: Doc
     <main className={styles.unavailable} tabIndex={-1}>
       <h1>{query.isPending ? "Opening your doc…" : "This doc couldn’t be opened"}</h1>
       {query.error ? <><p>{query.error.message}</p>{query.error.hint ? <p>{query.error.hint}</p> : null}<Button variant="secondary" size="sm" onClick={() => void query.refetch()}>Try again</Button></> : null}
+      {unavailable ? <LostDraftRecovery docId={id} accountUuid={scope} reason="You no longer have access to this document." /> : null}
     </main>
   );
   return <DocPage key={id} initialDoc={query.data} account={account} initialLiveTicket={id === initialDoc.id ? initialLiveTicket : undefined} />;
