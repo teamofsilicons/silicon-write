@@ -201,7 +201,7 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
     emit({ type: "role", role: null });
   };
 
-  const refreshTicket = async (): Promise<"ok" | "email_required" | "lost_access" | "error"> => {
+  const refreshTicket = async (): Promise<"ok" | "email_required" | "signed_out" | "lost_access" | "error"> => {
     try {
       const next = await fetchTicket(docId);
       currentTicket = next;
@@ -216,7 +216,9 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
         return "email_required";
       }
       const status = errorStatus(error);
-      if (status === 401 || status === 403 || status === 404) {
+      // The sign-in is over, the right to the document isn't: the drafts wait until the same person is back.
+      if (status === 401) return "signed_out";
+      if (status === 403 || status === 404) {
         return "lost_access";
       }
       return "error";
@@ -656,7 +658,7 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
       if (destroyed || sessionDestroyed || !allowReconnect) return;
       const result = await refreshTicket();
       if (destroyed || sessionDestroyed || !allowReconnect) return;
-      if (result === "email_required") return;
+      if (result === "email_required" || result === "signed_out") return;
       if (result === "lost_access") {
         if (isCurrent()) handleLostAccess();
         return;

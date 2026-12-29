@@ -186,7 +186,7 @@ export function DocPage({ initialDoc, account, initialLiveTicket }: DocPageProps
         else if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
           denyWorkspaceDoc(docId);
           setLostAccess(true);
-          if (account?.uuid) {
+          if (account?.uuid && error.status !== 401) {
             void consumeUnsavedDraftText(account.uuid, docId).then(text => {
               if (!disposed && text) setRecovered({ reason: "You no longer have access to this document.", text });
             });
