@@ -83,13 +83,13 @@ export function ThreadCard({ thread, active, account, people, onActivate, docId,
       if (event.type === "reply") {
         if (voice.postingBlocked) return false;
         setReplySending(true);
-        await api.post(`/threads/${seg(thread.id)}/comments`, { body: event.comment.body, recording_id: voice.draft.recording?.id });
+        await api.post(`/v1/threads/${seg(thread.id)}/comments`, { body: event.comment.body, recording_id: voice.draft.recording?.id });
         voice.clear();
         replyDraft.clear(submittedDraft);
       }
-      if (event.type === "edit") await api.patch(`/comments/${seg(event.id)}`, { body: event.body });
-      if (event.type === "delete") await api.delete(`/comments/${seg(event.id)}`);
-      if (event.type === "react") await api.post(`/comments/${seg(event.id)}/reactions`, { emoji: event.emoji });
+      if (event.type === "edit") await api.patch(`/v1/comments/${seg(event.id)}`, { body: event.body });
+      if (event.type === "delete") await api.delete(`/v1/comments/${seg(event.id)}`);
+      if (event.type === "react") await api.post(`/v1/comments/${seg(event.id)}/reactions`, { emoji: event.emoji });
     } catch (error) {
       notifyError(error, "That didn't save");
       refresh();
@@ -127,7 +127,7 @@ export function ThreadCard({ thread, active, account, people, onActivate, docId,
         resolved={thread.status === "resolved"}
         onResolvedChange={async resolved => {
           try {
-            await api.post(`/threads/${seg(thread.id)}/${resolved ? "resolve" : "reopen"}`);
+            await api.post(`/v1/threads/${seg(thread.id)}/${resolved ? "resolve" : "reopen"}`);
           } catch (error) {
             notifyError(error, "That didn't save");
           }
@@ -155,7 +155,7 @@ export function SuggestionCards({ docId, editor, canEdit, live, only, onDecided 
     setBusy(true);
     try {
       if (!live || !await live.flush() || live.hasPendingChanges()) throw new Error("Your changes are still syncing. Try again when connected.");
-      await api.post(`/docs/${seg(docId)}/suggestions/${path}`);
+      await api.post(`/v1/docs/${seg(docId)}/suggestions/${path}`);
       client.invalidateQueries({ queryKey: keys.suggestions(docId) });
       onDecided?.();
     } catch (error) {

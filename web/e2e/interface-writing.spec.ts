@@ -73,17 +73,17 @@ test("a separate browser frontend creates, edits and exports without Write cooki
             },
             body: data ? JSON.stringify(data) : undefined,
           });
-        const created = await call("/docs", "POST", {
+        const created = await call("/v1/docs", "POST", {
           title: "Browser interface",
           markdown: "First",
         });
         const doc = (await created.json()).id;
-        const edit = await call("/docs/" + doc + "/edits", "POST", {
+        const edit = await call("/v1/docs/" + doc + "/edits", "POST", {
           edits: [{ old: "First", new: "Reviewed" }],
         });
-        const content = await call("/docs/" + doc + "/markdown");
+        const content = await call("/v1/docs/" + doc + "/markdown");
         const pdf = await call(
-          "/docs/" + doc + "/beautiful-pdf?theme=light",
+          "/v1/docs/" + doc + "/beautiful-pdf?theme=light",
         );
         const prefix = new TextDecoder().decode(
           (await pdf.arrayBuffer()).slice(0, 5),
@@ -123,7 +123,7 @@ test("paste Markdown blocks, reopen source and scroll half a viewport past the l
     const page = await ctx.newPage();
     await signIn(page, runAccounts().carbon.email);
     const doc = await (
-      await page.request.post("/api/docs", {
+      await page.request.post("/api/v1/docs", {
         headers: sameOrigin(),
         data: { title: "Markdown editing" },
       })
@@ -230,7 +230,7 @@ test("save a trusted contact in Write, find them by a fuzzy name and preview bef
     );
     await page.keyboard.press("Escape");
     const doc = await (
-      await page.request.post("/api/docs", {
+      await page.request.post("/api/v1/docs", {
         headers: sameOrigin(),
         data: { title: "Contact preview" },
       })
@@ -259,7 +259,7 @@ test("save a trusted contact in Write, find them by a fuzzy name and preview bef
       sharing.getByRole("combobox", { name: "Role of " + peer.id }),
     ).toBeVisible();
   } finally {
-    await ctx.request.put("/api/contacts/connection", {
+    await ctx.request.put("/api/v1/contacts/connection", {
       headers: sameOrigin(),
       data: { connected: false },
     });
@@ -325,7 +325,7 @@ test("an administrator configures a default and shares with an organization team
     ).toBeDisabled();
     await page.keyboard.press("Escape");
     const doc = await (
-      await page.request.post("/api/docs", {
+      await page.request.post("/api/v1/docs", {
         headers: sameOrigin(),
         data: { title: "Shared team minutes", markdown: "Minutes" },
       })

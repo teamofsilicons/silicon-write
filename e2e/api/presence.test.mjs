@@ -27,13 +27,13 @@ test("a Silicon join stream owns real browser-visible presence and API edits nev
   const silicon = await createSilicon(owner, "visitor");
   const siliconToken = (await siliconTokens(silicon)).access_token;
   const siliconApi = writeApi(siliconToken);
-  const created = await ownerApi.post("/docs", { title: `Presence ${unique()}`, markdown: "Hello world.\n\nSecond paragraph.\n" });
+  const created = await ownerApi.post("/v1/docs", { title: `Presence ${unique()}`, markdown: "Hello world.\n\nSecond paragraph.\n" });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const doc = created.body;
-  assert.equal((await ownerApi.post(`/docs/${doc.id}/sharing`, { to: silicon.id, role: "editor" })).status, 201);
+  assert.equal((await ownerApi.post(`/v1/docs/${doc.id}/sharing`, { to: silicon.id, role: "editor" })).status, 201);
 
   // The owner has the doc open.
-  const ticket = (await ownerApi.post(`/docs/${doc.id}/live`)).body;
+  const ticket = (await ownerApi.post(`/v1/docs/${doc.id}/live`)).body;
   const ydoc = new Y.Doc();
   const provider = new WebsocketProvider(ticket.url.slice(0, ticket.url.lastIndexOf("/")), doc.id, ydoc, {
     params: { ticket: ticket.ticket },
@@ -57,7 +57,7 @@ async function presenceChecks({ owner, ownerApi, silicon, siliconApi, siliconTok
   assert.deepEqual(shown(silicon.id), []);
   provider.awareness.setLocalStateField("location", { block_index: 0, from: 1, to: 6, quote: "Hello", mode: "editing", updated_at: new Date().toISOString(), extra: "ignored" });
   const located = await until(async () => {
-    const context = await ownerApi.get(`/docs/${doc.id}/context`);
+    const context = await ownerApi.get(`/v1/docs/${doc.id}/context`);
     return context.body.presence?.find(person => person.account?.id === owner.id && person.location);
   }, "the browser's readable selection hint");
   assert.equal(located.location.quote, "Hello");
@@ -65,16 +65,16 @@ async function presenceChecks({ owner, ownerApi, silicon, siliconApi, siliconTok
   assert.equal(located.location.extra, undefined);
   provider.awareness.setLocalStateField("location", null);
   await until(async () => {
-    const context = await ownerApi.get(`/docs/${doc.id}/context`);
+    const context = await ownerApi.get(`/v1/docs/${doc.id}/context`);
     return context.body.presence?.every(person => person.account?.id !== owner.id || !person.location);
   }, "blurred selection hints to clear");
-  const edited = await siliconApi.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, from a Silicon." }] });
+  const edited = await siliconApi.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Hello world.", new: "Hello world, from a Silicon." }] });
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
   await until(() => ydoc.getXmlFragment("default").toString().includes("from a Silicon"), "the change to arrive");
   assert.deepEqual(shown(silicon.id), [], "an API edit is not an online session");
 
   const abort = new AbortController();
-  const joined = await fetch(`${env.api}/docs/${doc.id}/join`, {headers: {authorization: `Bearer ${siliconToken}`}, signal: abort.signal});
+  const joined = await fetch(`${env.api}/v1/docs/${doc.id}/join`, {headers: {authorization: `Bearer ${siliconToken}`}, signal: abort.signal});
   assert.equal(joined.status, 200);
   const drain = (async () => { try { for await (const chunk of joined.body) { void chunk; } } catch (error) { if (!abort.signal.aborted) throw error; } })();
   try {
@@ -84,10 +84,10 @@ async function presenceChecks({ owner, ownerApi, silicon, siliconApi, siliconTok
     assert.match(state.user.color, /^#[0-9a-f]{6}$/);
     assert.ok("pfp_url" in state.user);
     assert.equal(state.cursor, undefined, "joining does not pretend to know a writing cursor");
-    await siliconApi.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Second paragraph.", new: "Second paragraph, revised." }] });
+    await siliconApi.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Second paragraph.", new: "Second paragraph, revised." }] });
     await until(() => ydoc.getXmlFragment("default").toString().includes("revised"), "the second change to arrive");
     assert.equal(shown(silicon.id).length, 1, "edits do not create extra participants");
-    await ownerApi.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Second paragraph, revised.", new: "Second paragraph, revised twice." }] });
+    await ownerApi.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Second paragraph, revised.", new: "Second paragraph, revised twice." }] });
     assert.deepEqual(shown(owner.id), []);
     // y-protocols expires silent awareness after 30 seconds. The live stream renews its presence.
     await new Promise(resolve => setTimeout(resolve, 32_000));

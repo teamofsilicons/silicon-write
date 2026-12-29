@@ -13,7 +13,7 @@
 // relative positions on a live doc's XML text, and with the web editor's own position code (`@tiptap/y-tiptap`) for
 // sections, table cells and images. Notifications are read from the Ting stand-in (GET /_tings?for=<uuid>), which
 // checks Silicon Write's proofs with Silicon Accounts the way Ting does; Silicon Write's development outbox
-// (GET /dev/outbox) tells when nothing is left to send. A few checks read the service's database (read only) with
+// (GET /v1/dev/outbox) tells when nothing is left to send. A few checks read the service's database (read only) with
 // psql, when it is there (WRITE_PSQL, WRITE_TEST_DATABASE_URL).
 //
 // Silicons need a Carbon custodian. One custodian makes all of this run's Silicons through its account-site session (no
@@ -74,7 +74,7 @@ async function tingsFor(uuid) {
 }
 
 async function outbox() {
-  const r = await fetch(`${env.api}/dev/outbox`);
+  const r = await fetch(`${env.api}/v1/dev/outbox`);
   return r.status === 200 ? r.json() : null;
 }
 
@@ -136,8 +136,8 @@ async function carbon(label, options = {}) {
   const account = await signUpCarbon(label, options);
   const tokens = await carbonTokens(account);
   const api = writeApi(tokens.access_token);
-  const me = await api.get("/me");
-  assert.equal(me.status, 200, `GET /me as ${account.id}: ${show(me.body)}`);
+  const me = await api.get("/v1/me");
+  assert.equal(me.status, 200, `GET /v1/me as ${account.id}: ${show(me.body)}`);
   await registration(account.uuid);
   return { ...account, api, token: tokens.access_token };
 }
@@ -181,8 +181,8 @@ async function signIn(account) {
 async function silicon(label) {
   const account = await newSilicon(label);
   const api = await signIn(account);
-  const me = await api.get("/me");
-  assert.equal(me.status, 200, `GET /me as ${account.id}: ${show(me.body)}`);
+  const me = await api.get("/v1/me");
+  assert.equal(me.status, 200, `GET /v1/me as ${account.id}: ${show(me.body)}`);
   await registration(account.uuid);
   return { ...account, api };
 }
@@ -190,31 +190,31 @@ async function silicon(label) {
 const anonymous = writeApi(null);
 
 async function newDoc(owner, markdown, extra = {}) {
-  const r = await owner.api.post("/docs", { title: `Comments ${unique()}`, markdown, ...extra });
+  const r = await owner.api.post("/v1/docs", { title: `Comments ${unique()}`, markdown, ...extra });
   assert.equal(r.status, 201, `creating a doc: ${show(r.body)}`);
   return r.body;
 }
 
 async function share(owner, docId, person, role) {
-  const r = await owner.api.post(`/docs/${docId}/sharing`, { to: person.id, role });
+  const r = await owner.api.post(`/v1/docs/${docId}/sharing`, { to: person.id, role });
   assert.equal(r.status, 201, `sharing ${docId} with ${person.id}: ${show(r.body)}`);
   return r.body;
 }
 
 async function comment(person, docId, anchor, body) {
-  const r = await person.api.post(`/docs/${docId}/threads`, { anchor, body });
+  const r = await person.api.post(`/v1/docs/${docId}/threads`, { anchor, body });
   assert.equal(r.status, 201, `${person.id} commenting on ${show(anchor)}: ${show(r.body)}`);
   return r.body;
 }
 
 async function reply(person, threadId, body) {
-  const r = await person.api.post(`/threads/${threadId}/comments`, { body });
+  const r = await person.api.post(`/v1/threads/${threadId}/comments`, { body });
   assert.equal(r.status, 201, `${person.id} replying: ${show(r.body)}`);
   return r.body;
 }
 
 async function threads(person, docId, status = "all") {
-  const r = await person.api.get(`/docs/${docId}/threads?status=${status}`);
+  const r = await person.api.get(`/v1/docs/${docId}/threads?status=${status}`);
   assert.equal(r.status, 200, `listing threads as ${person.id}: ${show(r.body)}`);
   return r.body.threads;
 }
@@ -226,13 +226,13 @@ async function threadNow(person, docId, threadId) {
 }
 
 async function seqOf(person, docId) {
-  const r = await person.api.get(`/docs/${docId}`);
+  const r = await person.api.get(`/v1/docs/${docId}`);
   assert.equal(r.status, 200, show(r.body));
   return r.body.seq;
 }
 
 async function activity(person, docId) {
-  const r = await person.api.get(`/docs/${docId}/activity`);
+  const r = await person.api.get(`/v1/docs/${docId}/activity`);
   assert.equal(r.status, 200, show(r.body));
   return r.body.events;
 }
@@ -270,7 +270,7 @@ function pdfFile(pages = ["Hello PDF"]) {
 async function importPdf(owner, pages) {
   const form = new FormData();
   form.append("file", new Blob([pdfFile(pages)], { type: "application/pdf" }), "notes.pdf");
-  const imported = await owner.api.post("/docs/import", form);
+  const imported = await owner.api.post("/v1/docs/import", form);
   assert.equal(imported.status, 201, show(imported.body));
   assert.equal(imported.body.kind, "pdf");
   return imported.body;
@@ -286,7 +286,7 @@ after(() => {
 });
 
 async function live(person, docId) {
-  const r = await person.api.post(`/docs/${docId}/live`);
+  const r = await person.api.post(`/v1/docs/${docId}/live`);
   assert.equal(r.status, 200, `a live ticket for ${person.id}: ${show(r.body)}`);
   const ydoc = new Y.Doc();
   const url = r.body.url;
@@ -459,10 +459,10 @@ async function newcomerScenario() {
     await sleep(2_000);
   }
   const api = await signIn(newcomer);
-  const me = await api.get("/me");
+  const me = await api.get("/v1/me");
   await registration(newcomer.uuid);
   await sleep(10_000);
-  const opens = await api.get(`/docs/${doc.id}`);
+  const opens = await api.get(`/v1/docs/${doc.id}`);
   return {
     newcomer,
     signedInAfterMs: Date.now() - started,
@@ -518,18 +518,18 @@ describe("anchoring a comment by quoting the text", () => {
   test("a quote that isn't there is refused with no_match, one that appears twice with not_unique", async () => {
     const owner = await carbon("quote-refusals");
     const doc = await newDoc(owner, "Alpha beta gamma.\n\nSecond paragraph with beta.\n\nSome **bold** words.\n");
-    const missing = await owner.api.post(`/docs/${doc.id}/threads`, { anchor: quote("delta"), body: "x" });
+    const missing = await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("delta"), body: "x" });
     assert.equal(missing.status, 422, show(missing.body));
     assert.equal(missing.body.error.code, "no_match");
     assert.ok(missing.body.error.hint, "a no_match says how to quote");
-    const twice = await owner.api.post(`/docs/${doc.id}/threads`, { anchor: quote("beta"), body: "x" });
+    const twice = await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("beta"), body: "x" });
     assert.equal(twice.status, 409, show(twice.body));
     assert.equal(twice.body.error.code, "not_unique");
     assert.ok(twice.body.error.hint, "a not_unique says how to quote");
-    const markdown = await owner.api.post(`/docs/${doc.id}/threads`, { anchor: quote("**bold** words"), body: "x" });
+    const markdown = await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("**bold** words"), body: "x" });
     assert.equal(markdown.status, 422, "Markdown formatting characters aren't part of the text");
     assert.equal(markdown.body.error.code, "no_match");
-    const cased = await owner.api.post(`/docs/${doc.id}/threads`, { anchor: quote("BOLD words"), body: "x" });
+    const cased = await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("BOLD words"), body: "x" });
     assert.equal(cased.body.error?.code, "no_match", "quotes are exact");
     assert.equal((await threads(owner, doc.id)).length, 0, "a refused comment leaves nothing behind");
     const plain = await comment(owner, doc.id, quote("bold words"), "the text as it reads works");
@@ -569,7 +569,7 @@ describe("anchoring a comment by quoting the text", () => {
       [{ anchor: quote("beta"), body: "x".repeat(20_001) }, 422],
     ];
     for (const [payload, status] of refusals) {
-      const r = await owner.api.post(`/docs/${doc.id}/threads`, payload);
+      const r = await owner.api.post(`/v1/docs/${doc.id}/threads`, payload);
       assert.equal(r.status, status, `${show(payload).slice(0, 120)} → ${r.status} ${show(r.body)}`);
       assert.equal(r.body.error.code, "invalid");
     }
@@ -586,11 +586,11 @@ describe("anchoring a comment by quoting the text", () => {
     const doc = await newDoc(owner, "Alpha beta gamma.\n\nKeep it short.\n");
     await share(owner, doc.id, commenter, "commenter");
     await share(owner, doc.id, writer, "editor");
-    const suggested = await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "very beta" }], suggest: true });
+    const suggested = await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "very beta" }], suggest: true });
     assert.equal(suggested.status, 200, show(suggested.body));
-    const reads = await writer.api.get(`/docs/${doc.id}/markdown`);
+    const reads = await writer.api.get(`/v1/docs/${doc.id}/markdown`);
     assert.equal(reads.body.markdown, "Alpha beta gamma.\n\nKeep it short.\n", "a pending suggestion isn't part of the doc as it reads");
-    const r = await writer.api.post(`/docs/${doc.id}/threads`, { anchor: quote("Alpha beta gamma."), body: "Quoted exactly as GET /markdown reads it" });
+    const r = await writer.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("Alpha beta gamma."), body: "Quoted exactly as GET /markdown reads it" });
     assert.equal(r.status, 201, `a Silicon quoting the doc exactly as it reads was told ${r.status} ${show(r.body.error)}`);
     assert.equal(r.body.quote, "Alpha beta gamma.");
   });
@@ -598,12 +598,12 @@ describe("anchoring a comment by quoting the text", () => {
   test("a passage across two paragraphs can be quoted as the Markdown shows it", async () => {
     const owner = await solo();
     const doc = await newDoc(owner, "Alpha beta gamma.\n\nSecond paragraph here.\n");
-    const md = (await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown;
+    const md = (await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown;
     const passage = "gamma.\n\nSecond paragraph";
     assert.ok(md.includes(passage), "the passage is exactly as GET /markdown shows it");
-    const got = answer(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: quote(passage), body: "Across two paragraphs" }));
+    const got = answer(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote(passage), body: "Across two paragraphs" }));
     // The service only finds it with one newline between the paragraphs, a form no Markdown reader ever shows.
-    const oneNewline = answer(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: quote("gamma.\nSecond paragraph"), body: "With one newline" }));
+    const oneNewline = answer(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("gamma.\nSecond paragraph"), body: "With one newline" }));
     assert.match(got, /^201/, `quoting two paragraphs as the Markdown shows them: ${got} (with a single newline: ${oneNewline})`);
   });
 
@@ -619,7 +619,7 @@ describe("anchoring a comment by quoting the text", () => {
     const answers = {};
     for (const [what, forms] of Object.entries(cases)) {
       answers[what] = [];
-      for (const form of forms) answers[what].push(answer(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: quote(form), body: `on ${what}` })));
+      for (const form of forms) answers[what].push(answer(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote(form), body: `on ${what}` })));
     }
     const quotable = Object.fromEntries(Object.entries(answers).map(([what, got]) => [what, got.some(a => a.startsWith("201"))]));
     assert.deepEqual(quotable, { "a [[doc link]]": true, "a line break": true, "inline maths": true }, `no way to quote these sentences (Markdown form, plain form): ${show(answers)}`);
@@ -635,12 +635,12 @@ describe("comments stay on their text as the doc changes", () => {
     const owner = await carbon("follow-insert");
     const doc = await newDoc(owner, "First paragraph stays.\n\nAlpha beta gamma.\n\nThird one.\n");
     const thread = await comment(owner, doc.id, quote("beta gamma"), "Keep this?");
-    let edit = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Alpha ", new: "Alpha and omega, " }] });
+    let edit = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Alpha ", new: "Alpha and omega, " }] });
     assert.equal(edit.status, 200, show(edit.body));
     let now = await threadNow(owner, doc.id, thread.id);
     assert.equal(now.current_quote, "beta gamma");
     assert.equal(now.block_index, 1);
-    edit = await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: "# A new heading\n\nFirst paragraph stays.\n\nAlpha and omega, beta gamma delta.\n\nThird one.\n" });
+    edit = await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "# A new heading\n\nFirst paragraph stays.\n\nAlpha and omega, beta gamma delta.\n\nThird one.\n" });
     assert.equal(edit.status, 200, show(edit.body));
     now = await threadNow(owner, doc.id, thread.id);
     assert.equal(now.current_quote, "beta gamma", "a whole new version that keeps the text keeps the comment on it");
@@ -653,14 +653,14 @@ describe("comments stay on their text as the doc changes", () => {
     const owner = await solo();
     const doc = await newDoc(owner, "Intro.\n\nAlpha beta gamma.\n\nEnd.\n");
     const thread = await comment(owner, doc.id, quote("beta gamma"), "Keep this?");
-    const read = (await owner.api.get(`/docs/${doc.id}/markdown`)).body;
+    const read = (await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body;
     // Meanwhile a heading goes above, and the commented paragraph's first word changes.
-    const meanwhile = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Intro.", new: "# Title\n\nIntro." }, { old: "Alpha", new: "Alfa" }] });
+    const meanwhile = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Intro.", new: "# Title\n\nIntro." }, { old: "Alpha", new: "Alfa" }] });
     assert.equal(meanwhile.status, 200, show(meanwhile.body));
     // Written from the older read: that same word differently (a conflict, so a suggestion), and the last line.
-    const put = await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("Alpha", "Omega").replace("End.", "The end."), base_seq: read.seq });
+    const put = await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("Alpha", "Omega").replace("End.", "The end."), base_seq: read.seq });
     assert.equal(put.status, 200, show(put.body));
-    const reads = (await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown;
+    const reads = (await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown;
     const now = await threadNow(owner, doc.id, thread.id);
     assert.deepEqual({ current_quote: now.current_quote, orphaned: now.orphaned, block_index: now.block_index }, { current_quote: "beta gamma", orphaned: false, block_index: 2 },
       `after the write (conflicts ${show(put.body.conflicts)}), the doc reads ${show(reads)}`);
@@ -670,7 +670,7 @@ describe("comments stay on their text as the doc changes", () => {
     const owner = await carbon("follow-inside");
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
     const thread = await comment(owner, doc.id, quote("beta gamma"), "Hmm");
-    const edit = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta gamma", new: "beta, gamma" }] });
+    const edit = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta gamma", new: "beta, gamma" }] });
     assert.equal(edit.status, 200, show(edit.body));
     const now = await threadNow(owner, doc.id, thread.id);
     assert.equal(now.current_quote, "beta, gamma");
@@ -684,7 +684,7 @@ describe("comments stay on their text as the doc changes", () => {
     const front = await comment(owner, doc.id, quote("two three"), "The front goes");
     const back = await comment(owner, doc.id, quote("five six"), "The back goes");
     const middle = await comment(owner, doc.id, quote("four"), "Untouched");
-    const edit = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "two three", new: "three" }, { old: "five six", new: "five" }] });
+    const edit = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "two three", new: "three" }, { old: "five six", new: "five" }] });
     assert.equal(edit.status, 200, show(edit.body));
     assert.equal(edit.body.markdown, "One three four five seven.\n");
     const all = await threads(owner, doc.id);
@@ -711,7 +711,7 @@ describe("comments stay on their text as the doc changes", () => {
       // A selection from "half" in the first paragraph to the end of "Second", as a live client makes it.
       const thread = await comment(owner, doc.id, { kind: "text", start: position(first, 6), end: position(second, 6), quote: "half here.\nSecond" }, "Across two paragraphs");
       assert.deepEqual([thread.current_quote, thread.orphaned, thread.block_index], ["half here.\nSecond", false, 1]);
-      const cut = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "First half here.\n\n", new: "" }] });
+      const cut = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "First half here.\n\n", new: "" }] });
       assert.equal(cut.status, 200, show(cut.body));
       assert.equal(cut.body.markdown, "Intro stays.\n\nSecond half here.\n");
       const now = await threadNow(owner, doc.id, thread.id);
@@ -727,17 +727,17 @@ describe("comments stay on their text as the doc changes", () => {
     const got = {};
     for (const decision of ["accept", "reject"]) {
       const doc = await newDoc(owner, "Alpha gamma.\n");
-      const suggested = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Alpha gamma.", new: "Alpha brand new gamma." }], suggest: true });
+      const suggested = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Alpha gamma.", new: "Alpha brand new gamma." }], suggest: true });
       assert.equal(suggested.status, 200, show(suggested.body));
       assert.equal(suggested.body.suggested, true);
-      const [pending] = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
+      const [pending] = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
       assert.ok(pending?.inserted?.includes("brand new"), show(pending));
       const thread = await comment(owner, doc.id, quote("brand new"), "On the suggested words");
       assert.deepEqual([thread.current_quote, thread.orphaned], ["brand new", false]);
-      const decided = await owner.api.post(`/docs/${doc.id}/suggestions/${pending.id}/${decision}`);
+      const decided = await owner.api.post(`/v1/docs/${doc.id}/suggestions/${pending.id}/${decision}`);
       assert.equal(decided.status, 200, show(decided.body));
       const now = await threadNow(owner, doc.id, thread.id);
-      got[decision] = { markdown: (await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown, current_quote: now.current_quote, orphaned: now.orphaned, quote: now.quote };
+      got[decision] = { markdown: (await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown, current_quote: now.current_quote, orphaned: now.orphaned, quote: now.quote };
     }
     assert.deepEqual(got, {
       accept: { markdown: "Alpha brand new gamma.\n", current_quote: "brand new", orphaned: false, quote: "brand new" },
@@ -750,7 +750,7 @@ describe("comments stay on their text as the doc changes", () => {
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
     const thread = await comment(owner, doc.id, quote("beta gamma"), "Emphasise?");
     for (const [old, now] of [["beta gamma", "**beta gamma**"], ["**beta gamma**", "*beta gamma*"]]) {
-      const edit = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old, new: now }] });
+      const edit = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old, new: now }] });
       assert.equal(edit.status, 200, show(edit.body));
       const placed = await threadNow(owner, doc.id, thread.id);
       assert.deepEqual([placed.current_quote, placed.orphaned, placed.block_index], ["beta gamma", false, 0], `after ${old} → ${now}`);
@@ -763,7 +763,7 @@ describe("comments stay on their text as the doc changes", () => {
     for (const [what, prefix] of [["a heading", "## "], ["a list item", "- "], ["a quote", "> "], ["a checklist item", "- [ ] "]]) {
       const doc = await newDoc(owner, "Intro.\n\nAlpha beta gamma.\n\nEnd.\n");
       const thread = await comment(owner, doc.id, quote("beta gamma"), `Fine as ${what}?`);
-      const edit = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Alpha beta gamma.", new: `${prefix}Alpha beta gamma.` }] });
+      const edit = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Alpha beta gamma.", new: `${prefix}Alpha beta gamma.` }] });
       assert.equal(edit.status, 200, show(edit.body));
       assert.ok(edit.body.markdown.includes(`${prefix}Alpha beta gamma.`), edit.body.markdown);
       const placed = await threadNow(owner, doc.id, thread.id);
@@ -782,14 +782,14 @@ describe("comments stay on their text as the doc changes", () => {
       await share(owner, doc.id, writer, "editor");
       const thread = await comment(owner, doc.id, quote("commented paragraph"), "Keep this one");
       const before = await seqOf(owner, doc.id);
-      const cut = await writer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "\n\nThe commented paragraph.", new: "" }] });
+      const cut = await writer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "\n\nThe commented paragraph.", new: "" }] });
       assert.equal(cut.status, 200, show(cut.body));
       assert.equal((await threadNow(owner, doc.id, thread.id)).orphaned, true, "the Silicon deleted the paragraph");
       const back = how === "restore-version"
-        ? await owner.api.post(`/docs/${doc.id}/restore-version`, { seq: before })
-        : await owner.api.post(`/docs/${doc.id}/undo`, { account: writer.id, since: before });
+        ? await owner.api.post(`/v1/docs/${doc.id}/restore-version`, { seq: before })
+        : await owner.api.post(`/v1/docs/${doc.id}/undo`, { account: writer.id, since: before });
       assert.equal(back.status, 200, `${how}: ${show(back.body)}`);
-      assert.equal((await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown, "Keep this.\n\nThe commented paragraph.\n\nThe end.\n", `${how} brought the paragraph back`);
+      assert.equal((await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown, "Keep this.\n\nThe commented paragraph.\n\nThe end.\n", `${how} brought the paragraph back`);
       const placed = await threadNow(owner, doc.id, thread.id);
       got[how] = { current_quote: placed.current_quote, orphaned: placed.orphaned, block_index: placed.block_index };
     }
@@ -803,13 +803,13 @@ describe("comments stay on their text as the doc changes", () => {
     const doc = await newDoc(owner, original);
     const thread = await comment(owner, doc.id, quote("Commented passage"), "Original occurrence");
     const before = await seqOf(owner, doc.id);
-    assert.equal((await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{old: "After.", new: "After.\n\nCommented passage."}] })).status, 200);
-    assert.equal((await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{old: "Before.\n\nCommented passage.\n\nAfter.", new: "Before.\n\nAfter."}] })).status, 200);
+    assert.equal((await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{old: "After.", new: "After.\n\nCommented passage."}] })).status, 200);
+    assert.equal((await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{old: "Before.\n\nCommented passage.\n\nAfter.", new: "Before.\n\nAfter."}] })).status, 200);
     assert.equal((await threadNow(owner,doc.id,thread.id)).orphaned,true,"the other copy is not the original passage");
-    assert.equal((await owner.api.put(`/docs/${doc.id}/markdown`, {markdown:original})).status,200);
+    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/markdown`, {markdown:original})).status,200);
     assert.equal((await threadNow(owner,doc.id,thread.id)).orphaned,true,"ordinary retyping does not restore a deleted comment");
-    assert.equal((await owner.api.put(`/docs/${doc.id}/markdown`, {markdown:"Before.\n\nAfter.\n"})).status,200);
-    assert.equal((await owner.api.post(`/docs/${doc.id}/restore-version`, {seq:before})).status,200);
+    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/markdown`, {markdown:"Before.\n\nAfter.\n"})).status,200);
+    assert.equal((await owner.api.post(`/v1/docs/${doc.id}/restore-version`, {seq:before})).status,200);
     const restored = await threadNow(owner,doc.id,thread.id);
     assert.deepEqual([restored.orphaned,restored.current_quote,restored.block_index],[false,"Commented passage",1]);
     const browser = await live(owner,doc.id);
@@ -826,7 +826,7 @@ describe("comments stay on their text as the doc changes", () => {
     await share(owner, doc.id, commenter, "commenter");
     const thread = await comment(commenter, doc.id, quote("beta gamma"), "Is this right?");
     await reply(owner, thread.id, "Let me check.");
-    const edit = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta gamma", new: "" }] });
+    const edit = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta gamma", new: "" }] });
     assert.equal(edit.status, 200, show(edit.body));
     const now = await threadNow(commenter, doc.id, thread.id);
     assert.equal(now.orphaned, true);
@@ -836,7 +836,7 @@ describe("comments stay on their text as the doc changes", () => {
     assert.deepEqual(now.comments.map(c => c.body), ["Is this right?", "Let me check."]);
     const open = await threads(commenter, doc.id, "open");
     assert.ok(open.some(t => t.id === thread.id), "an orphaned thread is still an open thread");
-    const md = await commenter.api.get(`/docs/${doc.id}/markdown?comments=inline`);
+    const md = await commenter.api.get(`/v1/docs/${doc.id}/markdown?comments=inline`);
     assert.equal(md.status, 200, show(md.body));
     assert.ok(md.body.markdown.includes(`[!comment ${thread.id} by ${commenter.id} on "beta gamma"]`), md.body.markdown);
   });
@@ -884,9 +884,9 @@ describe("comments stay on their text as the doc changes", () => {
     const passerby = await carbon("live-reader-p");
     const doc = await newDoc(owner, "Alpha beta gamma delta.\n\nSecond paragraph stays.\n");
     await share(owner, doc.id, commenter, "commenter");
-    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "comment" })).status, 200);
+    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "comment" })).status, 200);
     // Text deleted before they connect: it's in the doc's history, which readers below editor aren't given.
-    const cut = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta ", new: "" }] });
+    const cut = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta ", new: "" }] });
     assert.equal(cut.status, 200, show(cut.body));
     const made = [];
     for (const person of [commenter, passerby]) {
@@ -1008,7 +1008,7 @@ describe("comments stay on their text as the doc changes", () => {
       const placed = [image, area].map(t => ({ orphaned: t.orphaned, block_index: t.block_index }));
       assert.deepEqual(placed, [{ orphaned: false, block_index: 1 }, { orphaned: false, block_index: 1 }],
         `image comments made the web editor's way (the position before the image) are reported as on deleted text, in no block: ${show({ placed, anchor: image.anchor })}`);
-      const md = (await owner.api.get(`/docs/${doc.id}/markdown?comments=inline`)).body.markdown;
+      const md = (await owner.api.get(`/v1/docs/${doc.id}/markdown?comments=inline`)).body.markdown;
       assert.ok(md.indexOf(image.id) < md.indexOf("After."), `a Silicon reading with comments sees the image's comment by the image:\n${md}`);
     } finally {
       client.close();
@@ -1029,7 +1029,7 @@ describe("comments stay on their text as the doc changes", () => {
         "a section of another doc": { kind: "block", start: position(text, 0) },
       };
       const got = {};
-      for (const [what, anchor] of Object.entries(anchors)) got[what] = answer(await owner.api.post(`/docs/${here.id}/threads`, { anchor, body: what }));
+      for (const [what, anchor] of Object.entries(anchors)) got[what] = answer(await owner.api.post(`/v1/docs/${here.id}/threads`, { anchor, body: what }));
       const refusedAll = Object.fromEntries(Object.entries(got).map(([what, a]) => [what, /^4\d\d/.test(a) ? "refused" : a]));
       assert.deepEqual(refusedAll, Object.fromEntries(Object.keys(anchors).map(what => [what, "refused"])), "positions that point nowhere in this doc made threads");
     } finally {
@@ -1046,7 +1046,7 @@ describe("comments stay on their text as the doc changes", () => {
       const view = editorView(client.fragment);
       const unquoted = await comment(owner, doc.id, { kind: "text", start: position(text, 6), end: position(text, 10) }, "No quote sent");
       const section = await comment(owner, doc.id, { kind: "block", start: view.section(1).start }, "A section; docs/api.md makes its quote optional");
-      const misquoted = await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", start: position(text, 11), end: position(text, 16), quote: "the launch is cancelled" }, body: "Misquoted" });
+      const misquoted = await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", start: position(text, 11), end: position(text, 16), quote: "the launch is cancelled" }, body: "Misquoted" });
       // The text and the section are deleted: each thread should still show the text it was on.
       await liveChange(owner, doc.id, () => client.ydoc.transact(() => {
         text.delete(6, 4);
@@ -1075,9 +1075,9 @@ describe("comments stay on their text as the doc changes", () => {
     assert.deepEqual(thread.anchor.rect, rect);
     assert.equal(thread.orphaned, false);
     assert.equal(thread.block_index, null);
-    const noPage = await owner.api.post(`/docs/${pdf.id}/threads`, { anchor: { kind: "pdf", rect: { x: 0.1, y: 0.2, w: 0.3, h: 0.1 } }, body: "x" });
+    const noPage = await owner.api.post(`/v1/docs/${pdf.id}/threads`, { anchor: { kind: "pdf", rect: { x: 0.1, y: 0.2, w: 0.3, h: 0.1 } }, body: "x" });
     assert.equal(noPage.status, 422, show(noPage.body));
-    const quoted = await owner.api.post(`/docs/${pdf.id}/threads`, { anchor: quote("Hello PDF"), body: "x" });
+    const quoted = await owner.api.post(`/v1/docs/${pdf.id}/threads`, { anchor: quote("Hello PDF"), body: "x" });
     assert.equal(quoted.status, 422, "a PDF shown as it is has no live text to quote");
     const listed = await threads(owner, pdf.id);
     assert.deepEqual(listed.map(t => t.id), [thread.id]);
@@ -1111,7 +1111,7 @@ describe("comments stay on their text as the doc changes", () => {
       };
       const got = {};
       for (const [what, [id, anchor]] of Object.entries(attempts)) {
-        const r = await owner.api.post(`/docs/${id}/threads`, { anchor, body: what });
+        const r = await owner.api.post(`/v1/docs/${id}/threads`, { anchor, body: what });
         got[what] = refused(r) ? "refused" : `${r.status}, stored ${show(r.body.anchor?.rect)}`;
       }
       assert.deepEqual(got, Object.fromEntries(Object.keys(attempts).map(what => [what, "refused"])), "areas that can't be drawn were stored");
@@ -1140,9 +1140,9 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     await reply(owner, thread.id, "Thanks both.");
     const now = await threadNow(owner, doc.id, thread.id);
     assert.deepEqual(now.comments.map(c => [c.author.id, c.body]), [[commenter.id, "Is beta right?"], [writer.id, "Yes, it is."], [owner.id, "Thanks both."]]);
-    const missing = await owner.api.post("/threads/t_doesnotexist0000000/comments", { body: "x" });
+    const missing = await owner.api.post("/v1/threads/t_doesnotexist0000000/comments", { body: "x" });
     assert.equal(missing.status, 404);
-    const empty = await owner.api.post(`/threads/${thread.id}/comments`, { body: " \n " });
+    const empty = await owner.api.post(`/v1/threads/${thread.id}/comments`, { body: " \n " });
     assert.equal(empty.status, 422);
   });
 
@@ -1154,7 +1154,7 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const thread = await comment(owner, doc.id, quote("beta"), "React to me");
     const id = thread.comments[0].id;
     const react = async (who, emoji) => {
-      const r = await who.api.post(`/comments/${id}/reactions`, { emoji });
+      const r = await who.api.post(`/v1/comments/${id}/reactions`, { emoji });
       assert.equal(r.status, 200, show(r.body));
       return r.body.reactions.map(g => [g.emoji, g.accounts.map(a => a.id)]);
     };
@@ -1165,10 +1165,10 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const listed = (await threadNow(owner, doc.id, thread.id)).comments[0].reactions;
     assert.deepEqual(listed.map(g => [g.emoji, g.accounts.length]), [["👍", 1], ["🎉", 1]]);
     for (const emoji of ["", "   ", "😀".repeat(17)]) {
-      const r = await owner.api.post(`/comments/${id}/reactions`, { emoji });
+      const r = await owner.api.post(`/v1/comments/${id}/reactions`, { emoji });
       assert.equal(r.status, 422, `${show(emoji)} → ${r.status}`);
     }
-    const missing = await owner.api.post("/comments/c_doesnotexist0000000/reactions", { emoji: "👍" });
+    const missing = await owner.api.post("/v1/comments/c_doesnotexist0000000/reactions", { emoji: "👍" });
     assert.equal(missing.status, 404);
   });
 
@@ -1178,7 +1178,7 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const thread = await comment(owner, doc.id, quote("beta"), "React to me");
     const got = {};
     for (const emoji of ["lol", "<b>x</b>", "@si:x"]) {
-      const r = await owner.api.post(`/comments/${thread.comments[0].id}/reactions`, { emoji });
+      const r = await owner.api.post(`/v1/comments/${thread.comments[0].id}/reactions`, { emoji });
       got[emoji] = r.status;
     }
     assert.deepEqual(got, { lol: 422, "<b>x</b>": 422, "@si:x": 422 }, "text that isn't an emoji was taken as a reaction");
@@ -1191,15 +1191,15 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     await share(owner, doc.id, commenter, "commenter");
     const thread = await comment(commenter, doc.id, quote("beta"), "First words");
     const id = thread.comments[0].id;
-    let r = await commenter.api.patch(`/comments/${id}`, { body: "Second words" });
+    let r = await commenter.api.patch(`/v1/comments/${id}`, { body: "Second words" });
     assert.equal(r.status, 200, show(r.body));
     assert.equal(r.body.body, "Second words");
     assert.ok(r.body.edited_at, "an edited comment says when");
-    r = await commenter.api.patch(`/comments/${id}`, { body: "Third words" });
+    r = await commenter.api.patch(`/v1/comments/${id}`, { body: "Third words" });
     assert.equal(r.status, 200);
-    const byOwner = await owner.api.patch(`/comments/${id}`, { body: "The owner's words" });
+    const byOwner = await owner.api.patch(`/v1/comments/${id}`, { body: "The owner's words" });
     assert.equal(byOwner.status, 403, "not even the doc's owner can rewrite someone's comment");
-    const empty = await commenter.api.patch(`/comments/${id}`, { body: "  " });
+    const empty = await commenter.api.patch(`/v1/comments/${id}`, { body: "  " });
     assert.equal(empty.status, 422);
     const now = await threadNow(owner, doc.id, thread.id);
     assert.equal(now.comments[0].body, "Third words");
@@ -1218,16 +1218,16 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const editorsReply = await reply(editor, thread.id, "Editor's words");
     const ownersReply = await reply(owner, thread.id, "Owner's words");
 
-    assert.equal((await commenter.api.del(`/comments/${editorsReply.id}`)).status, 403, "a commenter can't delete someone else's comment");
-    assert.equal((await editor.api.del(`/comments/${thread.comments[0].id}`)).status, 403, "an editor can't delete someone else's comment");
-    assert.equal((await commenter.api.del(`/comments/${thread.comments[0].id}`)).status, 204, "the author can");
-    assert.equal((await owner.api.del(`/comments/${editorsReply.id}`)).status, 204, "the doc's owner can");
-    assert.equal((await owner.api.del(`/comments/${editorsReply.id}`)).status, 204, "deleting twice is fine");
+    assert.equal((await commenter.api.del(`/v1/comments/${editorsReply.id}`)).status, 403, "a commenter can't delete someone else's comment");
+    assert.equal((await editor.api.del(`/v1/comments/${thread.comments[0].id}`)).status, 403, "an editor can't delete someone else's comment");
+    assert.equal((await commenter.api.del(`/v1/comments/${thread.comments[0].id}`)).status, 204, "the author can");
+    assert.equal((await owner.api.del(`/v1/comments/${editorsReply.id}`)).status, 204, "the doc's owner can");
+    assert.equal((await owner.api.del(`/v1/comments/${editorsReply.id}`)).status, 204, "deleting twice is fine");
 
     const now = await threadNow(owner, doc.id, thread.id);
     assert.deepEqual(now.comments.map(c => [c.deleted, c.body]), [[true, ""], [true, ""], [false, "Owner's words"]]);
     assert.equal(now.status, "open");
-    const edit = await editor.api.patch(`/comments/${editorsReply.id}`, { body: "Back again" });
+    const edit = await editor.api.patch(`/v1/comments/${editorsReply.id}`, { body: "Back again" });
     assert.equal(edit.status, 409, "a deleted comment can't be edited");
 
     const events = (await activity(owner, doc.id)).filter(e => e.kind === "comment.deleted");
@@ -1250,10 +1250,10 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
     const thread = await comment(owner, doc.id, quote("beta"), "Soon gone");
     const id = thread.comments[0].id;
-    assert.equal((await owner.api.del(`/comments/${id}`)).status, 204);
-    const edit = await owner.api.patch(`/comments/${id}`, { body: "Back" });
+    assert.equal((await owner.api.del(`/v1/comments/${id}`)).status, 204);
+    const edit = await owner.api.patch(`/v1/comments/${id}`, { body: "Back" });
     assert.equal(edit.status, 409, "editing a deleted comment is refused");
-    const react = await owner.api.post(`/comments/${id}/reactions`, { emoji: "👍" });
+    const react = await owner.api.post(`/v1/comments/${id}/reactions`, { emoji: "👍" });
     const shown = (await threadNow(owner, doc.id, thread.id)).comments[0];
     assert.equal(react.status, 409, `reacting to a deleted comment: ${react.status}; it now shows ${show({ deleted: shown.deleted, body: shown.body, reactions: shown.reactions.map(g => g.emoji) })}`);
   });
@@ -1264,7 +1264,7 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const thread = await comment(owner, doc.id, quote("beta"), "draft 0");
     const id = thread.comments[0].id;
     const bodies = [1, 2, 3, 4, 5].map(n => `draft ${n}`);
-    const answers = await Promise.all(bodies.map(body => owner.api.patch(`/comments/${id}`, { body })));
+    const answers = await Promise.all(bodies.map(body => owner.api.patch(`/v1/comments/${id}`, { body })));
     assert.deepEqual(answers.map(r => r.status), [200, 200, 200, 200, 200], "every edit was accepted");
     const current = (await threadNow(owner, doc.id, thread.id)).comments[0].body;
     const kept = (await sql(`select body from comment_revisions where comment_id = '${safeId(id)}' order by replaced_at`)).map(([body]) => body);
@@ -1283,9 +1283,9 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const answered = await reply(ann, thread.id, "And this too");
     await settle(owner, ann, editor);
     const seen = await mark(ann);
-    const resolved = await Promise.all([owner.api.post(`/threads/${thread.id}/resolve`), editor.api.post(`/threads/${thread.id}/resolve`)]);
+    const resolved = await Promise.all([owner.api.post(`/v1/threads/${thread.id}/resolve`), editor.api.post(`/v1/threads/${thread.id}/resolve`)]);
     assert.deepEqual(resolved.map(r => r.status), [200, 200]);
-    const deleted = await Promise.all([owner.api.del(`/comments/${answered.id}`), ann.api.del(`/comments/${answered.id}`)]);
+    const deleted = await Promise.all([owner.api.del(`/v1/comments/${answered.id}`), ann.api.del(`/v1/comments/${answered.id}`)]);
     assert.deepEqual(deleted.map(r => r.status), [204, 204]);
     await settle(ann);
     const events = await activity(owner, doc.id);
@@ -1309,7 +1309,7 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const first = thread.comments[0].id;
     const [replies, reacted, opened] = await Promise.all([
       Promise.all([bob, cat, owner].map(p => reply(p, thread.id, `${p.id} at once`))),
-      Promise.all(everyone.map(p => p.api.post(`/comments/${first}/reactions`, { emoji: "👍" }))),
+      Promise.all(everyone.map(p => p.api.post(`/v1/comments/${first}/reactions`, { emoji: "👍" }))),
       Promise.all([bob, cat].map(p => comment(p, doc.id, quote("Second paragraph."), `${p.id} also here`))),
     ]);
     assert.ok(reacted.every(r => r.status === 200), show(reacted.map(r => r.status)));
@@ -1336,29 +1336,29 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     await share(owner, doc.id, commenter, "commenter");
     const thread = await comment(owner, doc.id, quote("beta"), "Settle this");
     const other = await comment(owner, doc.id, quote("Second"), "Still open");
-    let r = await commenter.api.post(`/threads/${thread.id}/resolve`);
+    let r = await commenter.api.post(`/v1/threads/${thread.id}/resolve`);
     assert.equal(r.status, 200, show(r.body));
     assert.equal(r.body.status, "resolved");
     assert.equal(r.body.resolved_by.id, commenter.id);
     assert.ok(r.body.resolved_at);
-    const ids = async status => (await commenter.api.get(`/docs/${doc.id}/threads${status ? `?status=${status}` : ""}`)).body.threads.map(t => t.id);
+    const ids = async status => (await commenter.api.get(`/v1/docs/${doc.id}/threads${status ? `?status=${status}` : ""}`)).body.threads.map(t => t.id);
     assert.deepEqual(await ids(), [other.id], "the list shows open threads by default");
     assert.deepEqual(await ids("open"), [other.id]);
     assert.deepEqual(await ids("resolved"), [thread.id]);
     assert.deepEqual(sorted(await ids("all")), sorted([thread.id, other.id]));
-    r = await owner.api.post(`/threads/${thread.id}/resolve`);
+    r = await owner.api.post(`/v1/threads/${thread.id}/resolve`);
     assert.equal(r.status, 200);
     assert.equal(r.body.resolved_by.id, commenter.id, "resolving a resolved thread changes nothing");
-    r = await owner.api.post(`/threads/${thread.id}/reopen`);
+    r = await owner.api.post(`/v1/threads/${thread.id}/reopen`);
     assert.equal(r.status, 200);
     assert.equal(r.body.status, "open");
     assert.equal(r.body.resolved_by, null);
     assert.deepEqual(sorted(await ids("open")), sorted([thread.id, other.id]));
     const kinds = (await activity(owner, doc.id)).filter(e => e.kind.startsWith("thread.")).map(e => [e.kind, e.actor.id]);
     assert.deepEqual(kinds, [["thread.reopened", owner.id], ["thread.resolved", commenter.id]], "the history keeps resolving and reopening, once each");
-    assert.equal((await owner.api.get(`/docs/${doc.id}/threads?status=bogus`)).status, 422);
-    assert.equal((await owner.api.post("/threads/t_doesnotexist0000000/resolve")).status, 404);
-    assert.equal((await owner.api.post("/threads/t_doesnotexist0000000/reopen")).status, 404);
+    assert.equal((await owner.api.get(`/v1/docs/${doc.id}/threads?status=bogus`)).status, 422);
+    assert.equal((await owner.api.post("/v1/threads/t_doesnotexist0000000/resolve")).status, 404);
+    assert.equal((await owner.api.post("/v1/threads/t_doesnotexist0000000/reopen")).status, 404);
   });
 
   test("the thread list is in document order, threads whose block is gone at the end", async () => {
@@ -1369,7 +1369,7 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const one = await comment(owner, doc.id, quote("One"), "1");
     const two = await comment(owner, doc.id, quote("Two"), "2");
     assert.deepEqual((await threads(owner, doc.id, "open")).map(t => t.comments[0].body), ["gone", "1", "2", "3"]);
-    const edit = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Zero goes away.\n\n", new: "" }] });
+    const edit = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Zero goes away.\n\n", new: "" }] });
     assert.equal(edit.status, 200, show(edit.body));
     const listed = await threads(owner, doc.id, "open");
     assert.deepEqual(listed.map(t => t.comments[0].body), ["1", "2", "3", "gone"]);
@@ -1397,10 +1397,10 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const open = await comment(commenter, doc.id, quote("Second para"), "Shorter please");
     const answered = await reply(owner, open.id, "Will do");
     const removed = await reply(commenter, open.id, "Oops");
-    assert.equal((await commenter.api.del(`/comments/${removed.id}`)).status, 204);
+    assert.equal((await commenter.api.del(`/v1/comments/${removed.id}`)).status, 204);
     const done = await comment(commenter, doc.id, quote("First para"), "Resolved one");
-    await owner.api.post(`/threads/${done.id}/resolve`);
-    const r = await commenter.api.get(`/docs/${doc.id}/markdown?comments=inline`);
+    await owner.api.post(`/v1/threads/${done.id}/resolve`);
+    const r = await commenter.api.get(`/v1/docs/${doc.id}/markdown?comments=inline`);
     assert.equal(r.status, 200, show(r.body));
     const md = r.body.markdown;
     const note = `> [!comment ${open.id} by ${commenter.id} on "Second para"] Shorter please`;
@@ -1409,7 +1409,7 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     assert.ok(md.includes(`> ↳ ${commenter.id}: (deleted)`), md);
     assert.ok(md.indexOf("Second para here.") < md.indexOf(note) && md.indexOf(note) < md.indexOf("Third para here."), `the note sits after its paragraph:\n${md}`);
     assert.ok(!md.includes(done.id), "resolved threads aren't shown");
-    assert.ok(!(await commenter.api.get(`/docs/${doc.id}/markdown`)).body.markdown.includes("[!comment"), "comments only show when asked for");
+    assert.ok(!(await commenter.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown.includes("[!comment"), "comments only show when asked for");
     assert.ok(answered.id);
   });
 
@@ -1430,7 +1430,7 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     } finally {
       client.close();
     }
-    const md = (await owner.api.get(`/docs/${doc.id}/markdown?comments=inline`)).body.markdown;
+    const md = (await owner.api.get(`/v1/docs/${doc.id}/markdown?comments=inline`)).body.markdown;
     const lines = md.split(/\r\n|\r|\n/);
     const notes = lines.filter(l => l.startsWith("> [!comment")).map(l => l.match(/^> \[!comment (\S+) by (\S+)/)?.slice(1).join(" by "));
     const replies = lines.filter(l => l.startsWith("> ↳")).map(l => l.match(/^> ↳ (\S+): /)?.[1]);
@@ -1444,10 +1444,10 @@ describe("replies, reactions, edits, deletes and resolving", () => {
     const thread = await comment(owner, doc.id, quote("Second para"), "Shorter please");
     await reply(owner, thread.id, "Noted");
     // A Silicon reads the doc with its comments (`write cat --comments --json`), changes a word, and writes it back.
-    const read = (await owner.api.get(`/docs/${doc.id}/markdown?comments=inline`)).body;
+    const read = (await owner.api.get(`/v1/docs/${doc.id}/markdown?comments=inline`)).body;
     assert.ok(read.markdown.includes(`[!comment ${thread.id}`), read.markdown);
-    const put = await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("First para here.", "First paragraph here."), base_seq: read.seq });
-    const now = (await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown;
+    const put = await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("First para here.", "First paragraph here."), base_seq: read.seq });
+    const now = (await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown;
     // Either the notes are recognised as the comments they are, or the write is refused; never doc text.
     const fine = put.status === 200 ? now === "First paragraph here.\n\nSecond para here.\n" : refused(put) && now === "First para here.\n\nSecond para here.\n";
     assert.ok(fine, `PUT answered ${put.status} ${show(put.body.error ?? null)}, and the doc now reads ${show(now)}: the comment notes became text in the doc, which viewers (who can't see comments) now read`);
@@ -1470,13 +1470,13 @@ describe("replies, reactions, edits, deletes and resolving", () => {
         await eventually(`a threads event after ${what}`, async () => ({ ok: count() > before, value: client.events.slice(-3) }), { timeout: 5_000, every: 50 });
         return r.body;
       };
-      const thread = await expectEvent("a new thread", () => commenter.api.post(`/docs/${doc.id}/threads`, { anchor: quote("beta"), body: "Hi" }));
-      const answered = await expectEvent("a reply", () => owner.api.post(`/threads/${thread.id}/comments`, { body: "Hello" }));
-      await expectEvent("a reaction", () => commenter.api.post(`/comments/${answered.id}/reactions`, { emoji: "👍" }));
-      await expectEvent("an edit", () => owner.api.patch(`/comments/${answered.id}`, { body: "Hello again" }));
-      await expectEvent("resolving", () => owner.api.post(`/threads/${thread.id}/resolve`));
-      await expectEvent("reopening", () => commenter.api.post(`/threads/${thread.id}/reopen`));
-      await expectEvent("a delete", () => owner.api.del(`/comments/${answered.id}`));
+      const thread = await expectEvent("a new thread", () => commenter.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("beta"), body: "Hi" }));
+      const answered = await expectEvent("a reply", () => owner.api.post(`/v1/threads/${thread.id}/comments`, { body: "Hello" }));
+      await expectEvent("a reaction", () => commenter.api.post(`/v1/comments/${answered.id}/reactions`, { emoji: "👍" }));
+      await expectEvent("an edit", () => owner.api.patch(`/v1/comments/${answered.id}`, { body: "Hello again" }));
+      await expectEvent("resolving", () => owner.api.post(`/v1/threads/${thread.id}/resolve`));
+      await expectEvent("reopening", () => commenter.api.post(`/v1/threads/${thread.id}/reopen`));
+      await expectEvent("a delete", () => owner.api.del(`/v1/comments/${answered.id}`));
       assert.ok(client.events.filter(e => e.type === "threads").every(e => Object.keys(e).length === 1), `a viewer's events carry no comment text: ${show(client.events.filter(e => e.type === "threads"))}`);
     } finally {
       client.close();
@@ -1497,22 +1497,22 @@ describe("who can see and add comments", () => {
     const thread = await comment(owner, doc.id, quote("beta"), "Private note");
     const id = thread.comments[0].id;
     const calls = {
-      "list threads": () => viewer.api.get(`/docs/${doc.id}/threads`),
-      "list resolved threads": () => viewer.api.get(`/docs/${doc.id}/threads?status=all`),
-      "read with comments": () => viewer.api.get(`/docs/${doc.id}/markdown?comments=inline`),
-      comment: () => viewer.api.post(`/docs/${doc.id}/threads`, { anchor: quote("gamma"), body: "x" }),
-      reply: () => viewer.api.post(`/threads/${thread.id}/comments`, { body: "x" }),
-      react: () => viewer.api.post(`/comments/${id}/reactions`, { emoji: "👍" }),
-      edit: () => viewer.api.patch(`/comments/${id}`, { body: "x" }),
-      delete: () => viewer.api.del(`/comments/${id}`),
-      resolve: () => viewer.api.post(`/threads/${thread.id}/resolve`),
-      reopen: () => viewer.api.post(`/threads/${thread.id}/reopen`),
+      "list threads": () => viewer.api.get(`/v1/docs/${doc.id}/threads`),
+      "list resolved threads": () => viewer.api.get(`/v1/docs/${doc.id}/threads?status=all`),
+      "read with comments": () => viewer.api.get(`/v1/docs/${doc.id}/markdown?comments=inline`),
+      comment: () => viewer.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("gamma"), body: "x" }),
+      reply: () => viewer.api.post(`/v1/threads/${thread.id}/comments`, { body: "x" }),
+      react: () => viewer.api.post(`/v1/comments/${id}/reactions`, { emoji: "👍" }),
+      edit: () => viewer.api.patch(`/v1/comments/${id}`, { body: "x" }),
+      delete: () => viewer.api.del(`/v1/comments/${id}`),
+      resolve: () => viewer.api.post(`/v1/threads/${thread.id}/resolve`),
+      reopen: () => viewer.api.post(`/v1/threads/${thread.id}/reopen`),
     };
     for (const [what, call] of Object.entries(calls)) {
       const r = await call();
       assert.equal(r.status, 403, `a viewer could ${what}: ${r.status} ${show(r.body)}`);
     }
-    const md = await viewer.api.get(`/docs/${doc.id}/markdown`);
+    const md = await viewer.api.get(`/v1/docs/${doc.id}/markdown`);
     assert.equal(md.status, 200, "the viewer can still read the doc");
     assert.ok(!md.body.markdown.includes("Private note"), "the doc's Markdown doesn't carry its comments");
     const now = await threadNow(owner, doc.id, thread.id);
@@ -1527,13 +1527,13 @@ describe("who can see and add comments", () => {
     const thread = await comment(owner, doc.id, quote("beta"), "Private");
     const id = thread.comments[0].id;
     const calls = who => ({
-      list: () => who.get(`/docs/${doc.id}/threads`),
-      comment: () => who.post(`/docs/${doc.id}/threads`, { anchor: quote("gamma"), body: "x" }),
-      reply: () => who.post(`/threads/${thread.id}/comments`, { body: "x" }),
-      react: () => who.post(`/comments/${id}/reactions`, { emoji: "👍" }),
-      edit: () => who.patch(`/comments/${id}`, { body: "x" }),
-      delete: () => who.del(`/comments/${id}`),
-      resolve: () => who.post(`/threads/${thread.id}/resolve`),
+      list: () => who.get(`/v1/docs/${doc.id}/threads`),
+      comment: () => who.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("gamma"), body: "x" }),
+      reply: () => who.post(`/v1/threads/${thread.id}/comments`, { body: "x" }),
+      react: () => who.post(`/v1/comments/${id}/reactions`, { emoji: "👍" }),
+      edit: () => who.patch(`/v1/comments/${id}`, { body: "x" }),
+      delete: () => who.del(`/v1/comments/${id}`),
+      resolve: () => who.post(`/v1/threads/${thread.id}/resolve`),
     });
     for (const [what, call] of Object.entries(calls(stranger.api))) assert.equal((await call()).status, 404, `a stranger's ${what}`);
     for (const [what, call] of Object.entries(calls(anonymous))) assert.equal((await call()).status, 401, `an anonymous ${what}`);
@@ -1543,20 +1543,20 @@ describe("who can see and add comments", () => {
     const owner = await carbon("perm-public");
     const passerby = await carbon("perm-passerby");
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
-    const setPublic = async access => assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access })).status, 200);
+    const setPublic = async access => assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access })).status, 200);
     await setPublic("view");
-    assert.equal((await passerby.api.get(`/docs/${doc.id}/threads`)).status, 403, "viewing through the link doesn't show comments");
-    assert.equal((await passerby.api.post(`/docs/${doc.id}/threads`, { anchor: quote("beta"), body: "x" })).status, 403);
-    assert.equal((await anonymous.get(`/docs/${doc.id}/markdown`)).status, 200, "reading a public doc needs no sign-in");
+    assert.equal((await passerby.api.get(`/v1/docs/${doc.id}/threads`)).status, 403, "viewing through the link doesn't show comments");
+    assert.equal((await passerby.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("beta"), body: "x" })).status, 403);
+    assert.equal((await anonymous.get(`/v1/docs/${doc.id}/markdown`)).status, 200, "reading a public doc needs no sign-in");
     await setPublic("comment");
     const thread = await comment(passerby, doc.id, quote("beta"), "Through the link");
     assert.equal(thread.created_by.id, passerby.id);
-    assert.equal((await passerby.api.get(`/docs/${doc.id}/threads`)).status, 200);
+    assert.equal((await passerby.api.get(`/v1/docs/${doc.id}/threads`)).status, 200);
     await reply(owner, thread.id, "Welcome");
-    assert.equal((await anonymous.post(`/docs/${doc.id}/threads`, { anchor: quote("gamma"), body: "x" })).status, 401, "commenting through the link needs signing in");
-    assert.equal((await anonymous.get(`/docs/${doc.id}/threads`)).status, 401);
+    assert.equal((await anonymous.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("gamma"), body: "x" })).status, 401, "commenting through the link needs signing in");
+    assert.equal((await anonymous.get(`/v1/docs/${doc.id}/threads`)).status, 401);
     await setPublic("none");
-    assert.equal((await passerby.api.get(`/docs/${doc.id}/threads`)).status, 404, "a private doc again: the link stops working");
+    assert.equal((await passerby.api.get(`/v1/docs/${doc.id}/threads`)).status, 404, "a private doc again: the link stops working");
   });
 
   test("commenters, editors and folder members can comment; removing someone takes it all away", async () => {
@@ -1564,23 +1564,23 @@ describe("who can see and add comments", () => {
     const commenter = await carbon("perm-roles-c");
     const editor = await silicon("perm-roles-e");
     const member = await carbon("perm-roles-f");
-    const folder = await owner.api.post("/folders", { name: `Shared ${unique()}` });
+    const folder = await owner.api.post("/v1/folders", { name: `Shared ${unique()}` });
     assert.equal(folder.status, 201, show(folder.body));
     const doc = await newDoc(owner, "Alpha beta gamma delta.\n", { folder_id: folder.body.id });
     const commenterShare = await share(owner, doc.id, commenter, "commenter");
     await share(owner, doc.id, editor, "editor");
-    const folderShare = await owner.api.post(`/folders/${folder.body.id}/sharing`, { to: member.id, role: "commenter" });
+    const folderShare = await owner.api.post(`/v1/folders/${folder.body.id}/sharing`, { to: member.id, role: "commenter" });
     assert.equal(folderShare.status, 201, show(folderShare.body));
     const mine = await comment(commenter, doc.id, quote("Alpha"), "From a commenter");
     await comment(editor, doc.id, quote("beta"), "From a Silicon editor");
     await comment(member, doc.id, quote("gamma"), "From a folder member");
     assert.equal((await threads(owner, doc.id)).length, 3);
-    assert.equal((await owner.api.del(`/docs/${doc.id}/sharing/${commenterShare.id}`)).status, 204);
-    assert.equal((await commenter.api.get(`/docs/${doc.id}/threads`)).status, 404);
-    assert.equal((await commenter.api.patch(`/comments/${mine.comments[0].id}`, { body: "x" })).status, 404, "a removed commenter can't edit their old comment");
-    assert.equal((await commenter.api.del(`/comments/${mine.comments[0].id}`)).status, 404);
-    assert.equal((await commenter.api.post(`/threads/${mine.id}/comments`, { body: "x" })).status, 404);
-    assert.equal((await commenter.api.post(`/docs/${doc.id}/threads`, { anchor: quote("delta"), body: "x" })).status, 404);
+    assert.equal((await owner.api.del(`/v1/docs/${doc.id}/sharing/${commenterShare.id}`)).status, 204);
+    assert.equal((await commenter.api.get(`/v1/docs/${doc.id}/threads`)).status, 404);
+    assert.equal((await commenter.api.patch(`/v1/comments/${mine.comments[0].id}`, { body: "x" })).status, 404, "a removed commenter can't edit their old comment");
+    assert.equal((await commenter.api.del(`/v1/comments/${mine.comments[0].id}`)).status, 404);
+    assert.equal((await commenter.api.post(`/v1/threads/${mine.id}/comments`, { body: "x" })).status, 404);
+    assert.equal((await commenter.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("delta"), body: "x" })).status, 404);
     const kept = await threadNow(owner, doc.id, mine.id);
     assert.equal(kept.comments[0].body, "From a commenter", "what they wrote stays");
   });
@@ -1591,11 +1591,11 @@ describe("who can see and add comments", () => {
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
     await share(owner, doc.id, commenter, "commenter");
     const thread = await comment(commenter, doc.id, quote("beta"), "Before the trash");
-    assert.equal((await owner.api.del(`/docs/${doc.id}`)).status, 204);
-    assert.equal((await commenter.api.get(`/docs/${doc.id}/threads`)).status, 404);
-    assert.equal((await commenter.api.post(`/threads/${thread.id}/comments`, { body: "x" })).status, 404);
+    assert.equal((await owner.api.del(`/v1/docs/${doc.id}`)).status, 204);
+    assert.equal((await commenter.api.get(`/v1/docs/${doc.id}/threads`)).status, 404);
+    assert.equal((await commenter.api.post(`/v1/threads/${thread.id}/comments`, { body: "x" })).status, 404);
     assert.deepEqual((await threads(owner, doc.id)).map(t => t.id), [thread.id]);
-    assert.equal((await owner.api.post(`/docs/${doc.id}/restore`)).status, 200);
+    assert.equal((await owner.api.post(`/v1/docs/${doc.id}/restore`)).status, 200);
     assert.deepEqual((await threads(commenter, doc.id)).map(t => t.comments[0].body), ["Before the trash"]);
   });
 
@@ -1603,14 +1603,14 @@ describe("who can see and add comments", () => {
     const owner = await solo();
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
     const thread = await comment(owner, doc.id, quote("beta"), "Before the trash");
-    assert.equal((await owner.api.del(`/docs/${doc.id}`)).status, 204);
-    const edit = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "delta" }] });
+    assert.equal((await owner.api.del(`/v1/docs/${doc.id}`)).status, 204);
+    const edit = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "delta" }] });
     assert.equal(edit.status, 409, "the trash takes no edits");
     const got = {
-      "a new thread": answer(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: quote("gamma"), body: "In the trash" })),
-      "a reply": (await owner.api.post(`/threads/${thread.id}/comments`, { body: "In the trash" })).status,
-      "a reaction": (await owner.api.post(`/comments/${thread.comments[0].id}/reactions`, { emoji: "👍" })).status,
-      "a deletion": (await owner.api.del(`/comments/${thread.comments[0].id}`)).status,
+      "a new thread": answer(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: quote("gamma"), body: "In the trash" })),
+      "a reply": (await owner.api.post(`/v1/threads/${thread.id}/comments`, { body: "In the trash" })).status,
+      "a reaction": (await owner.api.post(`/v1/comments/${thread.comments[0].id}/reactions`, { emoji: "👍" })).status,
+      "a deletion": (await owner.api.del(`/v1/comments/${thread.comments[0].id}`)).status,
     };
     assert.deepEqual(got, { "a new thread": "409 conflict", "a reply": 409, "a reaction": 409, "a deletion": 409 }, "comments were changed on a doc in the trash (sharing and edits there are 409)");
   });
@@ -1626,14 +1626,14 @@ describe("who can see and add comments", () => {
       return { status: r.status, type: r.headers.get("content-type"), body: r.body };
     };
     const cases = {
-      "a comment sent as plain text": ["POST", `/docs/${doc.id}/threads`, "Why gamma?", "text/plain", 415],
-      "a comment without a content type": ["POST", `/docs/${doc.id}/threads`, JSON.stringify({ anchor: quote("gamma"), body: "x" }), null, 415],
-      "a comment that isn't JSON": ["POST", `/docs/${doc.id}/threads`, "{anchor:", "application/json", 400],
-      "an anchor that's a string": ["POST", `/docs/${doc.id}/threads`, JSON.stringify({ anchor: "gamma", body: "x" }), "application/json", 422],
-      "a comment without a body": ["POST", `/docs/${doc.id}/threads`, JSON.stringify({ anchor: quote("gamma") }), "application/json", 422],
-      "a reply whose body is a number": ["POST", `/threads/${thread.id}/comments`, JSON.stringify({ body: 5 }), "application/json", 422],
-      "a reaction whose emoji is a number": ["POST", `/comments/${id}/reactions`, JSON.stringify({ emoji: 5 }), "application/json", 422],
-      "an edit without a body": ["PATCH", `/comments/${id}`, JSON.stringify({}), "application/json", 422],
+      "a comment sent as plain text": ["POST", `/v1/docs/${doc.id}/threads`, "Why gamma?", "text/plain", 415],
+      "a comment without a content type": ["POST", `/v1/docs/${doc.id}/threads`, JSON.stringify({ anchor: quote("gamma"), body: "x" }), null, 415],
+      "a comment that isn't JSON": ["POST", `/v1/docs/${doc.id}/threads`, "{anchor:", "application/json", 400],
+      "an anchor that's a string": ["POST", `/v1/docs/${doc.id}/threads`, JSON.stringify({ anchor: "gamma", body: "x" }), "application/json", 422],
+      "a comment without a body": ["POST", `/v1/docs/${doc.id}/threads`, JSON.stringify({ anchor: quote("gamma") }), "application/json", 422],
+      "a reply whose body is a number": ["POST", `/v1/threads/${thread.id}/comments`, JSON.stringify({ body: 5 }), "application/json", 422],
+      "a reaction whose emoji is a number": ["POST", `/v1/comments/${id}/reactions`, JSON.stringify({ emoji: 5 }), "application/json", 422],
+      "an edit without a body": ["PATCH", `/v1/comments/${id}`, JSON.stringify({}), "application/json", 422],
     };
     for (const [what, [method, path, body, type, status]] of Object.entries(cases)) {
       const r = await send(method, path, body, type);
@@ -1650,8 +1650,8 @@ describe("who can see and add comments", () => {
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
     const thread = await comment(owner, doc.id, quote("beta"), "Here");
     const cases = {
-      "PUT on a comment": ["PUT", `/comments/${thread.comments[0].id}`, { body: "x" }, 405],
-      "an unknown thread action": ["POST", `/threads/${thread.id}/archive`, {}, 404],
+      "PUT on a comment": ["PUT", `/v1/comments/${thread.comments[0].id}`, { body: "x" }, 405],
+      "an unknown thread action": ["POST", `/v1/threads/${thread.id}/archive`, {}, 404],
     };
     const got = {};
     for (const [what, [method, path, body, status]] of Object.entries(cases)) {
@@ -1687,19 +1687,19 @@ describe("notifications through Silicon Ting", () => {
     const signedInBefore = writeApi((await carbonTokens(account)).access_token);
     // The Carbon changes their c:id after signing in to write, so that sign-in's first registration names the old id.
     const renamed = `c:tingrenamed_${unique()}`;
-    const changed = await fetch(`${env.site}/me/id`, {
+    const changed = await fetch(`${env.site}/v1/me/id`, {
       method: "POST",
       headers: { origin: env.site, "x-forwarded-for": account.ip, cookie: `sa_session=${account.session}`, "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ id: renamed }),
     });
     assert.equal(changed.status, 200, `changing the c:id: ${changed.status} ${await changed.text()}`);
-    assert.equal((await signedInBefore.get("/me")).status, 200);
+    assert.equal((await signedInBefore.get("/v1/me")).status, 200);
     await sleep(2_000);
     const api = writeApi((await carbonTokens(account)).access_token);
     await eventually(`${renamed} registered with Ting while using Silicon Write with a valid sign-in`, async () => {
-      assert.equal((await api.get("/me")).status, 200);
+      assert.equal((await api.get("/v1/me")).status, 200);
       const sub = (await subscriptions()).find(s => s.uuid === account.uuid && s.app_id === "write");
-      const refusals = (await (await fetch(`${env.ting}/_rejected`)).json()).items.filter(r => r.path === "/subscriptions").slice(-2);
+      const refusals = (await (await fetch(`${env.ting}/_rejected`)).json()).items.filter(r => r.path === "/v1/subscriptions").slice(-2);
       return { ok: Boolean(sub), value: { subscription: sub ?? null, "Ting's last refusals of a registration": refusals } };
     }, { timeout: 30_000, every: 2_000 });
     const owner = { ...account, id: renamed, api };
@@ -1745,7 +1745,7 @@ describe("notifications through Silicon Ting", () => {
     const started = `@${writer.id} can you make this shorter?`;
     const thread = await comment(ann, doc.id, quote("beta gamma"), started);
     const answered = await reply(owner, thread.id, "Yes please");
-    assert.equal((await writer.api.post(`/threads/${thread.id}/resolve`)).status, 200);
+    assert.equal((await writer.api.post(`/v1/threads/${thread.id}/resolve`)).status, 200);
     await settle(owner, ann, writer);
     const told = {
       "write.commentCreated": [(await newTings(owner, seen)).find(t => t.type === "write.commentCreated"), started, ann],
@@ -1832,12 +1832,12 @@ describe("notifications through Silicon Ting", () => {
     const viewer = await carbon("ting-mention-v");
     const member = await carbon("ting-mention-f");
     const writer = await silicon("ting-mention-si");
-    const folder = (await owner.api.post("/folders", { name: `Team notes ${unique()}` })).body;
+    const folder = (await owner.api.post("/v1/folders", { name: `Team notes ${unique()}` })).body;
     const doc = await newDoc(owner, "Alpha beta gamma.\n\nSecond paragraph here.\n", { folder_id: folder.id });
     await share(owner, doc.id, author, "commenter");
     await share(owner, doc.id, viewer, "viewer");
     await share(owner, doc.id, writer, "commenter");
-    assert.equal((await owner.api.post(`/folders/${folder.id}/sharing`, { to: member.id, role: "viewer" })).status, 201);
+    assert.equal((await owner.api.post(`/v1/folders/${folder.id}/sharing`, { to: member.id, role: "viewer" })).status, 201);
     const everyone = [owner, author, outsider, viewer, member, writer];
     await settle(...everyone);
     const seen = await mark(...everyone);
@@ -1867,7 +1867,7 @@ describe("notifications through Silicon Ting", () => {
     const passerby = await carbon("ting-public-p");
     const reader = await carbon("ting-public-r");
     const doc = await newDoc(owner, "Alpha beta gamma.\n\nSecond paragraph.\n");
-    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "comment" })).status, 200);
+    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "comment" })).status, 200);
     await settle(owner, passerby, reader);
     let seen = await mark(owner, passerby, reader);
     const thread = await comment(passerby, doc.id, quote("beta"), `@${reader.id} have a look`);
@@ -1878,8 +1878,8 @@ describe("notifications through Silicon Ting", () => {
     assert.equal(toReader.data.quote, "beta");
     await settle(owner, passerby, reader);
     assert.deepEqual((await newTings(passerby, seen)).map(t => t.type), []);
-    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "none" })).status, 200);
-    assert.equal((await passerby.api.get(`/docs/${doc.id}`)).status, 404, "the link stopped working");
+    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" })).status, 200);
+    assert.equal((await passerby.api.get(`/v1/docs/${doc.id}`)).status, 404, "the link stopped working");
     seen = await mark(owner, passerby, reader);
     await comment(owner, doc.id, quote("Second"), `@${reader.id} and @${passerby.id}, still there?`);
     await settle(owner, passerby, reader);
@@ -1901,15 +1901,15 @@ describe("notifications through Silicon Ting", () => {
     const seen = await mark(owner, writer);
     const thread = await comment(owner, doc.id, quote(paragraphText), `@${writer.id} make this shorter`);
     const ting = await waitForTing(writer, "write.mentionReceived", t => t.data.thread_id === thread.id);
-    const md = await writer.api.get(`/docs/${ting.data.doc.id}/markdown?comments=inline`);
+    const md = await writer.api.get(`/v1/docs/${ting.data.doc.id}/markdown?comments=inline`);
     assert.equal(md.status, 200);
     assert.ok(md.body.markdown.includes(`[!comment ${ting.data.thread_id} by ${owner.id}`), md.body.markdown);
-    const edit = await writer.api.post(`/docs/${ting.data.doc.id}/edits`, { edits: [{ old: ting.data.quote, new: "This paragraph is short." }] });
+    const edit = await writer.api.post(`/v1/docs/${ting.data.doc.id}/edits`, { edits: [{ old: ting.data.quote, new: "This paragraph is short." }] });
     assert.equal(edit.status, 200, show(edit.body));
-    const looked = await writer.api.post(`/comments/${ting.data.comment_id}/reactions`, { emoji: "👀" });
+    const looked = await writer.api.post(`/v1/comments/${ting.data.comment_id}/reactions`, { emoji: "👀" });
     assert.equal(looked.status, 200, show(looked.body));
     await reply(writer, ting.data.thread_id, "Done.");
-    assert.equal((await writer.api.post(`/threads/${ting.data.thread_id}/resolve`)).status, 200);
+    assert.equal((await writer.api.post(`/v1/threads/${ting.data.thread_id}/resolve`)).status, 200);
     await settle(owner, writer);
     assert.deepEqual(sorted((await newTings(owner, seen)).map(t => t.type)), ["write.commentReplied", "write.threadResolved"]);
     assert.deepEqual((await newTings(writer, seen)).map(t => t.type), ["write.mentionReceived"]);
@@ -1951,7 +1951,7 @@ describe("notifications through Silicon Ting", () => {
     const everyone = [owner, ann, bob, dan];
     await settle(...everyone);
     const seen = await mark(...everyone);
-    assert.equal((await bob.api.patch(`/comments/${fromBob.id}`, { body: `Bob answers, and asks @${dan.id}` })).status, 200);
+    assert.equal((await bob.api.patch(`/v1/comments/${fromBob.id}`, { body: `Bob answers, and asks @${dan.id}` })).status, 200);
     await settle(...everyone);
     const told = await newTings(dan, seen);
     assert.deepEqual(told.map(about), [`write.mentionReceived ${fromBob.id}`]);
@@ -1970,7 +1970,7 @@ describe("notifications through Silicon Ting", () => {
     const everyone = [owner, ann, bob, cat];
     await settle(...everyone);
     const seen = await mark(...everyone);
-    assert.equal((await bob.api.patch(`/comments/${fromBob.id}`, { body: "Bob answers (typo fixed)" })).status, 200);
+    assert.equal((await bob.api.patch(`/v1/comments/${fromBob.id}`, { body: "Bob answers (typo fixed)" })).status, 200);
     await settle(...everyone);
     const got = {};
     for (const p of everyone) got[p.id] = (await newTings(p, seen)).map(t => `${about(t)} key=${t.key}`);
@@ -1986,7 +1986,7 @@ describe("notifications through Silicon Ting", () => {
     await waitForTing(owner, "write.mentionReceived", t => t.data.thread_id === thread.id);
     await settle(owner, ann);
     const seen = await mark(owner);
-    assert.equal((await ann.api.patch(`/comments/${thread.comments[0].id}`, { body: "Never mind" })).status, 200);
+    assert.equal((await ann.api.patch(`/v1/comments/${thread.comments[0].id}`, { body: "Never mind" })).status, 200);
     await settle(owner, ann);
     assert.deepEqual((await newTings(owner, seen)).map(about), [], "the owner already heard about this comment");
   });
@@ -2001,12 +2001,12 @@ describe("notifications through Silicon Ting", () => {
     await settle(owner, ann);
     const seen = await mark(owner, ann);
     const steps = {
-      "the owner reacts": () => owner.api.post(`/comments/${thread.comments[0].id}/reactions`, { emoji: "👍" }),
-      "the Silicon reacts": () => ann.api.post(`/comments/${answered.id}/reactions`, { emoji: "🎉" }),
-      "the owner fixes a typo": () => owner.api.patch(`/comments/${answered.id}`, { body: "The owner answered" }),
-      "the Silicon resolves its own thread": () => ann.api.post(`/threads/${thread.id}/resolve`),
-      "the owner reopens it": () => owner.api.post(`/threads/${thread.id}/reopen`),
-      "the owner deletes the answer": () => owner.api.del(`/comments/${answered.id}`),
+      "the owner reacts": () => owner.api.post(`/v1/comments/${thread.comments[0].id}/reactions`, { emoji: "👍" }),
+      "the Silicon reacts": () => ann.api.post(`/v1/comments/${answered.id}/reactions`, { emoji: "🎉" }),
+      "the owner fixes a typo": () => owner.api.patch(`/v1/comments/${answered.id}`, { body: "The owner answered" }),
+      "the Silicon resolves its own thread": () => ann.api.post(`/v1/threads/${thread.id}/resolve`),
+      "the owner reopens it": () => owner.api.post(`/v1/threads/${thread.id}/reopen`),
+      "the owner deletes the answer": () => owner.api.del(`/v1/comments/${answered.id}`),
     };
     for (const [what, step] of Object.entries(steps)) {
       const r = await step();
@@ -2024,7 +2024,7 @@ describe("notifications through Silicon Ting", () => {
     const thread = await comment(ann, doc.id, quote("beta"), "Please fix");
     await settle(owner, ann);
     let seen = await mark(owner, ann);
-    assert.equal((await owner.api.post(`/threads/${thread.id}/resolve`)).status, 200);
+    assert.equal((await owner.api.post(`/v1/threads/${thread.id}/resolve`)).status, 200);
     const ting = await waitForTing(ann, "write.threadResolved", t => t.data.thread_id === thread.id);
     assert.deepEqual(ting.data.doc, { id: doc.id, title: doc.title, url: `${env.web}/d/${doc.id}` });
     assert.equal(ting.data.quote, "beta");
@@ -2032,13 +2032,13 @@ describe("notifications through Silicon Ting", () => {
     await settle(owner, ann);
     assert.deepEqual((await newTings(owner, seen)).map(t => t.type), [], "only the starter is told");
     seen = await mark(ann);
-    assert.equal((await ann.api.post(`/threads/${thread.id}/reopen`)).status, 200);
-    assert.equal((await ann.api.post(`/threads/${thread.id}/resolve`)).status, 200);
+    assert.equal((await ann.api.post(`/v1/threads/${thread.id}/reopen`)).status, 200);
+    assert.equal((await ann.api.post(`/v1/threads/${thread.id}/resolve`)).status, 200);
     await settle(ann);
     assert.deepEqual((await newTings(ann, seen)).map(t => t.type), [], "resolving your own thread tells nobody; reopening tells nobody");
-    assert.equal((await ann.api.post(`/threads/${thread.id}/reopen`)).status, 200);
+    assert.equal((await ann.api.post(`/v1/threads/${thread.id}/reopen`)).status, 200);
     await sleep(1_100);
-    assert.equal((await owner.api.post(`/threads/${thread.id}/resolve`)).status, 200);
+    assert.equal((await owner.api.post(`/v1/threads/${thread.id}/resolve`)).status, 200);
     await settle(ann);
     assert.deepEqual((await newTings(ann, seen)).map(t => t.type), ["write.threadResolved"], "resolved again later: told again");
   });
@@ -2052,9 +2052,9 @@ describe("notifications through Silicon Ting", () => {
     await settle(owner, ann);
     const seen = await mark(ann);
     while (Date.now() % 1000 > 200) await sleep(5);
-    assert.equal((await owner.api.post(`/threads/${thread.id}/resolve`)).status, 200);
-    assert.equal((await owner.api.post(`/threads/${thread.id}/reopen`)).status, 200);
-    assert.equal((await owner.api.post(`/threads/${thread.id}/resolve`)).status, 200);
+    assert.equal((await owner.api.post(`/v1/threads/${thread.id}/resolve`)).status, 200);
+    assert.equal((await owner.api.post(`/v1/threads/${thread.id}/reopen`)).status, 200);
+    assert.equal((await owner.api.post(`/v1/threads/${thread.id}/resolve`)).status, 200);
     await settle(ann);
     const got = await newTings(ann, seen);
     assert.equal(got.length, 2, `the starter was told about ${got.length} of 2 resolutions (keys ${show(got.map(t => t.key))})`);
@@ -2070,8 +2070,8 @@ describe("notifications through Silicon Ting", () => {
     const thread = await comment(ann, doc.id, quote("beta"), "Our plan");
     await reply(bob, thread.id, "Agreed");
     await settle(owner, ann, bob);
-    assert.equal((await owner.api.del(`/docs/${doc.id}/sharing/${annShare.id}`)).status, 204);
-    assert.equal((await ann.api.get(`/docs/${doc.id}/threads`)).status, 404, "Ann can't open the doc any more");
+    assert.equal((await owner.api.del(`/v1/docs/${doc.id}/sharing/${annShare.id}`)).status, 204);
+    assert.equal((await ann.api.get(`/v1/docs/${doc.id}/threads`)).status, 404, "Ann can't open the doc any more");
     const seen = await mark(ann);
     await comment(bob, doc.id, quote("Second"), `@${ann.id} are you there?`);
     await settle(ann);
@@ -2089,9 +2089,9 @@ describe("notifications through Silicon Ting", () => {
     const annShare = await share(owner, doc.id, ann, "commenter");
     const thread = await comment(ann, doc.id, quote("beta"), "Our plan");
     await settle(owner, ann);
-    assert.equal((await owner.api.del(`/docs/${doc.id}/sharing/${annShare.id}`)).status, 204);
+    assert.equal((await owner.api.del(`/v1/docs/${doc.id}/sharing/${annShare.id}`)).status, 204);
     const seen = await mark(ann);
-    assert.equal((await owner.api.post(`/threads/${thread.id}/resolve`)).status, 200);
+    assert.equal((await owner.api.post(`/v1/threads/${thread.id}/resolve`)).status, 200);
     await settle(ann);
     assert.deepEqual((await newTings(ann, seen)).map(t => ({ type: t.type, quote: t.data.quote })), [], "the resolution reached someone who can no longer open the doc");
   });
@@ -2106,13 +2106,13 @@ describe("notifications through Silicon Ting", () => {
     await settle(owner, commenter, editor);
     const seen = await mark(owner, commenter, editor);
 
-    const read = (await commenter.api.get(`/docs/${doc.id}/markdown`)).body;
-    let r = await commenter.api.put(`/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("Third one.", "Third."), base_seq: read.seq, suggest: true });
+    const read = (await commenter.api.get(`/v1/docs/${doc.id}/markdown`)).body;
+    let r = await commenter.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("Third one.", "Third."), base_seq: read.seq, suggest: true });
     assert.equal(r.status, 200, show(r.body));
     const whole = await waitForTing(owner, "write.suggestionCreated", t => t.data.by.id === commenter.id);
     assert.equal(whole.data.deleted, " one", `a whole-Markdown suggestion: ${show(whole.data)}`);
 
-    r = await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "BETA" }], suggest: true });
+    r = await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "BETA" }], suggest: true });
     assert.equal(r.status, 200, show(r.body));
     const fromCommenter = await waitForTing(owner, "write.suggestionCreated", t => t.data.by.id === commenter.id && t.data.inserted === "BETA");
     assert.deepEqual(fromCommenter.data.doc, { id: doc.id, title: doc.title, url: `${env.web}/d/${doc.id}` });
@@ -2120,12 +2120,12 @@ describe("notifications through Silicon Ting", () => {
     assert.match(fromCommenter.data.suggestion_id, /^s_/);
     assert.equal(fromCommenter.data.by.kind, "carbon");
 
-    r = await editor.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "here", new: "there" }], suggest: true });
+    r = await editor.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "here", new: "there" }], suggest: true });
     assert.equal(r.status, 200, show(r.body));
     const fromSilicon = await waitForTing(owner, "write.suggestionCreated", t => t.data.by.id === editor.id);
     assert.equal(fromSilicon.data.by.kind, "silicon");
 
-    r = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "delta" }], suggest: true });
+    r = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "delta" }], suggest: true });
     assert.equal(r.status, 200, show(r.body));
 
     const client = await live(commenter, doc.id);
@@ -2159,30 +2159,30 @@ describe("notifications through Silicon Ting", () => {
     await settle(owner, commenter, viewer);
     const seen = await mark(owner, commenter, viewer);
 
-    const edit = await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "BETA" }] });
+    const edit = await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "BETA" }] });
     assert.equal(edit.status, 200, show(edit.body));
     assert.equal(edit.body.suggested, true, "a commenter's edit is their suggestion");
     assert.equal(edit.body.markdown, text, "the doc reads as before");
-    const read = (await commenter.api.get(`/docs/${doc.id}/markdown`)).body;
-    const pushed = await commenter.api.put(`/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("Third one.", "Third and last."), base_seq: read.seq });
+    const read = (await commenter.api.get(`/v1/docs/${doc.id}/markdown`)).body;
+    const pushed = await commenter.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("Third one.", "Third and last."), base_seq: read.seq });
     assert.equal(pushed.status, 200, show(pushed.body));
     assert.equal(pushed.body.suggested, true, "a commenter's whole-doc write from a read is their suggestion");
     assert.deepEqual(pushed.body.conflicts, []);
-    const whole = await commenter.api.put(`/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("Second paragraph here.", "Second paragraph, there.") });
+    const whole = await commenter.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: read.markdown.replace("Second paragraph here.", "Second paragraph, there.") });
     assert.equal(whole.status, 200, show(whole.body));
     assert.equal(whole.body.suggested, true, "a commenter's whole-doc write is their suggestion");
     assert.equal(whole.body.markdown, text, "nothing changed directly");
 
     for (const [what, r] of Object.entries({
-      "a viewer's edit": await viewer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "GAMMA" }] }),
-      "a viewer's suggestion": await viewer.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "GAMMA" }], suggest: true }),
-      "a viewer's whole-doc write": await viewer.api.put(`/docs/${doc.id}/markdown`, { markdown: "Nothing left.\n" }),
+      "a viewer's edit": await viewer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "GAMMA" }] }),
+      "a viewer's suggestion": await viewer.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "GAMMA" }], suggest: true }),
+      "a viewer's whole-doc write": await viewer.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Nothing left.\n" }),
     })) {
       assert.equal(r.status, 403, `${what}: ${r.status} ${show(r.body)}`);
       assert.equal(r.body.error?.code, "forbidden");
     }
 
-    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
+    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.ok(listed.length >= 3, `three suggestions (or more pieces): ${show(listed)}`);
     assert.ok(listed.every(s => s.author?.id === commenter.id), show(listed));
     await settle(owner, commenter, viewer);
@@ -2209,26 +2209,26 @@ describe("notifications through Silicon Ting", () => {
     await settle(owner, writer, commenter);
     const seen = await mark(owner, writer, commenter);
     // Everyone reads the doc; then the owner changes the day and the venue.
-    const base = (await writer.api.get(`/docs/${doc.id}/markdown`)).body;
-    const changed = await owner.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "on Monday", new: "on Tuesday" }, { old: "the hall", new: "the garden" }] });
+    const base = (await writer.api.get(`/v1/docs/${doc.id}/markdown`)).body;
+    const changed = await owner.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "on Monday", new: "on Tuesday" }, { old: "the hall", new: "the garden" }] });
     assert.equal(changed.status, 200, show(changed.body));
     // The Silicon editor writes from its read: the day differently (a conflict) and the last line (clean).
-    const fromWriter = await writer.api.put(`/docs/${doc.id}/markdown`, { markdown: base.markdown.replace("on Monday", "next week").replace("Everyone is invited.", "Everyone is welcome."), base_seq: base.seq });
+    const fromWriter = await writer.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: base.markdown.replace("on Monday", "next week").replace("Everyone is invited.", "Everyone is welcome."), base_seq: base.seq });
     assert.equal(fromWriter.status, 200, show(fromWriter.body));
     assert.equal(fromWriter.body.suggested, false);
     assert.equal(fromWriter.body.conflicts.length, 1, show(fromWriter.body.conflicts));
     // The commenter writes from the same read: the venue differently (a conflict) and the heading (clean, so a suggestion).
-    const fromCommenter = await commenter.api.put(`/docs/${doc.id}/markdown`, { markdown: base.markdown.replace("the hall", "the roof").replace("# Launch", "# Launch day"), base_seq: base.seq });
+    const fromCommenter = await commenter.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: base.markdown.replace("the hall", "the roof").replace("# Launch", "# Launch day"), base_seq: base.seq });
     assert.equal(fromCommenter.status, 200, show(fromCommenter.body));
     assert.equal(fromCommenter.body.suggested, true);
     assert.equal(fromCommenter.body.conflicts.length, 1, show(fromCommenter.body.conflicts));
     // The owner, from that same read, changes the word the Silicon changed meanwhile: the owner's own suggestion.
-    const fromOwner = await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: base.markdown.replace("on Monday", "on Tuesday").replace("the hall", "the garden").replace("Everyone is invited.", "Everyone is asked."), base_seq: base.seq });
+    const fromOwner = await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: base.markdown.replace("on Monday", "on Tuesday").replace("the hall", "the garden").replace("Everyone is invited.", "Everyone is asked."), base_seq: base.seq });
     assert.equal(fromOwner.status, 200, show(fromOwner.body));
     assert.equal(fromOwner.body.conflicts.length, 1, show(fromOwner.body.conflicts));
-    assert.equal((await owner.api.get(`/docs/${doc.id}/markdown`)).body.markdown, "# Launch\n\nWe launch on Tuesday.\n\nThe venue is the garden.\n\nEveryone is welcome.\n", "the doc keeps its text");
+    assert.equal((await owner.api.get(`/v1/docs/${doc.id}/markdown`)).body.markdown, "# Launch\n\nWe launch on Tuesday.\n\nThe venue is the garden.\n\nEveryone is welcome.\n", "the doc keeps its text");
 
-    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
+    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
     const conflictIds = [fromWriter, fromCommenter, fromOwner].map(r => r.body.conflicts[0].suggestion);
     assert.ok(conflictIds.every(id => listed.some(s => s.id === id)), `every conflict is a listed suggestion: ${show({ conflictIds, listed })}`);
     const byOthers = listed.filter(s => s.author?.id !== owner.id);
@@ -2254,9 +2254,9 @@ describe("notifications through Silicon Ting", () => {
     await share(owner, doc.id, editor, "editor");
     await settle(owner, commenter, editor);
     const seen = await mark(owner, commenter, editor);
-    const suggested = await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "betamax" }] });
+    const suggested = await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "betamax" }] });
     assert.equal(suggested.status, 200, show(suggested.body));
-    const [mine] = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
+    const [mine] = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.equal(mine?.author?.id, commenter.id, show(mine));
     await waitForTing(owner, "write.suggestionCreated", t => t.data.suggestion_id === mine.id);
     const client = await live(editor, doc.id);
@@ -2275,7 +2275,7 @@ describe("notifications through Silicon Ting", () => {
       client.close();
     }
     await settle(owner, commenter, editor);
-    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
+    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.deepEqual(listed.map(s => [s.id, s.author?.id]), [[mine.id, commenter.id]], "still the commenter's one suggestion");
     assert.deepEqual((await newTings(owner, seen)).map(about), [`write.suggestionCreated ${mine.id}`], "announced once, when it was made");
   });
@@ -2287,9 +2287,9 @@ describe("notifications through Silicon Ting", () => {
     const doc = await newDoc(owner, "Alpha beta gamma.\n\nSecond paragraph here.\n");
     await share(owner, doc.id, commenter, "commenter");
     await share(owner, doc.id, editor, "editor");
-    const suggested = await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "betamax" }] });
+    const suggested = await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "betamax" }] });
     assert.equal(suggested.status, 200, show(suggested.body));
-    const [theirs] = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
+    const [theirs] = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.equal(theirs?.author?.id, commenter.id, show(theirs));
     await settle(owner, commenter, editor);
     const seen = await mark(owner, commenter, editor);
@@ -2304,7 +2304,7 @@ describe("notifications through Silicon Ting", () => {
       client.close();
     }
     await settle(owner, commenter, editor);
-    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions.map(s => ({ id: s.id, author: s.author?.id, inserted: s.inserted }));
+    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions.map(s => ({ id: s.id, author: s.author?.id, inserted: s.inserted }));
     const told = (await newTings(owner, seen)).map(about);
     assert.equal(result.startsWith("refused") ? "refused" : result, "refused",
       `the Silicon's sentence now reads as the commenter's suggestion (suggestions ${show(listed)}; the owner was told ${show(told)})`);
@@ -2346,7 +2346,7 @@ describe("notifications through Silicon Ting", () => {
     });
     await settle(owner, commenter, editor);
     const own = outcome[`${editor.id} in ${editor.id}'s name`].id;
-    const listed = (await owner.api.get(`/docs/${doc.id}/suggestions`)).body.suggestions;
+    const listed = (await owner.api.get(`/v1/docs/${doc.id}/suggestions`)).body.suggestions;
     assert.deepEqual(listed.map(s => [s.id, s.author?.id]), [[own, editor.id]], "only the Silicon's suggestion in its own name is in the doc");
     const told = await newTings(owner, seen);
     assert.deepEqual(told.map(t => [t.type, t.data.suggestion_id, t.data.by.id]), [["write.suggestionCreated", own, editor.id]]);
@@ -2359,11 +2359,11 @@ describe("notifications through Silicon Ting", () => {
     const writer = await silicon("ting-transfer-si");
     const doc = await newDoc(first, "Alpha beta gamma.\n");
     await share(first, doc.id, commenter, "commenter");
-    const offered = await first.api.post(`/docs/${doc.id}/transfer`, { to: writer.id });
+    const offered = await first.api.post(`/v1/docs/${doc.id}/transfer`, { to: writer.id });
     assert.equal(offered.status, 200, show(offered.body));
-    const accepted = await writer.api.post(`/transfers/${offered.body.id}/accept`);
+    const accepted = await writer.api.post(`/v1/transfers/${offered.body.id}/accept`);
     assert.equal(accepted.status, 200, show(accepted.body));
-    assert.equal((await writer.api.get(`/docs/${doc.id}`)).body.role, "owner");
+    assert.equal((await writer.api.get(`/v1/docs/${doc.id}`)).body.role, "owner");
     await settle(first, commenter, writer);
     const seen = await mark(first, commenter, writer);
     const thread = await comment(commenter, doc.id, quote("beta"), "For the new owner");
@@ -2381,7 +2381,7 @@ describe("notifications through Silicon Ting", () => {
     const writer = await silicon("ting-shared-si");
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
     const folderName = `Plans ${unique()}`;
-    const folder = (await owner.api.post("/folders", { name: folderName })).body;
+    const folder = (await owner.api.post("/v1/folders", { name: folderName })).body;
     await settle(owner, carbonFriend, writer);
     const seen = await mark(owner, carbonFriend, writer);
     await share(owner, doc.id, carbonFriend, "commenter");
@@ -2394,9 +2394,9 @@ describe("notifications through Silicon Ting", () => {
       role: "commenter",
       by: { uuid: owner.uuid, id: owner.id, kind: "carbon", display_name: toDoc.data.by.display_name },
     });
-    const again = await owner.api.post(`/docs/${doc.id}/sharing`, { to: carbonFriend.id, role: "commenter" });
+    const again = await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: carbonFriend.id, role: "commenter" });
     assert.equal(again.status, 200, `inviting someone again with the same role (docs/api.md: 200): ${show(again.body)}`);
-    assert.equal((await owner.api.post(`/folders/${folder.id}/sharing`, { to: writer.id, role: "editor" })).status, 201);
+    assert.equal((await owner.api.post(`/v1/folders/${folder.id}/sharing`, { to: writer.id, role: "editor" })).status, 201);
     const toFolder = await waitForTing(writer, "write.docShared", t => t.data.id === folder.id);
     assert.equal(toFolder.data.kind, "folder");
     assert.equal(toFolder.data.title, folderName);
@@ -2413,19 +2413,19 @@ describe("notifications through Silicon Ting", () => {
     const passerby = await carbon("ting-linkonly-p");
     const friend = await silicon("ting-linkonly-si");
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
-    assert.equal((await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" })).status, 200);
+    assert.equal((await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" })).status, 200);
     await settle(owner, passerby, friend);
     const seen = await mark(owner, passerby, friend);
-    const edit = await passerby.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "delta" }] });
+    const edit = await passerby.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "gamma", new: "delta" }] });
     assert.equal(edit.status, 200, `the link lets them edit: ${show(edit.body)}`);
-    const invite = await passerby.api.post(`/docs/${doc.id}/sharing`, { to: friend.id, role: "editor" });
+    const invite = await passerby.api.post(`/v1/docs/${doc.id}/sharing`, { to: friend.id, role: "editor" });
     assert.equal(invite.status, 403, `inviting through the link: ${show(invite.body)}`);
     assert.equal(invite.body.error?.code, "forbidden");
-    const byEmail = await passerby.api.post(`/docs/${doc.id}/sharing`, { to: `nobody.${unique()}@example.test`, role: "viewer" });
+    const byEmail = await passerby.api.post(`/v1/docs/${doc.id}/sharing`, { to: `nobody.${unique()}@example.test`, role: "viewer" });
     assert.equal(byEmail.status, 403);
     await settle(owner, passerby, friend);
     assert.deepEqual([...(await newTings(friend, seen)), ...(await newTings(passerby, seen)), ...(await newTings(owner, seen))].map(about), [], "nobody was told about an invitation that didn't happen");
-    assert.equal((await friend.api.get(`/docs/${doc.id}/sharing`)).status, 403, "the Silicon has the doc only through its link too");
+    assert.equal((await friend.api.get(`/v1/docs/${doc.id}/sharing`)).status, 403, "the Silicon has the doc only through its link too");
   });
 
   test("inviting the email of someone already on Silicon Write gives them access and tells them through Ting", async () => {
@@ -2434,10 +2434,10 @@ describe("notifications through Silicon Ting", () => {
     const doc = await newDoc(owner, "Alpha beta gamma.\n");
     await settle(owner, friend);
     const seen = await mark(friend);
-    const r = await owner.api.post(`/docs/${doc.id}/sharing`, { to: friend.email, role: "commenter" });
+    const r = await owner.api.post(`/v1/docs/${doc.id}/sharing`, { to: friend.email, role: "commenter" });
     assert.equal(r.status, 201, show(r.body));
     await eventually(`${friend.id} can open the doc they were invited to by email`, async () => {
-      const opened = await friend.api.get(`/docs/${doc.id}`);
+      const opened = await friend.api.get(`/v1/docs/${doc.id}`);
       return { ok: opened.status === 200, value: { status: opened.status, member: { email: r.body.email, account: r.body.account?.id ?? null, pending: r.body.pending } } };
     }, { timeout: 15_000, every: 1_000 });
     const ting = await waitForTing(friend, "write.docShared", t => t.data.id === doc.id, 10_000);

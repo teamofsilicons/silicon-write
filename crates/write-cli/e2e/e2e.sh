@@ -67,7 +67,7 @@ section "Preflight"
 [ -x "$WRITE" ] || { echo "Build first: CARGO_TARGET_DIR=$ROOT/target/cli cargo build -p write-cli"; exit 1; }
 [ -x "$ACCOUNTS_CLI" ] || { echo "Missing the Silicon Accounts CLI at $ACCOUNTS_CLI (set ACCOUNTS_CLI)."; exit 1; }
 curl -fsS -m 3 "$SILICON_WRITE_BACKEND_URL/healthz" >/dev/null || { echo "Silicon Write is not answering at $SILICON_WRITE_BACKEND_URL/healthz."; exit 1; }
-curl -fsS -m 3 "$SILICON_ACCOUNTS_BACKEND_URL/meta" >/dev/null || { echo "Silicon Accounts is not answering at $SILICON_ACCOUNTS_BACKEND_URL."; exit 1; }
+curl -fsS -m 3 "$SILICON_ACCOUNTS_BACKEND_URL/v1/meta" >/dev/null || { echo "Silicon Accounts is not answering at $SILICON_ACCOUNTS_BACKEND_URL."; exit 1; }
 pass "service and Silicon Accounts are up"
 
 check "accounts --json" $C1 --json accounts

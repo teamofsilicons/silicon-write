@@ -87,14 +87,14 @@ function failsWith(res, status, code) {
 
 async function newDoc(person, markdown, title = `Content ${unique()}`) {
   const body = markdown === undefined ? { title } : { title, markdown };
-  return ok(await person.api.post("/docs", body), 201);
+  return ok(await person.api.post("/v1/docs", body), 201);
 }
 
 async function share(owner, docId, person, role) {
   // Sharing by c:/si: id asks Silicon Accounts, which allows the `write` app 600 lookups a minute
   // across every suite running against the stack; a 503 says how long to wait.
   for (let attempt = 1; ; attempt++) {
-    const res = await owner.api.post(`/docs/${docId}/sharing`, { to: person.id, role });
+    const res = await owner.api.post(`/v1/docs/${docId}/sharing`, { to: person.id, role });
     const wait = res.status === 503 && String(res.body?.error?.message).match(/Wait (\d+) seconds/);
     if (!wait || attempt >= 4) {
       ok(res, 201);
@@ -104,9 +104,9 @@ async function share(owner, docId, person, role) {
   }
 }
 
-/** GET /docs/{id}/markdown as `person`: `{ seq, markdown, title }`. */
+/** GET /v1/docs/{id}/markdown as `person`: `{ seq, markdown, title }`. */
 async function read(person, docId, query = "") {
-  return ok(await person.api.get(`/docs/${docId}/markdown${query}`));
+  return ok(await person.api.get(`/v1/docs/${docId}/markdown${query}`));
 }
 
 async function current(person, docId) {
@@ -118,20 +118,20 @@ async function critic(person, docId) {
 }
 
 async function pending(person, docId) {
-  return ok(await person.api.get(`/docs/${docId}/suggestions`)).suggestions;
+  return ok(await person.api.get(`/v1/docs/${docId}/suggestions`)).suggestions;
 }
 
 async function prosemirror(person, docId, query = "") {
-  return ok(await person.api.get(`/docs/${docId}/prosemirror${query}`)).doc;
+  return ok(await person.api.get(`/v1/docs/${docId}/prosemirror${query}`)).doc;
 }
 
 async function authorship(person, docId) {
-  return ok(await person.api.get(`/docs/${docId}/authorship`)).blocks;
+  return ok(await person.api.get(`/v1/docs/${docId}/authorship`)).blocks;
 }
 
-const edit = (person, docId, edits, extra = {}) => person.api.post(`/docs/${docId}/edits`, { edits, ...extra });
-const putMarkdown = (person, docId, body) => person.api.put(`/docs/${docId}/markdown`, body);
-const decideAll = async (person, docId, action) => ok(await person.api.post(`/docs/${docId}/suggestions/${action}`));
+const edit = (person, docId, edits, extra = {}) => person.api.post(`/v1/docs/${docId}/edits`, { edits, ...extra });
+const putMarkdown = (person, docId, body) => person.api.put(`/v1/docs/${docId}/markdown`, body);
+const decideAll = async (person, docId, action) => ok(await person.api.post(`/v1/docs/${docId}/suggestions/${action}`));
 
 /** Critic Markup as the doc reads with every suggestion rejected, or accepted. */
 const rejectCritic = text => text.replace(/\{\+\+[\s\S]*?\+\+\}/g, "").replace(/\{--([\s\S]*?)--\}/g, "$1");
@@ -201,7 +201,7 @@ function nextSync(provider) {
 
 /** Joins the doc's live room as `person`, the way the web editor does. */
 async function joinLive(person, docId) {
-  const ticket = ok(await person.api.post(`/docs/${docId}/live`));
+  const ticket = ok(await person.api.post(`/v1/docs/${docId}/live`));
   const ydoc = new Y.Doc();
   const base = ticket.url.slice(0, ticket.url.lastIndexOf("/"));
   const provider = new WebsocketProvider(base, docId, ydoc, { params: { ticket: ticket.ticket }, WebSocketPolyfill: WebSocket, disableBc: true });
@@ -294,18 +294,18 @@ describe("Reading a doc as Markdown", TIMEOUT, () => {
     const owner = await aCarbon("owner");
     const stranger = await aCarbon("stranger");
     const doc = await newDoc(owner, "Public words.\n");
-    failsWith(await anonymous.get(`/docs/${doc.id}/markdown`), 401, "unauthorized");
-    failsWith(await stranger.api.get(`/docs/${doc.id}/markdown`), 404, "not_found");
-    ok(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }));
+    failsWith(await anonymous.get(`/v1/docs/${doc.id}/markdown`), 401, "unauthorized");
+    failsWith(await stranger.api.get(`/v1/docs/${doc.id}/markdown`), 404, "not_found");
+    ok(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }));
     assert.equal((await read({ api: anonymous }, doc.id)).markdown, "Public words.\n");
     assert.equal(await current(stranger, doc.id), "Public words.\n");
     // Suggestions and comments are for people who can comment.
-    failsWith(await anonymous.get(`/docs/${doc.id}/markdown?suggestions=critic`), 403, "forbidden");
-    failsWith(await anonymous.get(`/docs/${doc.id}/markdown?comments=inline`), 403, "forbidden");
+    failsWith(await anonymous.get(`/v1/docs/${doc.id}/markdown?suggestions=critic`), 403, "forbidden");
+    failsWith(await anonymous.get(`/v1/docs/${doc.id}/markdown?comments=inline`), 403, "forbidden");
     // Private again: the link stops working.
-    ok(await owner.api.put(`/docs/${doc.id}/public`, { access: "none" }));
-    failsWith(await anonymous.get(`/docs/${doc.id}/markdown`), 401, "unauthorized");
-    failsWith(await stranger.api.get(`/docs/${doc.id}/markdown`), 404, "not_found");
+    ok(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "none" }));
+    failsWith(await anonymous.get(`/v1/docs/${doc.id}/markdown`), 401, "unauthorized");
+    failsWith(await stranger.api.get(`/v1/docs/${doc.id}/markdown`), 404, "not_found");
   });
 
   test("the critic view shows a pending suggestion as {++…++}/{--…--} while the current view reads as before", async () => {
@@ -322,17 +322,17 @@ describe("Reading a doc as Markdown", TIMEOUT, () => {
     assert.equal(await critic(commenter, doc.id), view);
     // A viewer only ever reads the doc as it reads now.
     assert.equal(await current(viewer, doc.id), original);
-    failsWith(await viewer.api.get(`/docs/${doc.id}/markdown?suggestions=critic`), 403, "forbidden");
+    failsWith(await viewer.api.get(`/v1/docs/${doc.id}/markdown?suggestions=critic`), 403, "forbidden");
   });
 
   test("comments=inline puts each open thread after its block, with its replies, and leaves resolved threads out", async () => {
     const plain = "# Plan\n\nShip on Monday with the team.\n\n- item one\n- item two\n\nClosing words.\n";
     const { owner, doc, commenter, viewer, silicon } = await setup(plain, { commenter: true, viewer: true, silicon: true });
-    const first = ok(await commenter.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Ship on Monday" }, body: `@${silicon.id} can we make this Tuesday?` }), 201);
-    ok(await silicon.api.post(`/threads/${first.id}/comments`, { body: "Done." }), 201);
-    const second = ok(await commenter.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "item two" }, body: "Two lines\nin one comment" }), 201);
-    const resolved = ok(await commenter.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Closing" }, body: "Already handled" }), 201);
-    ok(await owner.api.post(`/threads/${resolved.id}/resolve`));
+    const first = ok(await commenter.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Ship on Monday" }, body: `@${silicon.id} can we make this Tuesday?` }), 201);
+    ok(await silicon.api.post(`/v1/threads/${first.id}/comments`, { body: "Done." }), 201);
+    const second = ok(await commenter.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "item two" }, body: "Two lines\nin one comment" }), 201);
+    const resolved = ok(await commenter.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Closing" }, body: "Already handled" }), 201);
+    ok(await owner.api.post(`/v1/threads/${resolved.id}/resolve`));
     const expected = [
       "# Plan",
       "",
@@ -352,14 +352,14 @@ describe("Reading a doc as Markdown", TIMEOUT, () => {
     assert.equal((await read(silicon, doc.id, "?comments=inline")).markdown, expected);
     assert.equal((await read(commenter, doc.id, "?comments=inline&suggestions=critic")).markdown, expected);
     assert.equal((await read(owner, doc.id, "?comments=none")).markdown, plain);
-    failsWith(await viewer.api.get(`/docs/${doc.id}/markdown?comments=inline`), 403, "forbidden");
+    failsWith(await viewer.api.get(`/v1/docs/${doc.id}/markdown?comments=inline`), 403, "forbidden");
   });
 
   test("comments=inline keeps a thread whose text was deleted, showing the text it was on, and shows a deleted reply as deleted", async () => {
     const { owner, doc, commenter, silicon } = await setup("Keep this.\n\nDelete this sentence.\n", { commenter: true, silicon: true });
-    const thread = ok(await commenter.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Delete this" }, body: "Why is this here?" }), 201);
-    const reply = ok(await silicon.api.post(`/threads/${thread.id}/comments`, { body: "I'll take it out." }), 201);
-    assert.equal((await silicon.api.del(`/comments/${reply.id}`)).status, 204);
+    const thread = ok(await commenter.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Delete this" }, body: "Why is this here?" }), 201);
+    const reply = ok(await silicon.api.post(`/v1/threads/${thread.id}/comments`, { body: "I'll take it out." }), 201);
+    assert.equal((await silicon.api.del(`/v1/comments/${reply.id}`)).status, 204);
     ok(await edit(silicon, doc.id, [{ old: "\n\nDelete this sentence.", new: "" }]));
     assert.equal(await current(owner, doc.id), "Keep this.\n");
     assert.equal(
@@ -372,7 +372,7 @@ describe("Reading a doc as Markdown", TIMEOUT, () => {
     const { owner, doc, silicon } = await setup("First.\n\nLast.\n", { silicon: true });
     ok(await putMarkdown(silicon, doc.id, { markdown: "First.\n\nMiddle, suggested.\n\nLast.\n", suggest: true }));
     assert.equal(await current(owner, doc.id), "First.\n\nLast.\n");
-    const thread = ok(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Last" }, body: "A note." }), 201);
+    const thread = ok(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "Last" }, body: "A note." }), 201);
     assert.equal((await read(owner, doc.id, "?comments=inline")).markdown, `First.\n\nLast.\n\n> [!comment ${thread.id} by ${owner.id} on "Last"] A note.\n`);
   });
 });
@@ -381,7 +381,7 @@ describe("Reading a doc as Markdown", TIMEOUT, () => {
 // Exact edits
 // ------------------------------------------------------------------------------------------------
 
-describe("Exact edits (POST /docs/{id}/edits)", TIMEOUT, () => {
+describe("Exact edits (POST /v1/docs/{id}/edits)", TIMEOUT, () => {
   test("an exact edit replaces the one passage and returns the new seq and Markdown", async () => {
     const { owner, doc, silicon } = await setup("# Launch\n\nShip on Monday with the team.\n", { silicon: true });
     const res = ok(await edit(silicon, doc.id, [{ old: "Ship on Monday", new: "Ship on Tuesday" }]));
@@ -513,7 +513,7 @@ describe("Exact edits (POST /docs/{id}/edits)", TIMEOUT, () => {
     const view = await critic(owner, doc.id);
     assert.equal(rejectCritic(view), "Hello 👋 world 🌍, 中文 text 🎉 end.\n");
     assert.equal(acceptCritic(view), "Hello 👋 world 🌍, 中文 text 🎊 fin.\n");
-    ok(await owner.api.post(`/docs/${doc.id}/suggestions/accept-all`));
+    ok(await owner.api.post(`/v1/docs/${doc.id}/suggestions/accept-all`));
     assert.equal(await current(owner, doc.id), "Hello 👋 world 🌍, 中文 text 🎊 fin.\n");
   });
 
@@ -526,11 +526,11 @@ describe("Exact edits (POST /docs/{id}/edits)", TIMEOUT, () => {
     failsWith(await putMarkdown(viewer, doc.id, { markdown: "Overwritten.\n" }), 403, "forbidden");
     failsWith(await edit(stranger, doc.id, [{ old: "Read", new: "Write" }]), 404, "not_found");
     failsWith(await putMarkdown(stranger, doc.id, { markdown: "Overwritten.\n" }), 404, "not_found");
-    failsWith(await anonymous.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Read", new: "Write" }] }), 401, "unauthorized");
+    failsWith(await anonymous.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Read", new: "Write" }] }), 401, "unauthorized");
     // Public edit access needs signing in too.
-    ok(await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" }));
-    failsWith(await anonymous.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Read", new: "Write" }] }), 401, "unauthorized");
-    failsWith(await anonymous.put(`/docs/${doc.id}/markdown`, { markdown: "Overwritten.\n" }), 401, "unauthorized");
+    ok(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" }));
+    failsWith(await anonymous.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Read", new: "Write" }] }), 401, "unauthorized");
+    failsWith(await anonymous.put(`/v1/docs/${doc.id}/markdown`, { markdown: "Overwritten.\n" }), 401, "unauthorized");
     assert.equal(await current(owner, doc.id), original);
   });
 
@@ -538,13 +538,13 @@ describe("Exact edits (POST /docs/{id}/edits)", TIMEOUT, () => {
     const owner = await aCarbon("owner");
     const passerby = await aCarbon("passerby");
     const doc = await newDoc(owner, "Public text here.\n");
-    ok(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }));
+    ok(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }));
     failsWith(await edit(passerby, doc.id, [{ old: "Public", new: "Open" }], { suggest: true }), 403, "forbidden");
-    ok(await owner.api.put(`/docs/${doc.id}/public`, { access: "comment" }));
+    ok(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "comment" }));
     ok(await edit(passerby, doc.id, [{ old: "Public", new: "Open" }], { suggest: true }));
     assert.equal(await current(owner, doc.id), "Public text here.\n");
     assert.deepEqual((await pending(owner, doc.id)).map(s => s.author.id), [passerby.id]);
-    ok(await owner.api.put(`/docs/${doc.id}/public`, { access: "edit" }));
+    ok(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "edit" }));
     ok(await edit(passerby, doc.id, [{ old: "text here", new: "words, written through the link" }]));
     assert.equal(await current(owner, doc.id), "Public words, written through the link.\n");
     assert.ok(authorIds(await authorship(owner, doc.id))[0].includes(passerby.id));
@@ -553,10 +553,10 @@ describe("Exact edits (POST /docs/{id}/edits)", TIMEOUT, () => {
   test("a doc in the trash can't be edited or have suggestions decided (409), but its owner can still read it", async () => {
     const owner = await aCarbon("owner");
     const doc = await newDoc(owner, "Trash me.\n");
-    assert.equal((await owner.api.del(`/docs/${doc.id}`)).status, 204);
+    assert.equal((await owner.api.del(`/v1/docs/${doc.id}`)).status, 204);
     failsWith(await edit(owner, doc.id, [{ old: "Trash", new: "Keep" }]), 409, "conflict");
     failsWith(await putMarkdown(owner, doc.id, { markdown: "Rewritten.\n" }), 409, "conflict");
-    failsWith(await owner.api.post(`/docs/${doc.id}/suggestions/accept-all`), 409, "conflict");
+    failsWith(await owner.api.post(`/v1/docs/${doc.id}/suggestions/accept-all`), 409, "conflict");
     assert.equal(await current(owner, doc.id), "Trash me.\n");
   });
 
@@ -648,9 +648,9 @@ describe("Exact edits (POST /docs/{id}/edits)", TIMEOUT, () => {
     const target = await newDoc(owner, "The target's text.\n", targetTitle);
     const word = `zq${unique()}`;
     ok(await edit(silicon, doc.id, [{ old: "Intro.", new: `Intro linking [[${targetTitle}]] with ${word}.` }]));
-    const backlinks = ok(await owner.api.get(`/docs/${target.id}/backlinks`)).docs.map(d => d.id);
-    const link = ok(await owner.api.get(`/links?title=${encodeURIComponent(targetTitle.toUpperCase())}`)).doc?.id ?? null;
-    const found = ok(await silicon.api.get(`/search?q=${word}`)).results.map(r => r.doc.id);
+    const backlinks = ok(await owner.api.get(`/v1/docs/${target.id}/backlinks`)).docs.map(d => d.id);
+    const link = ok(await owner.api.get(`/v1/links?title=${encodeURIComponent(targetTitle.toUpperCase())}`)).doc?.id ?? null;
+    const found = ok(await silicon.api.get(`/v1/search?q=${word}`)).results.map(r => r.doc.id);
     assert.deepEqual({ backlinks, link, found }, { backlinks: [doc.id], link: target.id, found: [doc.id] });
   });
 
@@ -658,10 +658,10 @@ describe("Exact edits (POST /docs/{id}/edits)", TIMEOUT, () => {
     const { doc, silicon } = await setup("Text.\n", { silicon: true });
     const answers = [];
     for (const [what, res] of [
-      ["edits without `edits`", await silicon.api.post(`/docs/${doc.id}/edits`, { edit: [{ old: "Text", new: "x" }] })],
-      ["`edits` that isn't a list", await silicon.api.post(`/docs/${doc.id}/edits`, { edits: "Text" })],
-      ["a base_seq that isn't a number", await silicon.api.put(`/docs/${doc.id}/markdown`, { markdown: "x\n", base_seq: "1" })],
-      ["PUT without `markdown`", await silicon.api.put(`/docs/${doc.id}/markdown`, { text: "x\n" })],
+      ["edits without `edits`", await silicon.api.post(`/v1/docs/${doc.id}/edits`, { edit: [{ old: "Text", new: "x" }] })],
+      ["`edits` that isn't a list", await silicon.api.post(`/v1/docs/${doc.id}/edits`, { edits: "Text" })],
+      ["a base_seq that isn't a number", await silicon.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "x\n", base_seq: "1" })],
+      ["PUT without `markdown`", await silicon.api.put(`/v1/docs/${doc.id}/markdown`, { text: "x\n" })],
     ]) {
       const json = res.body && !Buffer.isBuffer(res.body);
       answers.push({ what, status: res.status, code: json ? res.body.error?.code ?? null : `not JSON: ${shown(res.body)}` });
@@ -679,8 +679,8 @@ describe("Exact edits (POST /docs/{id}/edits)", TIMEOUT, () => {
       assert.equal(await current(owner, doc.id), "Seed text.\n");
     } finally {
       // Don't leave a 5 MB doc behind.
-      await owner.api.del(`/docs/${doc.id}`);
-      await owner.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`);
+      await owner.api.del(`/v1/docs/${doc.id}`);
+      await owner.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`);
     }
   });
 });
@@ -689,14 +689,14 @@ describe("Exact edits (POST /docs/{id}/edits)", TIMEOUT, () => {
 // Whole versions
 // ------------------------------------------------------------------------------------------------
 
-describe("Whole versions (PUT /docs/{id}/markdown)", TIMEOUT, () => {
+describe("Whole versions (PUT /v1/docs/{id}/markdown)", TIMEOUT, () => {
   test("PUT writes the Markdown as the doc's next version, by the Silicon", async () => {
     const { owner, doc, silicon } = await setup("Old text.\n", { silicon: true });
     const res = ok(await putMarkdown(silicon, doc.id, { markdown: "# New\n\nNew text.\n" }));
     assert.equal(res.markdown, "# New\n\nNew text.\n");
     assert.ok(res.seq > doc.seq);
     assert.equal(await current(owner, doc.id), "# New\n\nNew text.\n");
-    const versions = ok(await owner.api.get(`/docs/${doc.id}/versions`)).versions;
+    const versions = ok(await owner.api.get(`/v1/docs/${doc.id}/versions`)).versions;
     assert.equal(versions[0].seq, res.seq);
     assert.ok(versions[0].authors.some(a => a.id === silicon.id), `newest version's authors: ${JSON.stringify(versions[0].authors)}`);
   });
@@ -780,7 +780,7 @@ describe("Whole versions (PUT /docs/{id}/markdown)", TIMEOUT, () => {
     const put = await putMarkdown(silicon, doc.id, { markdown: "Plain\u0000start.\n" });
     const word = `zq${unique()}`;
     ok(await edit(silicon, doc.id, [{ old: "start.", new: `start with ${word}.` }]));
-    const found = ok(await silicon.api.get(`/search?q=${word}`)).results.map(r => r.doc.id);
+    const found = ok(await silicon.api.get(`/v1/search?q=${word}`)).results.map(r => r.doc.id);
     const markdown = await current(owner, doc.id);
     assert.deepEqual(
       { answered: put.status === 200 || put.status === 422, keepsNul: markdown.includes("\u0000"), found },
@@ -816,7 +816,7 @@ describe("Suggestions", TIMEOUT, () => {
     assert.equal(s.author.kind, "silicon");
     assert.equal(acceptCritic(await critic(owner, doc.id)), "The launch is on Tuesday.\n");
     assert.ok(s.inserted.length > 0 && s.deleted.length > 0, JSON.stringify(s));
-    const versions = ok(await owner.api.get(`/docs/${doc.id}/versions`)).versions;
+    const versions = ok(await owner.api.get(`/v1/docs/${doc.id}/versions`)).versions;
     assert.equal(versions[0].summary, `${silicon.id} suggested changes to the doc`);
     const ting = await waitFor("a write.suggestionCreated ting for the owner", async () => {
       const r = await fetch(`${env.ting}/_tings?for=${owner.uuid}`);
@@ -833,7 +833,7 @@ describe("Suggestions", TIMEOUT, () => {
     assert.equal(await current(owner, doc.id), "First line.\n\nSecond line.\n");
     const list = await pending(owner, doc.id);
     assert.equal(list.length, 1, JSON.stringify(list));
-    ok(await owner.api.post(`/docs/${doc.id}/suggestions/${list[0].id}/accept`));
+    ok(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${list[0].id}/accept`));
     assert.equal(await current(owner, doc.id), "First line, revised.\n\nSecond line, revised.\n");
     assert.deepEqual(await pending(owner, doc.id), []);
   });
@@ -842,7 +842,7 @@ describe("Suggestions", TIMEOUT, () => {
     const { owner, doc, viewer } = await setup("Text here.\n", { viewer: true });
     failsWith(await edit(viewer, doc.id, [{ old: "Text", new: "Words" }], { suggest: true }), 403, "forbidden");
     failsWith(await putMarkdown(viewer, doc.id, { markdown: "Words here.\n", suggest: true }), 403, "forbidden");
-    failsWith(await viewer.api.get(`/docs/${doc.id}/suggestions`), 403, "forbidden");
+    failsWith(await viewer.api.get(`/v1/docs/${doc.id}/suggestions`), 403, "forbidden");
     assert.equal(await current(owner, doc.id), "Text here.\n");
   });
 
@@ -853,16 +853,16 @@ describe("Suggestions", TIMEOUT, () => {
     const [s] = await pending(commenter, doc.id);
     assert.ok(s, "the commenter's suggestion is listed");
     for (const person of [commenter, viewer]) {
-      failsWith(await person.api.post(`/docs/${doc.id}/suggestions/${s.id}/accept`), 403, "forbidden");
-      failsWith(await person.api.post(`/docs/${doc.id}/suggestions/${s.id}/reject`), 403, "forbidden");
-      failsWith(await person.api.post(`/docs/${doc.id}/suggestions/accept-all`), 403, "forbidden");
-      failsWith(await person.api.post(`/docs/${doc.id}/suggestions/reject-all`), 403, "forbidden");
+      failsWith(await person.api.post(`/v1/docs/${doc.id}/suggestions/${s.id}/accept`), 403, "forbidden");
+      failsWith(await person.api.post(`/v1/docs/${doc.id}/suggestions/${s.id}/reject`), 403, "forbidden");
+      failsWith(await person.api.post(`/v1/docs/${doc.id}/suggestions/accept-all`), 403, "forbidden");
+      failsWith(await person.api.post(`/v1/docs/${doc.id}/suggestions/reject-all`), 403, "forbidden");
     }
-    failsWith(await stranger.api.post(`/docs/${doc.id}/suggestions/${s.id}/accept`), 404, "not_found");
-    failsWith(await stranger.api.get(`/docs/${doc.id}/suggestions`), 404, "not_found");
-    failsWith(await anonymous.post(`/docs/${doc.id}/suggestions/accept-all`), 401, "unauthorized");
+    failsWith(await stranger.api.post(`/v1/docs/${doc.id}/suggestions/${s.id}/accept`), 404, "not_found");
+    failsWith(await stranger.api.get(`/v1/docs/${doc.id}/suggestions`), 404, "not_found");
+    failsWith(await anonymous.post(`/v1/docs/${doc.id}/suggestions/accept-all`), 401, "unauthorized");
     assert.equal(await current(owner, doc.id), "Plain words here.\n");
-    ok(await silicon.api.post(`/docs/${doc.id}/suggestions/${s.id}/accept`));
+    ok(await silicon.api.post(`/v1/docs/${doc.id}/suggestions/${s.id}/accept`));
     assert.equal(await current(owner, doc.id), "Simple words here.\n");
   });
 
@@ -875,11 +875,11 @@ describe("Suggestions", TIMEOUT, () => {
     const byCommenter = list.find(s => s.author.id === commenter.id);
     const bySilicon = list.find(s => s.author.id === silicon.id);
     assert.ok(byCommenter && bySilicon, JSON.stringify(list));
-    const accepted = ok(await owner.api.post(`/docs/${doc.id}/suggestions/${byCommenter.id}/accept`));
+    const accepted = ok(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${byCommenter.id}/accept`));
     assert.equal(typeof accepted.seq, "number");
     assert.equal(await current(owner, doc.id), "Carbon paragraph, suggested.\n\nSilicon paragraph.\n");
     assert.deepEqual((await pending(owner, doc.id)).map(s => s.id), [bySilicon.id]);
-    ok(await owner.api.post(`/docs/${doc.id}/suggestions/${bySilicon.id}/reject`));
+    ok(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${bySilicon.id}/reject`));
     assert.equal(await current(owner, doc.id), "Carbon paragraph, suggested.\n\nSilicon paragraph.\n");
     assert.equal(await critic(owner, doc.id), "Carbon paragraph, suggested.\n\nSilicon paragraph.\n");
     assert.deepEqual(await pending(owner, doc.id), []);
@@ -915,7 +915,7 @@ describe("Suggestions", TIMEOUT, () => {
     const all = await pending(owner, doc.id);
     assert.equal(all.length, 2);
     const outer = all.find(s => s.id !== inner.id);
-    failsWith(await owner.api.post(`/docs/${doc.id}/suggestions/${outer.id}/accept`), 409, "conflict");
+    failsWith(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${outer.id}/accept`), 409, "conflict");
     assert.deepEqual((await pending(owner, doc.id)).map(s => s.id).sort(), all.map(s => s.id).sort());
     assert.equal(await current(owner, doc.id), original);
     assert.equal((await decideAll(owner, doc.id, "accept-all")).count, 2);
@@ -925,24 +925,24 @@ describe("Suggestions", TIMEOUT, () => {
 
   test("deciding an unknown suggestion, or with an unknown action, is 404", async () => {
     const { owner, doc, commenter } = await setup("Words.\n", { commenter: true });
-    failsWith(await owner.api.post(`/docs/${doc.id}/suggestions/s_doesnotexist/accept`), 404, "not_found");
+    failsWith(await owner.api.post(`/v1/docs/${doc.id}/suggestions/s_doesnotexist/accept`), 404, "not_found");
     ok(await edit(commenter, doc.id, [{ old: "Words", new: "Letters" }], { suggest: true }));
     const [s] = await pending(owner, doc.id);
-    failsWith(await owner.api.post(`/docs/${doc.id}/suggestions/${s.id}/approve`), 404, "not_found");
-    failsWith(await owner.api.post(`/docs/${doc.id}/suggestions/approve-all`), 404, "not_found");
-    ok(await owner.api.post(`/docs/${doc.id}/suggestions/${s.id}/accept`));
-    failsWith(await owner.api.post(`/docs/${doc.id}/suggestions/${s.id}/accept`), 404, "not_found");
+    failsWith(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${s.id}/approve`), 404, "not_found");
+    failsWith(await owner.api.post(`/v1/docs/${doc.id}/suggestions/approve-all`), 404, "not_found");
+    ok(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${s.id}/accept`));
+    failsWith(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${s.id}/accept`), 404, "not_found");
   });
 
   test("accepted and rejected suggestions are kept in the doc's activity", async () => {
     const { owner, doc, commenter } = await setup("Alpha and beta.\n", { commenter: true });
     ok(await edit(commenter, doc.id, [{ old: "Alpha", new: "A" }], { suggest: true }));
     const [first] = await pending(owner, doc.id);
-    ok(await owner.api.post(`/docs/${doc.id}/suggestions/${first.id}/accept`));
+    ok(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${first.id}/accept`));
     ok(await edit(commenter, doc.id, [{ old: "beta", new: "B" }], { suggest: true }));
     const [second] = await pending(owner, doc.id);
-    ok(await owner.api.post(`/docs/${doc.id}/suggestions/${second.id}/reject`));
-    const events = ok(await owner.api.get(`/docs/${doc.id}/activity`)).events;
+    ok(await owner.api.post(`/v1/docs/${doc.id}/suggestions/${second.id}/reject`));
+    const events = ok(await owner.api.get(`/v1/docs/${doc.id}/activity`)).events;
     const accepted = events.find(e => e.kind === "suggestion.accepted" && e.data?.suggestion === first.id);
     const rejected = events.find(e => e.kind === "suggestion.rejected" && e.data?.suggestion === second.id);
     assert.ok(accepted && rejected, JSON.stringify(events.map(e => [e.kind, e.data])));
@@ -1177,8 +1177,8 @@ describe("Commenters can only ever suggest", TIMEOUT, () => {
     const [s] = await pending(owner, doc.id);
     assert.equal(s.author.id, silicon.id);
     assert.equal(s.author.kind, "silicon");
-    failsWith(await silicon.api.post(`/docs/${doc.id}/suggestions/${s.id}/accept`), 403, "forbidden");
-    failsWith(await silicon.api.post(`/docs/${doc.id}/suggestions/accept-all`), 403, "forbidden");
+    failsWith(await silicon.api.post(`/v1/docs/${doc.id}/suggestions/${s.id}/accept`), 403, "forbidden");
+    failsWith(await silicon.api.post(`/v1/docs/${doc.id}/suggestions/accept-all`), 403, "forbidden");
     assert.equal(await current(owner, doc.id), original);
   });
 
@@ -1263,9 +1263,9 @@ describe("Markdown round trip", TIMEOUT, () => {
     const doc = await newDoc(owner, RICH);
     const got = await read(owner, doc.id);
     assert.equal(got.markdown, RICH);
-    const version = ok(await owner.api.get(`/docs/${doc.id}/versions/${got.seq}/markdown`));
+    const version = ok(await owner.api.get(`/v1/docs/${doc.id}/versions/${got.seq}/markdown`));
     assert.equal(version.markdown, RICH);
-    const download = await owner.api.get(`/docs/${doc.id}/export?format=md`);
+    const download = await owner.api.get(`/v1/docs/${doc.id}/export?format=md`);
     assert.equal(download.status, 200);
     assert.equal(Buffer.from(download.body).toString("utf8"), RICH);
   });
@@ -1490,11 +1490,11 @@ test("writing back Markdown with inline comment annotations is refused without c
   assert.deepEqual(await read(owner, doc.id), before);
 });
 
-describe("ProseMirror rendering (GET /docs/{id}/prosemirror)", TIMEOUT, () => {
+describe("ProseMirror rendering (GET /v1/docs/{id}/prosemirror)", TIMEOUT, () => {
   test("renders the rich doc in the editor's schema", async () => {
     const owner = await aCarbon("owner");
     const doc = await newDoc(owner, RICH);
-    const res = ok(await owner.api.get(`/docs/${doc.id}/prosemirror`));
+    const res = ok(await owner.api.get(`/v1/docs/${doc.id}/prosemirror`));
     assert.equal(res.seq, doc.seq);
     const pm = res.doc;
     assert.equal(pm.type, "doc");
@@ -1548,7 +1548,7 @@ describe("ProseMirror rendering (GET /docs/{id}/prosemirror)", TIMEOUT, () => {
       { type: "paragraph", content: [{ type: "text", text: "First." }] },
       { type: "paragraph", content: [{ type: "text", text: "Last." }] },
     ];
-    const copy = ok(await owner.api.post(`/docs/${doc.id}/copy`, {}), 201);
+    const copy = ok(await owner.api.post(`/v1/docs/${doc.id}/copy`, {}), 201);
     assert.deepEqual(
       { viewer: (await prosemirror(viewer, doc.id)).content, copy: (await prosemirror(owner, copy.id)).content },
       { viewer: expected, copy: expected },
@@ -1558,29 +1558,29 @@ describe("ProseMirror rendering (GET /docs/{id}/prosemirror)", TIMEOUT, () => {
   test("?seq= renders an older version for editors and is refused to viewers", async () => {
     const { owner, doc, viewer, silicon } = await setup("Version one.\n", { viewer: true, silicon: true });
     ok(await edit(silicon, doc.id, [{ old: "one", new: "two" }]));
-    const old = ok(await silicon.api.get(`/docs/${doc.id}/prosemirror?seq=${doc.seq}`));
+    const old = ok(await silicon.api.get(`/v1/docs/${doc.id}/prosemirror?seq=${doc.seq}`));
     assert.equal(old.seq, doc.seq);
     assert.equal(pmText(old.doc), "Version one.");
     assert.equal(pmText(await prosemirror(owner, doc.id)), "Version two.");
-    failsWith(await viewer.api.get(`/docs/${doc.id}/prosemirror?seq=${doc.seq}`), 403, "forbidden");
+    failsWith(await viewer.api.get(`/v1/docs/${doc.id}/prosemirror?seq=${doc.seq}`), 403, "forbidden");
   });
 
   test("?seq= of a version that doesn't exist is not found", async () => {
     const owner = await aCarbon("owner");
     const doc = await newDoc(owner, "Only version.\n");
     // The version Markdown route already answers 404 for these.
-    failsWith(await owner.api.get(`/docs/${doc.id}/versions/${doc.seq + 50}/markdown`), 404, "not_found");
-    failsWith(await owner.api.get(`/docs/${doc.id}/prosemirror?seq=${doc.seq + 50}`), 404, "not_found");
-    failsWith(await owner.api.get(`/docs/${doc.id}/prosemirror?seq=-1`), 404, "not_found");
+    failsWith(await owner.api.get(`/v1/docs/${doc.id}/versions/${doc.seq + 50}/markdown`), 404, "not_found");
+    failsWith(await owner.api.get(`/v1/docs/${doc.id}/prosemirror?seq=${doc.seq + 50}`), 404, "not_found");
+    failsWith(await owner.api.get(`/v1/docs/${doc.id}/prosemirror?seq=-1`), 404, "not_found");
   });
 
   test("a public doc renders without signing in, without suggestions or older versions", async () => {
     const { owner, doc, commenter } = await setup("Public text.\n", { commenter: true });
-    ok(await owner.api.put(`/docs/${doc.id}/public`, { access: "view" }));
+    ok(await owner.api.put(`/v1/docs/${doc.id}/public`, { access: "view" }));
     ok(await edit(commenter, doc.id, [{ old: "Public", new: "Open" }], { suggest: true }));
-    const pm = ok(await anonymous.get(`/docs/${doc.id}/prosemirror`));
+    const pm = ok(await anonymous.get(`/v1/docs/${doc.id}/prosemirror`));
     assert.deepEqual(pm.doc.content, [{ type: "paragraph", content: [{ type: "text", text: "Public text." }] }]);
-    failsWith(await anonymous.get(`/docs/${doc.id}/prosemirror?seq=${doc.seq}`), 403, "forbidden");
+    failsWith(await anonymous.get(`/v1/docs/${doc.id}/prosemirror?seq=${doc.seq}`), 403, "forbidden");
   });
 });
 
@@ -1611,7 +1611,7 @@ describe("Authorship and attribution", TIMEOUT, () => {
   test("a Silicon's edits are attributed to the Silicon in the history, by section", async () => {
     const { owner, doc, silicon } = await setup("# Launch\n\nCarbon text.\n", { silicon: true });
     const res = ok(await edit(silicon, doc.id, [{ old: "Carbon text.", new: "Carbon text, edited by the Silicon." }]));
-    const versions = ok(await owner.api.get(`/docs/${doc.id}/versions`)).versions;
+    const versions = ok(await owner.api.get(`/v1/docs/${doc.id}/versions`)).versions;
     const newest = versions.find(v => v.seq === res.seq);
     assert.ok(newest, `no version ${res.seq} in ${JSON.stringify(versions.map(v => v.seq))}`);
     assert.deepEqual(newest.authors.map(a => a.id), [silicon.id]);
@@ -1666,9 +1666,9 @@ describe("Authorship and attribution", TIMEOUT, () => {
 
   test("editing only a footnote keeps comments on the paragraph's text attached", async () => {
     const { owner, doc, silicon } = await setup("The Carbon wrote this whole sentence with a note.[^1]\n\n[^1]: The Carbon's note.\n", { silicon: true });
-    const thread = ok(await owner.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "whole sentence" }, body: "Keep this wording." }), 201);
+    const thread = ok(await owner.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote: "whole sentence" }, body: "Keep this wording." }), 201);
     ok(await edit(silicon, doc.id, [{ old: "The Carbon's note.", new: "A better note." }]));
-    const threads = ok(await owner.api.get(`/docs/${doc.id}/threads`)).threads;
+    const threads = ok(await owner.api.get(`/v1/docs/${doc.id}/threads`)).threads;
     const now = threads.find(t => t.id === thread.id);
     assert.equal(now.orphaned, false, JSON.stringify(now));
     assert.equal(now.current_quote, "whole sentence");

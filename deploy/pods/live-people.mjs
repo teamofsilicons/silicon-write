@@ -120,6 +120,8 @@ export class Writer extends Reader {
   /** What the service has confirmed: the page showed "saved". */
   saved = { clock: 0, words: [], deleted: [] };
   count = 0;
+  /** Types nothing new until the page shows "saved". */
+  resting = false;
 
   async open(doc) {
     await super.open(doc);
@@ -127,13 +129,20 @@ export class Writer extends Reader {
       if (event.type !== "saved" || this.live.hasPendingChanges()) return;
       const clock = Y.decodeStateVector(Y.encodeStateVector(this.ydoc)).get(this.ydoc.clientID) ?? 0;
       this.saved = { clock, words: [...this.typed].filter(word => !this.deleted.has(word)), deleted: [...this.deleted] };
+      this.resting = false;
     });
     return this;
+  }
+
+  /** The page asks whether everything is saved 350 ms after the last letter, and the next letter makes a late answer worthless. */
+  rest() {
+    this.resting = this.live.hasPendingChanges();
   }
 
   async write() {
     while (writing) {
       await sleep(this.random.between(20, 400));
+      while (this.resting && writing) await sleep(20);
       const own = [...this.typed].filter(word => !this.deleted.has(word));
       if (own.length > 5 && this.random.next() < 0.1) this.remove(own[this.random.below(own.length)]);
       else await this.word();
@@ -204,7 +213,7 @@ export class Program {
 export function events(person, doc, after, url = stack.address.url) {
   const stream = { list: [], ended: false };
   stream.done = new Promise((done, fail) => {
-    const path = `/docs/${doc}/events${after ? `?after=${encodeURIComponent(after)}` : ""}`;
+    const path = `/v1/docs/${doc}/events${after ? `?after=${encodeURIComponent(after)}` : ""}`;
     stream.request = http.get(url + path, { agent: false, headers: { authorization: `Bearer ${person.token}` } }, response => {
       stream.status = response.statusCode;
       let text = "";

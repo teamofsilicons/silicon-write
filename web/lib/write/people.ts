@@ -53,7 +53,7 @@ export function usePeople(enabled = true) {
       let page: PeoplePage;
       do {
         page = await api.get<PeoplePage>(
-          `/people?limit=200&offset=${items.length}`,
+          `/v1/people?limit=200&offset=${items.length}`,
           { signal },
         );
         items.push(...page.items);
@@ -84,7 +84,7 @@ export function useOrganizations(enabled = true) {
     staleTime: 30_000,
     queryFn: ({ signal }) =>
       api.get<{ organizations: Organization[]; share_targets: Group[] }>(
-        "/organizations",
+        "/v1/organizations",
         { signal },
       ),
   });

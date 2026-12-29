@@ -92,7 +92,7 @@ fn request(state: &AppState, proof: &str, method: reqwest::Method, path: &str) -
         .request(
             method,
             format!(
-                "{}/{path}",
+                "{}/v1/{path}",
                 state.config.contacts_url.trim_end_matches('/')
             ),
         )
@@ -163,7 +163,7 @@ impl Contact {
             account: a,
             trust: self.trust,
             email: self.email,
-            photo_url: self.photo_id.map(|id| format!("/contacts/photos/{id}")),
+            photo_url: self.photo_id.map(|id| format!("/v1/contacts/photos/{id}")),
         }
     }
 }

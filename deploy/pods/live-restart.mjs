@@ -56,12 +56,12 @@ async function main() {
     if (answer.status !== wanted) throw new Error(`${method} ${path}: ${answer.status} ${JSON.stringify(answer.body)}`);
     return answer.body;
   };
-  const create = async (title, markdown) => (await api(owner, "POST", "/docs", { title, markdown }, 201)).id;
+  const create = async (title, markdown) => (await api(owner, "POST", "/v1/docs", { title, markdown }, 201)).id;
   const doc = await create("Restart", ["start0 one", "start1 two", "start2 three", "start3 four"].join("\n\n"));
   const small = await create("Searched after a restart", "start0");
   const invite = async (role, where = doc) => {
     const person = await stack.person();
-    person.member = (await api(owner, "POST", `/docs/${where}/sharing`, { to: person.id, role }, 201)).id;
+    person.member = (await api(owner, "POST", `/v1/docs/${where}/sharing`, { to: person.id, role }, 201)).id;
     return person;
   };
 
@@ -73,8 +73,8 @@ async function main() {
   const shutOut = await new Reader("x0", await invite("viewer"), 23).open(doc);
   const inSmall = await new Writer("s0", owner, 24).open(small);
 
-  const markdown = async () => (await api(owner, "GET", `/docs/${doc}/markdown`, undefined, 200)).markdown;
-  const threads = async () => (await api(owner, "GET", `/docs/${doc}/threads?status=all`, undefined, 200)).threads;
+  const markdown = async () => (await api(owner, "GET", `/v1/docs/${doc}/markdown`, undefined, 200)).markdown;
+  const threads = async () => (await api(owner, "GET", `/v1/docs/${doc}/threads?status=all`, undefined, 200)).threads;
   const comments = async () => (await threads()).flatMap(thread => thread.comments.map(comment => comment.body));
   const programs = [];
   for (let n = 0; n < 2; n++) {
@@ -83,7 +83,7 @@ async function main() {
       pause: [100, 900],
       send(word) {
         const old = this.last ?? `start${n}`;
-        return request(stack.address.url, "POST", `/docs/${doc}/edits`, { token: person.token, body: { edits: [{ old, new: `${old} ${word}` }] } });
+        return request(stack.address.url, "POST", `/v1/docs/${doc}/edits`, { token: person.token, body: { edits: [{ old, new: `${old} ${word}` }] } });
       },
       stored: async word => (await markdown()).includes(word),
     }));
@@ -91,7 +91,7 @@ async function main() {
   const commenter = await invite("commenter");
   const talking = new Program("c0", commenter, 40, {
     pause: [200, 1500],
-    send: body => request(stack.address.url, "POST", `/docs/${doc}/threads`, { token: commenter.token, body: { anchor: { quote: "start3" }, body } }),
+    send: body => request(stack.address.url, "POST", `/v1/docs/${doc}/threads`, { token: commenter.token, body: { anchor: { quote: "start3" }, body } }),
     stored: async body => (await comments()).includes(body),
   });
   const everyone = [...writers, removed, demoted, reader, shutOut, inSmall];
@@ -134,7 +134,7 @@ async function main() {
       "words typed meanwhile": unsaved, tries: Math.max(...expected.map(person => person.closes.length)),
     });
     const found = await until("search", async () => {
-      const { results: docs } = await api(owner, "GET", `/search?q=${wordInSmall}`, undefined, 200);
+      const { results: docs } = await api(owner, "GET", `/v1/search?q=${wordInSmall}`, undefined, 200);
       return docs.some(result => result.doc.id === small);
     }, 20_000, 250).catch(() => false);
     check(`${when}: search finds what was written just before`, found);
@@ -156,12 +156,12 @@ async function main() {
 
   // ---------------------------------------------------------------- asked to stop
   console.log("--- SIGTERM");
-  const ticket = await api(owner, "POST", `/docs/${doc}/live`, undefined, 200);
+  const ticket = await api(owner, "POST", `/v1/docs/${doc}/live`, undefined, 200);
   const wordBeforeStop = await inSmall.word();
   await until("the word to be saved", () => inSmall.saved.words.includes(wordBeforeStop));
   let ending = stack.end(copy, "SIGTERM");
   await sleep(700);
-  const refused = [await knock(ticket), (await request(stack.address.url, "GET", `/docs/${doc}/events`, { token: reader.person.token }).catch(() => ({ status: 0 }))).status];
+  const refused = [await knock(ticket), (await request(stack.address.url, "GET", `/v1/docs/${doc}/events`, { token: reader.person.token }).catch(() => ({ status: 0 }))).status];
   const { code, after } = await ending;
   let gone = Date.now();
   check("SIGTERM: it ends by itself, without an error", code === 0 && after < 25_000, `code ${code} after ${after} ms`);
@@ -184,7 +184,7 @@ async function main() {
 
   // ---------------------------------------------------------------- killed
   console.log("--- SIGKILL");
-  await api(owner, "DELETE", `/docs/${doc}/sharing/${shutOut.person.member}`, undefined, 204);
+  await api(owner, "DELETE", `/v1/docs/${doc}/sharing/${shutOut.person.member}`, undefined, 204);
   shutOut.out = true;
   const wordBeforeKill = await inSmall.word();
   await until("the word to be saved", () => inSmall.saved.words.includes(wordBeforeKill), 20_000, 1);
@@ -230,7 +230,7 @@ async function main() {
   check("who was removed while the service was away writes nothing afterwards", written(final.ydoc, removed) === removed.kept && keptOut(removed) > 0, `${keptOut(removed)} later words kept out`);
   check("who was removed reads nothing afterwards", Boolean(removed.closedAt) && Boolean(shutOut.closedAt) && !wordsOf(removed.ydoc).includes(newest) && !wordsOf(shutOut.ydoc).includes(newest));
   check("who became a viewer while the service was away writes nothing afterwards", written(final.ydoc, demoted) === demoted.kept && keptOut(demoted) > 0 && demoted.live.role === "viewer", `${keptOut(demoted)} later words kept out`);
-  const ticketFor = person => request(stack.address.url, "POST", `/docs/${doc}/live`, { token: person.token });
+  const ticketFor = person => request(stack.address.url, "POST", `/v1/docs/${doc}/live`, { token: person.token });
   const statuses = [(await ticketFor(removed.person)).status, (await ticketFor(shutOut.person)).status];
   check("who was removed gets no new ticket", statuses.every(status => status === 404 || status === 403), statuses);
 

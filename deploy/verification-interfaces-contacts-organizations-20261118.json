@@ -40,7 +40,7 @@
       "signedOutPrivateRead": 401,
       "styledPdf": true,
       "yjsWebSocket": true,
-      "tingSocket": "wss://api.write.teamofsilicons.com/ting/live",
+      "tingSocket": "wss://api.write.teamofsilicons.com/v1/ting/live",
       "tingReady": true,
       "tingBound": true,
       "liveTingWithoutHook": true,

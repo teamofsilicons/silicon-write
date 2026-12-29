@@ -44,11 +44,11 @@ before(async () => {
 
   // A real sign-in cookie: with it, the website answers as this Carbon.
   cookie = { cookie: await websiteCookies(owner) };
-  const me = await call("GET", "/api/me", { base: env.web, origin: env.web, headers: cookie });
+  const me = await call("GET", "/api/v1/me", { base: env.web, origin: env.web, headers: cookie });
   assert.equal(me.status, 200, "the website takes the cookie");
   assert.equal(me.body.account.id, owner.id);
 
-  const made = await writeApi(tokens.access_token).post("/docs", { title: `Private ${unique()}`, markdown: "Only for its owner." });
+  const made = await writeApi(tokens.access_token).post("/v1/docs", { title: `Private ${unique()}`, markdown: "Only for its owner." });
   assert.equal(made.status, 201);
   doc = made.body;
 });
@@ -58,15 +58,15 @@ describe("a sign-in cookie without a token", () => {
     const title = `Made with a cookie ${unique()}`;
     for (const origin of [OTHER_SITE, env.web]) {
       for (const [method, path, body] of [
-        ["GET", "/me"],
-        ["GET", "/docs"],
-        ["GET", "/library"],
-        ["GET", "/search?q=owner"],
-        ["GET", `/docs/${doc.id}/sharing`],
-        ["POST", "/docs", { title }],
-        ["PUT", `/docs/${doc.id}/markdown`, { markdown: "Changed with a cookie." }],
-        ["PUT", `/docs/${doc.id}/public`, { access: "edit" }],
-        ["DELETE", `/docs/${doc.id}`],
+        ["GET", "/v1/me"],
+        ["GET", "/v1/docs"],
+        ["GET", "/v1/library"],
+        ["GET", "/v1/search?q=owner"],
+        ["GET", `/v1/docs/${doc.id}/sharing`],
+        ["POST", "/v1/docs", { title }],
+        ["PUT", `/v1/docs/${doc.id}/markdown`, { markdown: "Changed with a cookie." }],
+        ["PUT", `/v1/docs/${doc.id}/public`, { access: "edit" }],
+        ["DELETE", `/v1/docs/${doc.id}`],
       ]) {
         const what = `${method} ${path} from ${origin}`;
         const refused = await call(method, path, { origin, headers: cookie, body });
@@ -75,15 +75,15 @@ describe("a sign-in cookie without a token", () => {
       }
     }
     // And nothing happened.
-    const docs = await call("GET", "/docs", { headers: bearer });
+    const docs = await call("GET", "/v1/docs", { headers: bearer });
     assert.equal(docs.status, 200);
     assert.deepEqual(docs.body.docs.filter(d => d.title === title), []);
-    const text = await call("GET", `/docs/${doc.id}/markdown`, { headers: bearer });
+    const text = await call("GET", `/v1/docs/${doc.id}/markdown`, { headers: bearer });
     assert.equal(text.body.markdown.trim(), "Only for its owner.");
   });
 
   test("opens a private doc no more than having no cookie does", async () => {
-    for (const path of [`/docs/${doc.id}`, `/docs/${doc.id}/markdown`, `/docs/${doc.id}/export?format=md`]) {
+    for (const path of [`/v1/docs/${doc.id}`, `/v1/docs/${doc.id}/markdown`, `/v1/docs/${doc.id}/export?format=md`]) {
       const without = await call("GET", path);
       const withCookie = await call("GET", path, { headers: cookie });
       assert.ok([401, 404].includes(without.status), `${path} without a sign-in answers ${without.status}`);
@@ -103,7 +103,7 @@ describe("answers to another website", () => {
   }
 
   test("a preflight allows the call, without cookies", async () => {
-    for (const [method, path] of [["GET", "/me"], ["POST", "/docs"], ["PUT", `/docs/${doc.id}/markdown`], ["PATCH", `/docs/${doc.id}`], ["DELETE", `/docs/${doc.id}`]]) {
+    for (const [method, path] of [["GET", "/v1/me"], ["POST", "/v1/docs"], ["PUT", `/v1/docs/${doc.id}/markdown`], ["PATCH", `/v1/docs/${doc.id}`], ["DELETE", `/v1/docs/${doc.id}`]]) {
       const answer = await call("OPTIONS", path, { headers: { "access-control-request-method": method, "access-control-request-headers": "authorization,content-type" } });
       const what = `the preflight for ${method} ${path}`;
       assert.ok(answer.status === 200 || answer.status === 204, `${what} answers ${answer.status}`);
@@ -123,27 +123,27 @@ describe("answers to another website", () => {
     };
     await expect(200, "GET", "/healthz");
     await expect(200, "GET", "/openapi.json");
-    await expect(200, "GET", "/me", { headers: bearer });
-    await expect(200, "GET", `/docs/${doc.id}`, { headers: bearer });
-    const made = await expect(201, "POST", "/docs", { headers: bearer, body: { title: `Public ${unique()}`, markdown: "For everyone." } });
-    await expect(200, "PUT", `/docs/${made.body.id}/public`, { headers: bearer, body: { access: "view" } });
-    await expect(200, "GET", `/docs/${made.body.id}/markdown`);
-    await expect(200, "GET", `/docs/${made.body.id}/markdown`, { headers: cookie });
-    await expect(401, "GET", "/me");
-    await expect(401, "GET", "/me", { headers: cookie });
-    await expect(401, "GET", "/me", { headers: { authorization: "Bearer not-a-token" } });
-    await expect(404, "GET", "/docs/d_doesnotexist", { headers: bearer });
+    await expect(200, "GET", "/v1/me", { headers: bearer });
+    await expect(200, "GET", `/v1/docs/${doc.id}`, { headers: bearer });
+    const made = await expect(201, "POST", "/v1/docs", { headers: bearer, body: { title: `Public ${unique()}`, markdown: "For everyone." } });
+    await expect(200, "PUT", `/v1/docs/${made.body.id}/public`, { headers: bearer, body: { access: "view" } });
+    await expect(200, "GET", `/v1/docs/${made.body.id}/markdown`);
+    await expect(200, "GET", `/v1/docs/${made.body.id}/markdown`, { headers: cookie });
+    await expect(401, "GET", "/v1/me");
+    await expect(401, "GET", "/v1/me", { headers: cookie });
+    await expect(401, "GET", "/v1/me", { headers: { authorization: "Bearer not-a-token" } });
+    await expect(404, "GET", "/v1/docs/d_doesnotexist", { headers: bearer });
   });
 });
 
 describe("the website, which does use a cookie", () => {
   test("answers a signed-in call from another website without letting that website read it", async () => {
-    const answer = await call("GET", `/api/docs/${doc.id}`, { base: env.web, headers: cookie });
+    const answer = await call("GET", `/api/v1/docs/${doc.id}`, { base: env.web, headers: cookie });
     assert.equal(answer.status, 200);
     assert.equal(answer.body.id, doc.id, "a private doc, so this matters");
     assert.equal(answer.headers.get("access-control-allow-origin"), null);
     assert.equal(answer.headers.get("access-control-allow-credentials"), null);
-    const preflight = await call("OPTIONS", `/api/docs/${doc.id}`, { base: env.web, headers: { "access-control-request-method": "DELETE" } });
+    const preflight = await call("OPTIONS", `/api/v1/docs/${doc.id}`, { base: env.web, headers: { "access-control-request-method": "DELETE" } });
     assert.equal(preflight.headers.get("access-control-allow-origin"), null);
     assert.equal(preflight.headers.get("access-control-allow-credentials"), null);
   });

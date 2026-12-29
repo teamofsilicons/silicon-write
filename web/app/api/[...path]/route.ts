@@ -3,7 +3,7 @@
  * unseals it, refreshes the access token only when it has under 30 seconds left (the browser's session keeper and page
  * loads refresh well before that), and forwards the request to the app's service with `Authorization: Bearer`:
  *
- *   method, path and query exactly as sent (`/api/items?q=x` → `{SILICON_WRITE_BACKEND_URL}/items?q=x`), the body streamed,
+ *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{SILICON_WRITE_BACKEND_URL}/v1/items?q=x`), the body streamed,
  *   and only the headers in lib/server/forward.ts (cookies and the browser's own Authorization never leave this site).
  *
  * The answer comes back streamed with its status and an allowlist of headers, marked private and no-store. A 401 from
@@ -24,11 +24,11 @@ const PREFIX = "/api/";
 
 /** What someone with a public doc's link may do without signing in. */
 const PUBLIC_ROUTES: [string, RegExp][] = [
-  ["GET", /^ting$/],
-  ["GET", /^docs\/d_[A-Za-z0-9]+$/],
-  ["GET", /^docs\/d_[A-Za-z0-9]+\/(markdown|prosemirror|export|original)$/],
-  ["POST", /^docs\/d_[A-Za-z0-9]+\/(live|visits|notifications)$/],
-  ["GET", /^assets\/a_[A-Za-z0-9]+$/],
+  ["GET", /^v1\/ting$/],
+  ["GET", /^v1\/docs\/d_[A-Za-z0-9]+$/],
+  ["GET", /^v1\/docs\/d_[A-Za-z0-9]+\/(markdown|prosemirror|export|original)$/],
+  ["POST", /^v1\/docs\/d_[A-Za-z0-9]+\/(live|visits|notifications)$/],
+  ["GET", /^v1\/assets\/a_[A-Za-z0-9]+$/],
 ];
 
 function isPublicRoute(method: string, path: string): boolean {
@@ -49,7 +49,7 @@ async function forwardAnonymously(request: NextRequest, base: string, path: stri
   } catch {
     return json(502, errorBody("upstream_unavailable", "Silicon Write's service didn't answer.", "Try again in a moment."));
   }
-  if (/^docs\/d_[A-Za-z0-9]+\/visits$/.test(path) && upstream.ok) return visitResponse(request, path, upstream);
+  if (/^v1\/docs\/d_[A-Za-z0-9]+\/visits$/.test(path) && upstream.ok) return visitResponse(request, path, upstream);
   const headers = new Headers();
   for (const name of ["content-type", "content-disposition", "content-length", "cache-control"]) {
     const value = upstream.headers.get(name);
@@ -83,7 +83,7 @@ async function handle(request: NextRequest): Promise<NextResponse> {
   const method = request.method.toUpperCase();
   const rest = request.nextUrl.pathname.startsWith(PREFIX) ? request.nextUrl.pathname.slice(PREFIX.length) : "";
   const path = upstreamPath(rest);
-  if (!path) return json(400, errorBody("invalid_path", `${method} /api/${rest} has an empty, dot or encoded-slash segment, so it is not forwarded.`, "Call /api/<the service's own path>, for example /api/items."));
+  if (!path) return json(400, errorBody("invalid_path", `${method} /api/${rest} has an empty, dot or encoded-slash segment, so it is not forwarded.`, "Call /api/<the service's own path>, for example /api/v1/items."));
   const problem = sameOriginProblem(request);
   if (problem) return json(403, errorBody("cross_site_request", problem, "Use this site's own pages."));
 
@@ -118,7 +118,7 @@ async function handle(request: NextRequest): Promise<NextResponse> {
     });
   }
 
-  if (/^docs\/d_[A-Za-z0-9]+\/visits$/.test(path) && upstream.ok) {
+  if (/^v1\/docs\/d_[A-Za-z0-9]+\/visits$/.test(path) && upstream.ok) {
     const response = await visitResponse(request, path, upstream);
     if (rotated) writeSession(response, session);
     return response;

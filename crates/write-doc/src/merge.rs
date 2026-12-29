@@ -1,7 +1,7 @@
 //! Merging a whole version written from an older one with everything changed since.
 //!
 //! A Silicon reads a doc as Markdown, works on it, and writes the whole doc back with the version
-//! it read (`PUT /docs/{id}/markdown` with `base_seq`, which `write push` uses). Meanwhile
+//! it read (`PUT /v1/docs/{id}/markdown` with `base_seq`, which `write push` uses). Meanwhile
 //! others kept editing. [`plan`] compares the three versions (UNDERSTANDING.md, "Never
 //! overwritten"):
 //!

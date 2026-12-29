@@ -15,9 +15,9 @@ export function useTing(docId: string, account: string | null, enabled: boolean,
     if (!enabled) return;
     if (shared && shared.scope !== account) { shared.session.close(); shared = null; }
     shared ??= { scope: account, session: new NotificationSession({
-      config: () => api.get("/ting", { signal: AbortSignal.timeout(10_000) }),
+      config: () => api.get("/v1/ting", { signal: AbortSignal.timeout(10_000) }),
       socket: url => new WebSocket(url),
-      watch: (doc, body) => api.post(`/docs/${seg(doc)}/notifications`, body, { signal: AbortSignal.timeout(10_000) }),
+      watch: (doc, body) => api.post(`/v1/docs/${seg(doc)}/notifications`, body, { signal: AbortSignal.timeout(10_000) }),
     }) };
     const session = shared.session;
     let timer: ReturnType<typeof setTimeout> | null = null;

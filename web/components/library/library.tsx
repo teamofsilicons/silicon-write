@@ -86,7 +86,7 @@ function Transfers({ transfers, onDone }: { transfers: Transfer[]; onDone: () =>
   if (!pending.length) return null;
   const decide = async (t: Transfer, action: "accept" | "decline") => {
     try {
-      await api.post(`/transfers/${seg(t.id)}/${action}`);
+      await api.post(`/v1/transfers/${seg(t.id)}/${action}`);
       notify.success(action === "accept" ? `“${t.item.title}” is yours now` : "Declined");
       onDone();
     } catch (error) {
@@ -132,7 +132,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
 
   const newDoc = async () => {
     try {
-      const doc = await api.post<Doc>("/docs", { folder_id: folderId ?? null, title: "" });
+      const doc = await api.post<Doc>("/v1/docs", { folder_id: folderId ?? null, title: "" });
       openDocs([doc]);
     } catch (e) {
       notifyError(e, "The doc couldn't be made");
@@ -250,7 +250,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
             </label>
             <Button variant="ghost" size="sm" onClick={() => setSelection({ scope: selectionScope, ids: new Set() })}>Clear</Button>
             <Button variant="ghost" size="sm" onClick={() => void act("Some docs couldn't be updated. Try again for those still listed.", async () => {
-              const results = await Promise.allSettled(selected.map(doc => api.put(`/docs/${seg(doc.id)}/archive`, { archived: view !== "archive" })));
+              const results = await Promise.allSettled(selected.map(doc => api.put(`/v1/docs/${seg(doc.id)}/archive`, { archived: view !== "archive" })));
               refresh();
               setSelection({ scope: selectionScope, ids: new Set() });
               if (results.some(result => result.status === "rejected")) throw new Error("Some docs couldn't be updated. Try again for those still listed.");
@@ -279,10 +279,10 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
             </div>
             {view === "trash" ? (
               <span className={styles.trashActions}>
-                <Button variant="secondary" size="sm" onClick={() => void act("It couldn't be restored", () => api.post(`/folders/${seg(f.id)}/restore`), `Restored “${f.name}”`)}>
+                <Button variant="secondary" size="sm" onClick={() => void act("It couldn't be restored", () => api.post(`/v1/folders/${seg(f.id)}/restore`), `Restored “${f.name}”`)}>
                   <RotateCcw size={14} aria-hidden="true" /> Restore
                 </Button>
-                <HoldToConfirm tone="danger" label="Hold to delete forever" onConfirm={() => void act("It couldn't be deleted", () => api.delete(`/folders/${seg(f.id)}/permanently`, { query: { confirm: f.id } }), "Deleted for good")} />
+                <HoldToConfirm tone="danger" label="Hold to delete forever" onConfirm={() => void act("It couldn't be deleted", () => api.delete(`/v1/folders/${seg(f.id)}/permanently`, { query: { confirm: f.id } }), "Deleted for good")} />
               </span>
             ) : !inTrash ? (
               <DropdownMenuRoot>
@@ -291,13 +291,13 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
                   <DropdownMenuItem icon={<Share2 size={16} />} onSelect={() => setDialog({ kind: "share", type: "folders", id: f.id, title: f.name })}>Share</DropdownMenuItem>
-                  <DropdownMenuItem icon={f.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />} onSelect={() => void act("The archive couldn't be updated", () => api.put(`/folders/${seg(f.id)}/archive`, { archived: !f.archived }), f.archived ? "Moved out of Archive" : "Archived")}>{f.archived ? "Unarchive" : "Archive"}</DropdownMenuItem>
+                  <DropdownMenuItem icon={f.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />} onSelect={() => void act("The archive couldn't be updated", () => api.put(`/v1/folders/${seg(f.id)}/archive`, { archived: !f.archived }), f.archived ? "Moved out of Archive" : "Archived")}>{f.archived ? "Unarchive" : "Archive"}</DropdownMenuItem>
                   {atLeast(f.role, "editor") ? <DropdownMenuItem icon={<Pencil size={16} />} onSelect={() => setDialog({ kind: "rename", item: { type: "folder", folder: f } })}>Rename</DropdownMenuItem> : null}
                   {atLeast(f.role, "editor") ? <DropdownMenuItem icon={<FolderInput size={16} />} onSelect={() => setDialog({ kind: "move", item: { type: "folder", folder: f } })}>Move</DropdownMenuItem> : null}
                   {f.role === "owner" ? (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem icon={<Trash2 size={16} />} destructive onSelect={() => void act("It couldn't be moved to the trash", () => api.delete(`/folders/${seg(f.id)}`), `Moved “${f.name}” to the trash`)}>Move to the trash</DropdownMenuItem>
+                      <DropdownMenuItem icon={<Trash2 size={16} />} destructive onSelect={() => void act("It couldn't be moved to the trash", () => api.delete(`/v1/folders/${seg(f.id)}`), `Moved “${f.name}” to the trash`)}>Move to the trash</DropdownMenuItem>
                     </>
                   ) : null}
                 </DropdownMenuContent>
@@ -323,10 +323,10 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
             </div>
             {view === "trash" ? (
               <span className={styles.trashActions}>
-                <Button variant="secondary" size="sm" onClick={() => void act("It couldn't be restored", () => api.post(`/docs/${seg(d.id)}/restore`), `Restored “${d.title}”`)}>
+                <Button variant="secondary" size="sm" onClick={() => void act("It couldn't be restored", () => api.post(`/v1/docs/${seg(d.id)}/restore`), `Restored “${d.title}”`)}>
                   <RotateCcw size={14} aria-hidden="true" /> Restore
                 </Button>
-                <HoldToConfirm tone="danger" label="Hold to delete forever" onConfirm={() => void act("It couldn't be deleted", () => api.delete(`/docs/${seg(d.id)}/permanently`, { query: { confirm: d.id } }), "Deleted for good")} />
+                <HoldToConfirm tone="danger" label="Hold to delete forever" onConfirm={() => void act("It couldn't be deleted", () => api.delete(`/v1/docs/${seg(d.id)}/permanently`, { query: { confirm: d.id } }), "Deleted for good")} />
               </span>
             ) : !inTrash ? (
               <DropdownMenuRoot>
@@ -336,14 +336,14 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
                 <DropdownMenuContent>
                   {selectable ? <DropdownMenuItem icon={<CheckSquare2 size={16} />} onSelect={() => toggleSelected(d.id, !selected.some(doc => doc.id === d.id))}>{selected.some(doc => doc.id === d.id) ? "Deselect" : "Select"}</DropdownMenuItem> : null}
                   <DropdownMenuItem icon={<Share2 size={16} />} onSelect={() => setDialog({ kind: "share", type: "docs", id: d.id, title: d.title })}>Share</DropdownMenuItem>
-                  <DropdownMenuItem icon={d.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />} onSelect={() => void act("The archive couldn't be updated", () => api.put(`/docs/${seg(d.id)}/archive`, { archived: !d.archived }), d.archived ? "Moved out of Archive" : "Archived")}>{d.archived ? "Unarchive" : "Archive"}</DropdownMenuItem>
+                  <DropdownMenuItem icon={d.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />} onSelect={() => void act("The archive couldn't be updated", () => api.put(`/v1/docs/${seg(d.id)}/archive`, { archived: !d.archived }), d.archived ? "Moved out of Archive" : "Archived")}>{d.archived ? "Unarchive" : "Archive"}</DropdownMenuItem>
                   {atLeast(d.role, "editor") ? <DropdownMenuItem icon={<Pencil size={16} />} onSelect={() => setDialog({ kind: "rename", item: { type: "doc", doc: d } })}>Rename</DropdownMenuItem> : null}
                   {atLeast(d.role, "editor") ? <DropdownMenuItem icon={<FolderInput size={16} />} onSelect={() => setDialog({ kind: "move", item: { type: "doc", doc: d } })}>Move</DropdownMenuItem> : null}
-                  <DropdownMenuItem icon={<FilePlus2 size={16} />} onSelect={() => void act("The copy wasn't made", () => api.post(`/docs/${seg(d.id)}/copy`, { folder_id: copyFolder(d) }), "Copied")}>Make a copy</DropdownMenuItem>
+                  <DropdownMenuItem icon={<FilePlus2 size={16} />} onSelect={() => void act("The copy wasn't made", () => api.post(`/v1/docs/${seg(d.id)}/copy`, { folder_id: copyFolder(d) }), "Copied")}>Make a copy</DropdownMenuItem>
                   {d.role === "owner" ? (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem icon={<Trash2 size={16} />} destructive onSelect={() => void act("It couldn't be moved to the trash", () => api.delete(`/docs/${seg(d.id)}`), `Moved “${d.title}” to the trash`)}>Move to the trash</DropdownMenuItem>
+                      <DropdownMenuItem icon={<Trash2 size={16} />} destructive onSelect={() => void act("It couldn't be moved to the trash", () => api.delete(`/v1/docs/${seg(d.id)}`), `Moved “${d.title}” to the trash`)}>Move to the trash</DropdownMenuItem>
                     </>
                   ) : null}
                 </DropdownMenuContent>
@@ -353,7 +353,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
         ))}
       </ul>
       {dialog?.kind === "newFolder" ? (
-        <NameDialog open onOpenChange={o => !o && setDialog(null)} title="New folder" label="Folder name" initial="" action="Make folder" onSubmit={name => api.post("/folders", { name, parent_id: folderId ?? null }).then(refresh)} />
+        <NameDialog open onOpenChange={o => !o && setDialog(null)} title="New folder" label="Folder name" initial="" action="Make folder" onSubmit={name => api.post("/v1/folders", { name, parent_id: folderId ?? null }).then(refresh)} />
       ) : null}
       {dialog?.kind === "rename" ? (
         <NameDialog
@@ -364,7 +364,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
           initial={dialog.item.type === "doc" ? dialog.item.doc.title : dialog.item.folder.name}
           action="Rename"
           onSubmit={value =>
-            (dialog.item.type === "doc" ? api.patch(`/docs/${seg(dialog.item.doc.id)}`, { title: value }) : api.patch(`/folders/${seg(dialog.item.folder.id)}`, { name: value })).then(refresh)
+            (dialog.item.type === "doc" ? api.patch(`/v1/docs/${seg(dialog.item.doc.id)}`, { title: value }) : api.patch(`/v1/folders/${seg(dialog.item.folder.id)}`, { name: value })).then(refresh)
           }
         />
       ) : null}
@@ -376,7 +376,7 @@ export function Library({ view, folderId }: { view: LibraryView; folderId?: stri
           owner={dialog.item.type === "doc" ? dialog.item.doc.owner.uuid : dialog.item.folder.owner.uuid}
           current={dialog.item.type === "doc" ? dialog.item.doc.folder_id : dialog.item.folder.parent_id}
           exclude={dialog.item.type === "folder" ? dialog.item.folder.id : undefined}
-          onMove={target => (dialog.item.type === "doc" ? api.patch(`/docs/${seg(dialog.item.doc.id)}`, { folder_id: target }) : api.patch(`/folders/${seg(dialog.item.folder.id)}`, { parent_id: target })).then(refresh)}
+          onMove={target => (dialog.item.type === "doc" ? api.patch(`/v1/docs/${seg(dialog.item.doc.id)}`, { folder_id: target }) : api.patch(`/v1/folders/${seg(dialog.item.folder.id)}`, { parent_id: target })).then(refresh)}
         />
       ) : null}
       {dialog?.kind === "share" ? <ShareDialog kind={dialog.type} id={dialog.id} title={dialog.title} open onOpenChange={o => !o && setDialog(null)} /> : null}

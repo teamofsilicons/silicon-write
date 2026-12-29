@@ -54,7 +54,7 @@ def main():
         # The website on :4370, and the one the browser tests start on :4380.
         app("write", "Silicon Write", "Docs for Carbons and Silicons.", "http://localhost:4370/",
             ["http://localhost:4370/auth/callback", "http://127.0.0.1:4370/auth/callback", "http://127.0.0.1:4380/auth/callback"],
-            webhook="http://127.0.0.1:4371/webhooks/accounts"),
+            webhook="http://127.0.0.1:4371/v1/webhooks/accounts"),
         app("ting", "Silicon Ting", "The local stand-in (e2e/ting-stub.mjs).", "http://127.0.0.1:4372/",
             ["http://127.0.0.1:4372/auth/callback"]),
     ]
