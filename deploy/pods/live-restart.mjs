@@ -25,7 +25,7 @@ const WRITERS = 5;
 const WRITING = 15_000;
 const AWAY = Number(process.env.AWAY_SECONDS ?? 30) * 1000;
 /** All checks of a complete run. Fewer means that something was left out. */
-const CHECKS = 31;
+const CHECKS = 32;
 /** How soon everyone must be back once there is a service again: the longest pause is 10 seconds. */
 const BACK = 15_000;
 
