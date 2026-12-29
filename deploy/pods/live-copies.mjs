@@ -28,9 +28,11 @@ const PAUSED = 15_000;
 /** How long a copy is frozen: longer than the others believe that it is there. */
 const FROZEN = 45_000;
 /** All checks of a complete run. Fewer means that something was left out. */
-const CHECKS = 43;
+const CHECKS = 45;
 /** How soon everyone must be back: the balancer needs 3 seconds to see that a copy is gone, and the longest pause is 10. */
 const BACK = 16_000;
+/** How soon everybody in a doc must see everybody. A page that others missed is seen when it renews itself, after 15 seconds. */
+const SEEN = 2_000;
 const SIDES = ["one", "two"];
 const other = side => (side === "one" ? "two" : "one");
 
@@ -104,6 +106,32 @@ async function main() {
     return person;
   };
 
+  // ---------------------------------------------------------------- who is there
+  const seen = person => person.live.provider.awareness.getStates();
+  /** Whether all of them see each other soon, and how many each of them sees then. */
+  const seeEachOther = async people => {
+    const ids = people.map(person => person.ydoc.clientID);
+    const good = await until("everybody to see everybody", () => people.every(person => ids.every(id => seen(person).has(id))), SEEN).then(() => true, () => false);
+    return { good, counts: people.map(person => ids.filter(id => seen(person).has(id)).length) };
+  };
+  const guests = [owner];
+  while (guests.length < 11) guests.push(await stack.person());
+  for (const once of [false, true]) {
+    const late = [];
+    for (let n = 0; n < 10; n++) {
+      const { id } = await api("one", owner, "POST", "/v1/docs", { title: "Who is there", markdown: "start0" }, 201);
+      for (const guest of guests.slice(1)) await api("one", owner, "POST", `/v1/docs/${id}/sharing`, { to: guest.id, role: "editor" }, 201);
+      const join = (guest, row) => new Reader(`g${row}`, guest, 70 + row, at(SIDES[row % 2])).open(id);
+      const people = [];
+      if (once) people.push(...await Promise.all(guests.map(join)));
+      else for (const [row, guest] of guests.entries()) people.push(await join(guest, row));
+      const { good, counts } = await seeEachOther(people);
+      if (!good) late.push(counts);
+      for (const person of people) person.live.destroy();
+    }
+    check(`who joins ${once ? "at once" : "one after the other"} is seen by everybody, on both copies`, late.length === 0, late.length ? { "docs where somebody was missing": late.length, "in the first": late[0] } : "10 docs with 11 people");
+  }
+
   // ---------------------------------------------------------------- people on both copies
   const writers = [];
   for (let n = 0; n < 6; n++) writers.push(await new Writer(`w${n}`, n ? await invite("editor") : owner, n, at(SIDES[n % 2])).open(doc));
@@ -171,7 +199,11 @@ async function main() {
     await until("everyone to be back", () => staying.every(person => !person.closedAt && person.live.provider.synced), 60_000).catch(() => {});
     const late = staying.map(person => (person.closedAt ? Infinity : (person.away.at(-1)?.to ?? 0) - since));
     const typed = new Map(writers.map(writer => [writer, writer.typed.size]));
+    // The page says "saved" only in a pause of more than 350 ms and the answer's way. Whoever types on may not see it for
+    // a long time although all is stored, so each of them finishes the word and waits for it. The programs go on.
+    for (const writer of writers) writer.rest();
     const saved = await until("new words to be saved", () => writers.every(writer => writer.saved.words.length + writer.saved.deleted.length >= typed.get(writer)), 20_000).then(() => true, () => false);
+    for (const writer of writers) writer.resting = false;
     check(`${when}: everyone is back soon, and their words are saved`, saved && Math.max(...late) <= BACK, {
       "seconds until the last was back": Math.max(0, ...late) / 1000, reconnected: staying.filter((person, n) => person.away.length > before[n] || person.away.at(-1)?.to > since).length, saved,
     });
@@ -200,10 +232,8 @@ async function main() {
   }
   check("a word is on the other copy at once", middle(took) < 1000, `${middle(took)} ms in the middle, ${Math.max(...took)} ms at most`);
 
-  const ids = [...staying, removed, demoted].map(person => person.ydoc.clientID);
-  const seen = person => person.live.provider.awareness.getStates();
-  const everybody = await until("everybody to see everybody", () => [...staying, removed, demoted].every(person => ids.every(id => seen(person).has(id))), 10_000).then(() => true, () => false);
-  check("everybody sees everybody, on both copies", everybody, [...staying].map(person => ids.filter(id => seen(person).has(id)).length));
+  const everybody = await seeEachOther([...staying, removed, demoted]);
+  check("everybody sees everybody, on both copies", everybody.good, everybody.counts);
   writers[0].live.provider.awareness.setLocalStateField("cursor", { anchor: 4711 });
   const cursor = await until("the cursor", () => seen(readers[1]).get(writers[0].ydoc.clientID)?.cursor?.anchor === 4711, 5_000).then(() => true, () => false);
   const who = seen(readers[1]).get(writers[0].ydoc.clientID)?.user?.id;

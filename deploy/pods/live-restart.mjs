@@ -25,7 +25,7 @@ const WRITERS = 5;
 const WRITING = 15_000;
 const AWAY = Number(process.env.AWAY_SECONDS ?? 30) * 1000;
 /** All checks of a complete run. Fewer means that something was left out. */
-const CHECKS = 31;
+const CHECKS = 32;
 /** How soon everyone must be back once there is a service again: the longest pause is 10 seconds. */
 const BACK = 15_000;
 
@@ -229,6 +229,7 @@ async function main() {
   const newest = writers[1].saved.words.at(-1);
   check("who was removed while the service was away writes nothing afterwards", written(final.ydoc, removed) === removed.kept && keptOut(removed) > 0, `${keptOut(removed)} later words kept out`);
   check("who was removed reads nothing afterwards", Boolean(removed.closedAt) && Boolean(shutOut.closedAt) && !wordsOf(removed.ydoc).includes(newest) && !wordsOf(shutOut.ydoc).includes(newest));
+  check("only who lost the right to write got the doc anew", demoted.reloads === 1 && everyone.every(person => person === demoted || person.reloads === 0), everyone.map(person => `${person.name}: ${person.reloads}`).join(", "));
   check("who became a viewer while the service was away writes nothing afterwards", written(final.ydoc, demoted) === demoted.kept && keptOut(demoted) > 0 && demoted.live.role === "viewer", `${keptOut(demoted)} later words kept out`);
   const ticketFor = person => request(stack.address.url, "POST", `/v1/docs/${doc}/live`, { token: person.token });
   const statuses = [(await ticketFor(removed.person)).status, (await ticketFor(shutOut.person)).status];

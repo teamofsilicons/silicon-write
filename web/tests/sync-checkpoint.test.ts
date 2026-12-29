@@ -88,3 +88,29 @@ test("a refused edit is never reported saved by a later sync response", async ()
   assert.equal(checkpoint.rejectionReason, "The document is read only.");
   assert.equal(counts().saved, 0);
 });
+
+test("onAck reports each confirmed revision even while newer edits are still pending", async () => {
+  const acked: number[] = [];
+  let saved = 0;
+  const checkpoint = new SyncCheckpoint({
+    ready: () => true,
+    send: () => undefined,
+    onAck: rev => acked.push(rev),
+    onSaved: () => { saved++; },
+  });
+  const r1 = checkpoint.changed();
+  const first = checkpoint.flush();
+  const token = checkpoint.responseToken;
+  const r2 = checkpoint.changed();
+  assert.equal(r1, 1);
+  assert.equal(r2, 2);
+  checkpoint.reply(token);
+  assert.equal(await first, true);
+  assert.deepEqual(acked, [1]);
+  assert.equal(saved, 0);
+  const second = checkpoint.flush();
+  checkpoint.reply(checkpoint.responseToken);
+  assert.equal(await second, true);
+  assert.deepEqual(acked, [1, 2]);
+  assert.equal(saved, 1);
+});

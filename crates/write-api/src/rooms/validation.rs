@@ -179,7 +179,7 @@ fn mark(name: &str, value: &Any) -> bool {
         .all(|(key, value)| allowed.contains(&key.as_str()) && (nullable(value) || string(value)))
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Suggestion {
     id: String,
     author: String,
@@ -210,9 +210,9 @@ fn branch_id<B: AsRef<yrs::branch::Branch>>(branch: &B) -> Option<ID> {
     }
 }
 
-/// The characters and structural nodes carrying a suggestion, retaining their Yjs identity.
+/// The runs of text and structural nodes carrying a suggestion, retaining their Yjs identity.
 struct Suggested {
-    texts: Vec<Vec<(ID, Option<Suggestion>)>>,
+    texts: Vec<Vec<(ID, u32, Vec<Suggestion>)>>,
     nodes: HashMap<ID, Suggestion>,
 }
 
@@ -236,28 +236,36 @@ fn suggestions(doc: &yrs::Doc) -> Suggested {
                     walk(txn, &el, shown, empty, out);
                 }
                 XmlOut::Text(text) => {
-                    let mut characters = vec![];
+                    let mut runs = vec![];
                     for run in text.diff_range(txn, Some(shown), Some(empty), YChange::identity) {
                         let (Some(change), Out::Any(Any::String(text))) = (run.ychange, run.insert)
                         else {
                             continue;
                         };
-                        let suggestion = run.attributes.as_ref().and_then(|attrs| {
-                            attrs.iter().find_map(|(key, value)| {
-                                match key.split("--").next().unwrap_or(key) {
+                        let len = text.encode_utf16().count() as u32;
+                        if len == 0 {
+                            continue;
+                        }
+                        let mut marks = Vec::new();
+                        if let Some(attrs) = run.attributes.as_ref() {
+                            for (key, value) in attrs.iter() {
+                                let mark = match key.split("--").next().unwrap_or(key) {
                                     SUGGESTION_INSERT => suggested(value, "insert"),
                                     SUGGESTION_DELETE => suggested(value, "delete"),
                                     _ => None,
+                                };
+                                if let Some(mark) = mark {
+                                    marks.push(mark);
                                 }
-                            })
-                        });
-                        let mut clock = change.id.clock;
-                        for ch in text.chars() {
-                            characters.push((ID::new(change.id.client, clock), suggestion.clone()));
-                            clock += ch.len_utf16() as u32;
+                            }
+                            if marks.len() > 1 {
+                                marks.sort_unstable();
+                                marks.dedup();
+                            }
                         }
+                        runs.push((change.id, len, marks));
                     }
-                    out.texts.push(characters);
+                    out.texts.push(runs);
                 }
                 _ => {}
             }
@@ -278,28 +286,61 @@ fn suggestions(doc: &yrs::Doc) -> Suggested {
 /// Editors may type into an existing suggestion, inheriting its mark. Reusing that mark in a
 /// separate passage, or marking existing unrelated characters with it, is a new false attribution.
 pub(super) fn foreign_suggestions(before: &yrs::Doc, after: &yrs::Doc, author: &str) -> bool {
-    let old = suggestions(before);
-    let old_chars: HashMap<ID, Option<Suggestion>> = old.texts.into_iter().flatten().collect();
     let after = suggestions(after);
+    // Nobody else's suggestion is in the doc now, so nothing can claim to be one.
+    if after
+        .nodes
+        .values()
+        .chain(after.texts.iter().flatten().flat_map(|(_, _, marks)| marks.iter()))
+        .all(|s| s.author == author)
+    {
+        return false;
+    }
+    let old = suggestions(before);
     if after.nodes.iter().any(|(id, suggestion)| {
         suggestion.author != author && old.nodes.get(id) != Some(suggestion)
     }) {
         return true;
     }
-    for characters in after.texts {
-        let mut at = 0;
-        while at < characters.len() {
-            let suggestion = characters[at].1.as_ref();
-            let end = characters[at..]
-                .iter()
-                .position(|(_, s)| s.as_ref() != suggestion)
-                .map(|n| at + n)
-                .unwrap_or(characters.len());
-            if let Some(suggestion) = suggestion.filter(|s| s.author != author) {
+    let mut known: HashMap<yrs::ClientID, Vec<(u32, u32, Vec<Suggestion>)>> = HashMap::new();
+    for (id, len, marks) in old.texts.into_iter().flatten() {
+        known
+            .entry(id.client)
+            .or_default()
+            .push((id.clock, id.clock.saturating_add(len), marks));
+    }
+    for runs in known.values_mut() {
+        runs.sort_unstable_by_key(|run| run.0);
+    }
+    for runs in after.texts {
+        let mut foreign: Vec<&Suggestion> = Vec::new();
+        for (_, _, marks) in &runs {
+            for s in marks {
+                if s.author != author && !foreign.contains(&s) {
+                    foreign.push(s);
+                }
+            }
+        }
+        for suggestion in foreign {
+            let mut at = 0;
+            while at < runs.len() {
+                if !runs[at].2.contains(suggestion) {
+                    at += 1;
+                    continue;
+                }
+                let end = runs[at..]
+                    .iter()
+                    .position(|run| !run.2.contains(suggestion))
+                    .map_or(runs.len(), |n| at + n);
                 let mut anchored = false;
-                for (id, _) in &characters[at..end] {
-                    if let Some(old) = old_chars.get(id) {
-                        if old.as_ref() != Some(suggestion) {
+                for (id, len, _) in &runs[at..end] {
+                    let Some(old) = known.get(&id.client) else {
+                        continue;
+                    };
+                    let run_end = id.clock.saturating_add(*len);
+                    let first = old.partition_point(|run| run.1 <= id.clock);
+                    for run in old[first..].iter().take_while(|run| run.0 < run_end) {
+                        if !run.2.contains(suggestion) {
                             return true;
                         }
                         anchored = true;
@@ -308,8 +349,8 @@ pub(super) fn foreign_suggestions(before: &yrs::Doc, after: &yrs::Doc, author: &
                 if !anchored {
                     return true;
                 }
+                at = end;
             }
-            at = end;
         }
     }
     false
@@ -648,5 +689,475 @@ mod tests {
             text.insert(txn, 3, "new");
         });
         assert!(new_code_marks(&before, &after));
+    }
+
+    /// The original character-by-character reference check, kept in tests to verify run comparison.
+    fn foreign_suggestions_reference(before: &yrs::Doc, after: &yrs::Doc, author: &str) -> bool {
+        struct OldSuggested {
+            texts: Vec<Vec<(ID, Option<Suggestion>)>>,
+            nodes: HashMap<ID, Suggestion>,
+        }
+        fn collect(doc: &yrs::Doc) -> OldSuggested {
+            fn walk<F: XmlFragment>(
+                txn: &mut yrs::TransactionMut,
+                parent: &F,
+                shown: &Snapshot,
+                empty: &Snapshot,
+                out: &mut OldSuggested,
+            ) {
+                for child in parent.children(txn).collect::<Vec<_>>() {
+                    match child {
+                        XmlOut::Element(el) => {
+                            if let Some(Out::Any(value)) = el.get_attribute(txn, "suggestion")
+                                && let (Some(id), Some(suggestion)) =
+                                    (branch_id(&el), suggested(&value, ""))
+                            {
+                                out.nodes.insert(id, suggestion);
+                            }
+                            walk(txn, &el, shown, empty, out);
+                        }
+                        XmlOut::Text(text) => {
+                            let mut characters = vec![];
+                            for run in text.diff_range(txn, Some(shown), Some(empty), YChange::identity) {
+                                let (Some(change), Out::Any(Any::String(text))) = (run.ychange, run.insert)
+                                else {
+                                    continue;
+                                };
+                                let suggestion = run.attributes.as_ref().and_then(|attrs| {
+                                    attrs.iter().find_map(|(key, value)| {
+                                        match key.split("--").next().unwrap_or(key) {
+                                            SUGGESTION_INSERT => suggested(value, "insert"),
+                                            SUGGESTION_DELETE => suggested(value, "delete"),
+                                            _ => None,
+                                        }
+                                    })
+                                });
+                                let mut clock = change.id.clock;
+                                for ch in text.chars() {
+                                    characters.push((ID::new(change.id.client, clock), suggestion.clone()));
+                                    clock += ch.len_utf16() as u32;
+                                }
+                            }
+                            out.texts.push(characters);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let fragment = ydoc::fragment(doc);
+            let mut txn = doc.transact_mut();
+            let shown = txn.snapshot();
+            let empty = Snapshot::new(StateVector::default(), yrs::IdSet::default());
+            let mut out = OldSuggested { texts: vec![], nodes: HashMap::new() };
+            walk(&mut txn, &fragment, &shown, &empty, &mut out);
+            out
+        }
+        let old = collect(before);
+        let old_chars: HashMap<ID, Option<Suggestion>> = old.texts.into_iter().flatten().collect();
+        let after = collect(after);
+        if after.nodes.iter().any(|(id, suggestion)| {
+            suggestion.author != author && old.nodes.get(id) != Some(suggestion)
+        }) {
+            return true;
+        }
+        for characters in after.texts {
+            let mut at = 0;
+            while at < characters.len() {
+                let suggestion = characters[at].1.as_ref();
+                let end = characters[at..]
+                    .iter()
+                    .position(|(_, s)| s.as_ref() != suggestion)
+                    .map(|n| at + n)
+                    .unwrap_or(characters.len());
+                if let Some(suggestion) = suggestion.filter(|s| s.author != author) {
+                    let mut anchored = false;
+                    for (id, _) in &characters[at..end] {
+                        if let Some(old) = old_chars.get(id) {
+                            if old.as_ref() != Some(suggestion) {
+                                return true;
+                            }
+                            anchored = true;
+                        }
+                    }
+                    if !anchored {
+                        return true;
+                    }
+                }
+                at = end;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn foreign_suggestions_matches_character_reference_on_random_changes() {
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                self.0
+            }
+            fn upto(&mut self, n: usize) -> usize {
+                (self.next() as usize) % n
+            }
+        }
+
+        const AUTHORS: [&str; 3] = ["alice", "bob", "carol"];
+        const IDS: [&str; 3] = ["s_1", "s_2", "s_3"];
+        const CHUNKS: [&str; 7] = ["a", "bc", " ", "é", "日", "🎉", "x🎉y"];
+
+        fn text_mark(id: &str, author: &str, delete: bool, replace_other: bool) -> yrs::types::Attrs {
+            let mut attrs = yrs::types::Attrs::new();
+            let (key, other) = if delete {
+                (SUGGESTION_DELETE, SUGGESTION_INSERT)
+            } else {
+                (SUGGESTION_INSERT, SUGGESTION_DELETE)
+            };
+            attrs.insert(
+                key.into(),
+                Any::Map(std::sync::Arc::new(HashMap::from([
+                    ("id".into(), Any::String(id.into())),
+                    ("author".into(), Any::String(author.into())),
+                ]))),
+            );
+            if replace_other {
+                attrs.insert(other.into(), Any::Null);
+            }
+            attrs
+        }
+
+        fn clear_marks() -> yrs::types::Attrs {
+            let mut attrs = yrs::types::Attrs::new();
+            attrs.insert(SUGGESTION_INSERT.into(), Any::Null);
+            attrs.insert(SUGGESTION_DELETE.into(), Any::Null);
+            attrs
+        }
+
+        fn node_mark(id: &str, author: &str, delete: bool) -> Any {
+            Any::Map(std::sync::Arc::new(HashMap::from([
+                ("id".into(), Any::String(id.into())),
+                ("author".into(), Any::String(author.into())),
+                ("kind".into(), Any::String(if delete { "delete" } else { "insert" }.into())),
+            ])))
+        }
+
+        fn collect_texts(doc: &yrs::Doc) -> Vec<yrs::XmlTextRef> {
+            fn walk<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F, out: &mut Vec<yrs::XmlTextRef>) {
+                for child in parent.children(txn) {
+                    match child {
+                        XmlOut::Element(el) => walk(txn, &el, out),
+                        XmlOut::Text(text) => out.push(text),
+                        _ => {}
+                    }
+                }
+            }
+            let fragment = ydoc::fragment(doc);
+            let txn = doc.transact();
+            let mut out = vec![];
+            walk(&txn, &fragment, &mut out);
+            out
+        }
+
+        fn collect_elements(doc: &yrs::Doc) -> Vec<yrs::XmlElementRef> {
+            fn walk<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F, out: &mut Vec<yrs::XmlElementRef>) {
+                for child in parent.children(txn) {
+                    if let XmlOut::Element(el) = child {
+                        walk(txn, &el, out);
+                        out.push(el);
+                    }
+                }
+            }
+            let fragment = ydoc::fragment(doc);
+            let txn = doc.transact();
+            let mut out = vec![];
+            walk(&txn, &fragment, &mut out);
+            out
+        }
+
+        fn utf16_boundaries(t: &yrs::XmlTextRef, doc: &yrs::Doc) -> Vec<u32> {
+            let txn = doc.transact();
+            let mut offsets = vec![0u32];
+            let mut pos = 0u32;
+            for run in t.diff(&txn, YChange::identity) {
+                if let Out::Any(Any::String(s)) = run.insert {
+                    for ch in s.chars() {
+                        pos += ch.len_utf16() as u32;
+                        offsets.push(pos);
+                    }
+                }
+            }
+            offsets
+        }
+
+        fn apply_op(doc: &yrs::Doc, rng: &mut Rng, allow_overlap: bool) {
+            let replace_other = !allow_overlap;
+            let op = rng.upto(11);
+            let texts = collect_texts(doc);
+            match op {
+                // Plain insert into a text node
+                0 if !texts.is_empty() => {
+                    let t = &texts[rng.upto(texts.len())];
+                    let bounds = utf16_boundaries(t, doc);
+                    let at = bounds[rng.upto(bounds.len())];
+                    let chunk = CHUNKS[rng.upto(CHUNKS.len())];
+                    t.insert(&mut doc.transact_mut(), at, chunk);
+                }
+                // Insert with a suggestion mark (own or forged foreign)
+                1 | 2 if !texts.is_empty() => {
+                    let t = &texts[rng.upto(texts.len())];
+                    let bounds = utf16_boundaries(t, doc);
+                    let at = bounds[rng.upto(bounds.len())];
+                    let chunk = CHUNKS[rng.upto(CHUNKS.len())];
+                    let attrs = text_mark(IDS[rng.upto(IDS.len())], AUTHORS[rng.upto(AUTHORS.len())], rng.upto(2) == 1, replace_other);
+                    t.insert_with_attributes(&mut doc.transact_mut(), at, chunk, attrs);
+                }
+                // Delete a slice of text (may remove anchor chars or split runs)
+                3 if !texts.is_empty() => {
+                    let t = &texts[rng.upto(texts.len())];
+                    let bounds = utf16_boundaries(t, doc);
+                    if bounds.len() > 1 {
+                        let a = rng.upto(bounds.len() - 1);
+                        let b = a + 1 + rng.upto(bounds.len() - 1 - a);
+                        t.remove_range(&mut doc.transact_mut(), bounds[a], bounds[b] - bounds[a]);
+                    }
+                }
+                // Format existing range with a suggestion mark (re-attributing existing text)
+                4 | 5 if !texts.is_empty() => {
+                    let t = &texts[rng.upto(texts.len())];
+                    let bounds = utf16_boundaries(t, doc);
+                    if bounds.len() > 1 {
+                        let a = rng.upto(bounds.len() - 1);
+                        let b = a + 1 + rng.upto(bounds.len() - 1 - a);
+                        let attrs = text_mark(IDS[rng.upto(IDS.len())], AUTHORS[rng.upto(AUTHORS.len())], rng.upto(2) == 1, replace_other);
+                        t.format(&mut doc.transact_mut(), bounds[a], bounds[b] - bounds[a], attrs);
+                    }
+                }
+                // Clear suggestion marks on a range (splitting or accepting/rejecting)
+                6 if !texts.is_empty() => {
+                    let t = &texts[rng.upto(texts.len())];
+                    let bounds = utf16_boundaries(t, doc);
+                    if bounds.len() > 1 {
+                        let a = rng.upto(bounds.len() - 1);
+                        let b = a + 1 + rng.upto(bounds.len() - 1 - a);
+                        t.format(&mut doc.transact_mut(), bounds[a], bounds[b] - bounds[a], clear_marks());
+                    }
+                }
+                // Insert a new paragraph (optionally inside a blockquote) with optional marked text
+                7 => {
+                    let chunk = CHUNKS[rng.upto(CHUNKS.len())];
+                    let mark_it = rng.upto(2) == 1;
+                    let attrs = text_mark(IDS[rng.upto(IDS.len())], AUTHORS[rng.upto(AUTHORS.len())], rng.upto(2) == 1, replace_other);
+                    let nested = rng.upto(3) == 0;
+                    ydoc::with_txn(doc, |txn, frag| {
+                        let idx = if frag.len(txn) == 0 { 0 } else { rng.upto(frag.len(txn) as usize + 1) as u32 };
+                        let p = if nested {
+                            let bq = frag.insert(txn, idx, XmlElementPrelim::empty(BLOCKQUOTE));
+                            bq.insert(txn, 0, XmlElementPrelim::empty(PARAGRAPH))
+                        } else {
+                            frag.insert(txn, idx, XmlElementPrelim::empty(PARAGRAPH))
+                        };
+                        let t = p.insert(txn, 0, XmlTextPrelim::new(""));
+                        if mark_it {
+                            t.insert_with_attributes(txn, 0, chunk, attrs);
+                        } else {
+                            t.insert(txn, 0, chunk);
+                        }
+                    });
+                }
+                // Insert a structural node (image) with optional suggestion attribute
+                8 => {
+                    let has_mark = rng.upto(2) == 1;
+                    let mark = node_mark(IDS[rng.upto(IDS.len())], AUTHORS[rng.upto(AUTHORS.len())], rng.upto(2) == 1);
+                    ydoc::with_txn(doc, |txn, frag| {
+                        let idx = if frag.len(txn) == 0 { 0 } else { rng.upto(frag.len(txn) as usize + 1) as u32 };
+                        let img = frag.insert(txn, idx, XmlElementPrelim::empty(IMAGE));
+                        img.insert_attribute(txn, "src", "pic.png");
+                        if has_mark {
+                            img.insert_attribute(txn, "suggestion", mark);
+                        }
+                    });
+                }
+                // Mutate or remove suggestion attribute on an existing element
+                9 => {
+                    let els = collect_elements(doc);
+                    if !els.is_empty() {
+                        let el = &els[rng.upto(els.len())];
+                        let mut txn = doc.transact_mut();
+                        if rng.upto(3) == 0 {
+                            el.remove_attribute(&mut txn, &"suggestion");
+                        } else {
+                            let mark = node_mark(IDS[rng.upto(IDS.len())], AUTHORS[rng.upto(AUTHORS.len())], rng.upto(2) == 1);
+                            el.insert_attribute(&mut txn, "suggestion", mark);
+                        }
+                    }
+                }
+                // Delete a top-level block
+                _ => {
+                    ydoc::with_txn(doc, |txn, frag| {
+                        let len = frag.len(txn);
+                        if len > 1 {
+                            frag.remove_range(txn, rng.upto(len as usize) as u32, 1);
+                        }
+                    });
+                }
+            }
+        }
+
+        /// Character-by-character reference supporting multiple overlapping suggestion marks per character.
+        fn foreign_suggestions_multimark_reference(before: &yrs::Doc, after: &yrs::Doc, author: &str) -> bool {
+            let expand = |doc: &yrs::Doc| {
+                let s = suggestions(doc);
+                let texts: Vec<Vec<(ID, Vec<Suggestion>)>> = s
+                    .texts
+                    .into_iter()
+                    .map(|runs| {
+                        let mut chars = vec![];
+                        for (id, len, marks) in runs {
+                            for off in 0..len {
+                                chars.push((ID::new(id.client, id.clock + off), marks.clone()));
+                            }
+                        }
+                        chars
+                    })
+                    .collect();
+                (texts, s.nodes)
+            };
+            let (old_texts, old_nodes) = expand(before);
+            let old_chars: HashMap<ID, Vec<Suggestion>> = old_texts.into_iter().flatten().collect();
+            let (after_texts, after_nodes) = expand(after);
+            if after_nodes.iter().any(|(id, suggestion)| {
+                suggestion.author != author && old_nodes.get(id) != Some(suggestion)
+            }) {
+                return true;
+            }
+            for characters in after_texts {
+                let mut foreign: Vec<&Suggestion> = vec![];
+                for (_, marks) in &characters {
+                    for s in marks {
+                        if s.author != author && !foreign.contains(&s) {
+                            foreign.push(s);
+                        }
+                    }
+                }
+                for suggestion in foreign {
+                    let mut at = 0;
+                    while at < characters.len() {
+                        if !characters[at].1.contains(suggestion) {
+                            at += 1;
+                            continue;
+                        }
+                        let end = characters[at..]
+                            .iter()
+                            .position(|(_, m)| !m.contains(suggestion))
+                            .map_or(characters.len(), |n| at + n);
+                        let mut anchored = false;
+                        for (id, _) in &characters[at..end] {
+                            if let Some(old_marks) = old_chars.get(id) {
+                                if !old_marks.contains(suggestion) {
+                                    return true;
+                                }
+                                anchored = true;
+                            }
+                        }
+                        if !anchored {
+                            return true;
+                        }
+                        at = end;
+                    }
+                }
+            }
+            false
+        }
+
+        let mut rng = Rng(0x5EED_CAFE_BABE_1234);
+        let mut refused = 0usize;
+        let mut allowed = 0usize;
+        let mut client_id = 100u64;
+
+        // 1. 400 random starting documents x 30 random changes each = 12,000 random single-mark changes,
+        // compared against the exact original character-by-character implementation.
+        for doc_idx in 0..400 {
+            client_id += 1;
+            let mut base = ydoc::new_ydoc(client_id);
+            ydoc::with_txn(&base, |txn, frag| {
+                let p = frag.insert(txn, 0, XmlElementPrelim::empty(PARAGRAPH));
+                p.insert(txn, 0, XmlTextPrelim::new("hello 🎉 world"));
+            });
+            let seed_ops = 1 + rng.upto(6);
+            for _ in 0..seed_ops {
+                client_id += 1;
+                base = clone_doc(&base, client_id);
+                apply_op(&base, &mut rng, false);
+            }
+
+            for step in 0..30 {
+                let next_client = if rng.upto(4) == 0 {
+                    client_id
+                } else {
+                    client_id += 1;
+                    client_id
+                };
+                let after = clone_doc(&base, next_client);
+                let ops = 1 + rng.upto(3);
+                for _ in 0..ops {
+                    apply_op(&after, &mut rng, false);
+                }
+                let actor = AUTHORS[rng.upto(AUTHORS.len())];
+                let expected = foreign_suggestions_reference(&base, &after, actor);
+                let actual = foreign_suggestions(&base, &after, actor);
+                assert_eq!(
+                    actual, expected,
+                    "single-mark mismatch on doc {doc_idx} step {step} actor {actor}: expected {expected}, got {actual}"
+                );
+                if actual {
+                    refused += 1;
+                } else {
+                    allowed += 1;
+                    if rng.upto(4) == 0 {
+                        base = after;
+                    }
+                }
+            }
+        }
+        assert_eq!(refused + allowed, 12_000);
+        assert!(refused > 2_000, "too few forged/refused cases: {refused}");
+        assert!(allowed > 2_000, "too few valid/allowed cases: {allowed}");
+
+        // 2. 100 random documents x 30 random changes = 3,000 additional changes with overlapping
+        // insert+delete suggestion marks on the same characters, checking deterministic agreement.
+        let mut multi_refused = 0usize;
+        let mut multi_allowed = 0usize;
+        for doc_idx in 0..100 {
+            client_id += 1;
+            let mut base = ydoc::new_ydoc(client_id);
+            ydoc::with_txn(&base, |txn, frag| {
+                let p = frag.insert(txn, 0, XmlElementPrelim::empty(PARAGRAPH));
+                p.insert(txn, 0, XmlTextPrelim::new("overlap 🎉 test"));
+            });
+            for _ in 0..(1 + rng.upto(6)) {
+                client_id += 1;
+                base = clone_doc(&base, client_id);
+                apply_op(&base, &mut rng, true);
+            }
+            for step in 0..30 {
+                client_id += 1;
+                let after = clone_doc(&base, client_id);
+                for _ in 0..(1 + rng.upto(3)) {
+                    apply_op(&after, &mut rng, true);
+                }
+                let actor = AUTHORS[rng.upto(AUTHORS.len())];
+                let expected = foreign_suggestions_multimark_reference(&base, &after, actor);
+                let actual = foreign_suggestions(&base, &after, actor);
+                assert_eq!(
+                    actual, expected,
+                    "multi-mark mismatch on doc {doc_idx} step {step} actor {actor}: expected {expected}, got {actual}"
+                );
+                if actual { multi_refused += 1; } else { multi_allowed += 1; }
+            }
+        }
+        assert_eq!(multi_refused + multi_allowed, 3_000);
+        assert!(multi_refused > 500 && multi_allowed > 500);
     }
 }

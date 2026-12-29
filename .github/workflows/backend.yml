@@ -3,8 +3,9 @@ name: Backend
 
 on:
   pull_request:
+    branches: [staging]
   push:
-    branches: [main]
+    branches: [main, staging]
 
 permissions: {}
 
@@ -21,11 +22,23 @@ jobs:
     uses: teamofsilicons/silicon-infrastructure/.github/workflows/check.yml@main
 
   deploy:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')
     permissions:
       contents: read
       id-token: write
-      statuses: read
+      statuses: write
     uses: teamofsilicons/silicon-infrastructure/.github/workflows/deploy.yml@main
     secrets:
       aws_account: ${{ secrets.SILICON_AWS_ACCOUNT }}
+
+  # The website goes live when the new backend is ready, and goes back with it.
+  website:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: write # moves the branch `website`, and nothing else
+      deployments: read
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/release-website.yml@main
+    with:
+      paths: web crates/write-cli/src/guide.md # everything the build reads
+      address: https://write.teamofsilicons.com

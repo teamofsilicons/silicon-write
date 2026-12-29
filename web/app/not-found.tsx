@@ -2,6 +2,7 @@
 import type { Metadata } from "next";
 import { Compass } from "lucide-react";
 import { Problem } from "@/components/foundation/feedback/problem";
+import { LostDraftRecovery } from "@/components/doc/lost-draft-recovery";
 import { Action } from "@/components/site/action";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
@@ -11,7 +12,8 @@ import { getSession } from "@/lib/server/rsc";
 export const metadata: Metadata = { title: { absolute: `Not found · ${appConfig.name}` }, robots: { index: false, follow: true } };
 
 export default async function NotFound() {
-  const signedIn = (await getSession()) !== null;
+  const session = await getSession();
+  const signedIn = session !== null;
   return (
     <>
       <SiteHeader path="/404" signedIn={signedIn} />
@@ -27,6 +29,7 @@ export default async function NotFound() {
           }
         >
           <p>This is not a page of {appConfig.name}. Check the link, or start again from the home page.</p>
+          {session ? <LostDraftRecovery accountUuid={session.account.uuid} reason="This doc is no longer available." /> : null}
         </Problem>
       </main>
       <SiteFooter />

@@ -47,7 +47,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, patch, post, put};
-use silicon_accounts_client::AccountsClient;
+use silicon_accounts_client::{AccountsClient, TokenChecker};
 
 use crate::config::Config;
 use crate::state::{AppState, Inner};
@@ -259,6 +259,7 @@ async fn serve(config: Config) {
         .user_agent(format!("silicon-write/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .unwrap_or_else(|e| stop([format!("the Silicon Accounts client couldn't start: {e}")]));
+    let tokens = TokenChecker::new(accounts.clone(), &config.app_id, &config.app_secret);
     let files = files::Files::new(&config.storage).await;
     let converter = convert::Converting::new(&config);
     let bind = config.bind.clone();
@@ -268,7 +269,7 @@ async fn serve(config: Config) {
         files,
         converter,
         accounts,
-        jwks: Default::default(),
+        tokens,
         rooms: Default::default(),
         http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(30)).build().expect("http client"),
         voice_slots: tokio::sync::Semaphore::new(2),

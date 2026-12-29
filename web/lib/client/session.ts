@@ -9,6 +9,9 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 import { appConfig } from "../app.config";
 import type { SessionAccount, SessionView } from "../account";
 import { contentCache } from "../write/content-cache";
+import { offlineDrafts } from "../write/offline-drafts";
+import { confirmUnsavedSignOut } from "../write/sign-out-guard";
+import { hasPendingWorkspaceLive, setWorkspaceLiveScope } from "../write/workspace-live";
 import { ApiError } from "../errors";
 
 /** The keeper refreshes this long before the access token expires; API calls wait for a refresh inside the last minute. */
@@ -132,8 +135,10 @@ export function startSessionKeeper(initial: SessionView): void {
         schedule();
         if (view.signedIn) return;
         // Signed out in another tab: this one follows to the same page; an ended session explains itself.
-        if (reason === "signed_out") window.location.replace(new URL("/sign-in?signed_out=1", window.location.origin).href);
-        else signedOutHandler();
+        if (reason === "signed_out") {
+          setWorkspaceLiveScope(null);
+          window.location.replace(new URL("/sign-in?signed_out=1", window.location.origin).href);
+        } else signedOutHandler();
       };
     }
     document.addEventListener("visibilitychange", () => {
@@ -195,6 +200,11 @@ export function sendToSignIn(reason: "session_ended", returnTo: string = here())
 export function useSignOut(): { signOut: () => Promise<void>; pending: boolean } {
   const [pending, setPending] = useState(false);
   const signOut = useCallback(async () => {
+    const accountUuid = state.signedIn ? state.account?.uuid ?? null : null;
+    if (accountUuid) {
+      const hasUnsaved = hasPendingWorkspaceLive(accountUuid) || await offlineDrafts.hasAny(accountUuid).catch(() => false);
+      if (hasUnsaved && !await confirmUnsavedSignOut()) return;
+    }
     setPending(true);
     let response: Response;
     try {
@@ -208,6 +218,8 @@ export function useSignOut(): { signOut: () => Promise<void>; pending: boolean }
       const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string; hint?: string } } | null;
       throw new ApiError({ status: response.status, code: body?.error?.code ?? "sign_out_failed", message: body?.error?.message ?? `Signing out failed (HTTP ${response.status}).`, hint: body?.error?.hint ?? "Reload the page and try again." });
     }
+    if (accountUuid) await offlineDrafts.clearAccount(accountUuid).catch(() => undefined);
+    setWorkspaceLiveScope(null);
     signedOutHandler = () => undefined;
     set(SIGNED_OUT, "signed_out");
     window.location.replace(new URL("/sign-in?signed_out=1", window.location.origin).href);

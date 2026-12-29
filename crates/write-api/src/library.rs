@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use crate::access::{self, DOC_COLUMNS, DocRow, FOLDER_COLUMNS, FolderRow, Role};
 use crate::accounts::{self, Account};
 use crate::activity::{self, About};
-use crate::auth::{Auth, Caller, MaybeAuth};
+use crate::auth::{Auth, Caller, LiveAuth, MaybeAuth};
 use crate::error::{ApiError, ApiResult};
 use crate::ids;
 use crate::rooms::{self, Origin};
@@ -555,7 +555,7 @@ pub struct Confirm {
     confirm: Option<String>,
 }
 
-pub async fn purge_doc(State(state): State<AppState>, Auth(caller): Auth, Path(id): Path<String>, Query(q): Query<Confirm>) -> ApiResult<StatusCode> {
+pub async fn purge_doc(State(state): State<AppState>, LiveAuth(caller): LiveAuth, Path(id): Path<String>, Query(q): Query<Confirm>) -> ApiResult<StatusCode> {
     access::require_doc(&state, Some(&caller), &id, Role::Owner).await?;
     if q.confirm.as_deref() != Some(id.as_str()) {
         return Err(ApiError::invalid("Deleting permanently needs confirming.").hint(format!("Pass ?confirm={id}. This can't be undone.")));
@@ -1022,7 +1022,7 @@ pub async fn restore_folder_inner(state: &AppState, caller: &Caller, id: &str) -
     Ok(())
 }
 
-pub async fn purge_folder(State(state): State<AppState>, Auth(caller): Auth, Path(id): Path<String>, Query(q): Query<Confirm>) -> ApiResult<StatusCode> {
+pub async fn purge_folder(State(state): State<AppState>, LiveAuth(caller): LiveAuth, Path(id): Path<String>, Query(q): Query<Confirm>) -> ApiResult<StatusCode> {
     access::require_folder(&state, &caller, &id, Role::Owner).await?;
     if q.confirm.as_deref() != Some(id.as_str()) {
         return Err(ApiError::invalid("Deleting permanently needs confirming.").hint(format!("Pass ?confirm={id}. This can't be undone.")));
@@ -1122,7 +1122,7 @@ async fn start_transfer(state: &AppState, caller: &Caller, doc: Option<&DocRow>,
     transfer_view(state, &load_transfer(state, &id).await?).await
 }
 
-pub async fn transfer_doc(State(state): State<AppState>, Auth(caller): Auth, Path(id): Path<String>, Json(body): Json<TransferBody>) -> ApiResult<Json<Value>> {
+pub async fn transfer_doc(State(state): State<AppState>, LiveAuth(caller): LiveAuth, Path(id): Path<String>, Json(body): Json<TransferBody>) -> ApiResult<Json<Value>> {
     let (doc, _) = access::require_doc(&state, Some(&caller), &id, Role::Owner).await?;
     if doc.deleted_at.is_some() {
         return Err(doc_in_trash());
@@ -1130,7 +1130,7 @@ pub async fn transfer_doc(State(state): State<AppState>, Auth(caller): Auth, Pat
     Ok(Json(start_transfer(&state, &caller, Some(&doc), None, &body.to).await?))
 }
 
-pub async fn transfer_folder(State(state): State<AppState>, Auth(caller): Auth, Path(id): Path<String>, Json(body): Json<TransferBody>) -> ApiResult<Json<Value>> {
+pub async fn transfer_folder(State(state): State<AppState>, LiveAuth(caller): LiveAuth, Path(id): Path<String>, Json(body): Json<TransferBody>) -> ApiResult<Json<Value>> {
     let (folder, _) = access::require_folder(&state, &caller, &id, Role::Owner).await?;
     if folder.deleted_at.is_some() {
         return Err(folder_in_trash());
@@ -1162,7 +1162,7 @@ fn already_decided(status: &str) -> ApiError {
     ApiError::conflict(format!("This transfer is already {status}."))
 }
 
-pub async fn decide_transfer(State(state): State<AppState>, Auth(caller): Auth, Path((id, action)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+pub async fn decide_transfer(State(state): State<AppState>, LiveAuth(caller): LiveAuth, Path((id, action)): Path<(String, String)>) -> ApiResult<Json<Value>> {
     let row = load_transfer(&state, &id).await?;
     if row.status != "pending" {
         return Err(already_decided(&row.status));

@@ -21,6 +21,12 @@ export function setWorkspaceLiveScope(account: string | null) {
   entries.clear();
 }
 
+/** True if any open live doc in this tab for `account` still has unconfirmed local changes. */
+export function hasPendingWorkspaceLive(account: string | null): boolean {
+  if (!account || runtime.scope !== account) return false;
+  return [...entries.values()].some(entry => entry.live?.hasPendingChanges());
+}
+
 function installUnloadGuard() {
   if (runtime.unloadInstalled || typeof window === "undefined") return;
   runtime.unloadInstalled = true;
@@ -64,8 +70,18 @@ export async function acquireWorkspaceLive(id: string, account: string | null, i
       if (entries.get(id) !== created) return;
       created.live = live;
       const check = () => { void retire(id, created); };
-      live.provider.on("sync", check);
-      live.on(event => { if (event.type === "saved") check(); });
+      let syncProvider = live.provider;
+      syncProvider.on("sync", check);
+      live.on(event => {
+        if (event.type === "reloaded") {
+          syncProvider.off("sync", check);
+          syncProvider = live.provider;
+          syncProvider.on("sync", check);
+          check();
+        } else if (event.type === "saved") {
+          check();
+        }
+      });
     }).catch(() => { if (entries.get(id) === created) entries.delete(id); });
   }
   const lease = entry;
@@ -75,11 +91,21 @@ export async function acquireWorkspaceLive(id: string, account: string | null, i
   catch (error) { lease.readers--; throw error; }
   let released = false;
   return {
-    ...live,
+    get ydoc() { return live.ydoc; },
+    get provider() { return live.provider; },
+    get authors() { return live.authors; },
     get role() { return live.role; },
+    set role(value) { live.role = value; },
     get account() { return live.account; },
+    set account(value) { live.account = value; },
+    on: listener => live.on(listener),
+    hasPendingChanges: () => live.hasPendingChanges(),
     get hasLoaded() { return live.hasLoaded; },
     get rejectionReason() { return live.rejectionReason; },
+    get recoveredDraft() { return live.recoveredDraft; },
+    clearRecoveredDraft: () => live.clearRecoveredDraft(),
+    flush: () => live.flush(),
+    destroy: () => live.destroy(),
     release() {
       if (released) return;
       released = true;
