@@ -22,7 +22,7 @@ The browser never gets a sign-in token. The site's own server keeps it in a seal
   (`upload` in `lib/client/api.ts`).
 - **Live editing:** the page asks for a ticket that lasts ten minutes and opens a WebSocket straight to the backend
   (`lib/write/live.ts`).
-- **Styled PDF:** `app/api/docs/[id]/beautiful-pdf` gets the doc as HTML and prints it with Chrome, which has no
+- **Styled PDF:** `app/api/v1/docs/[id]/beautiful-pdf` gets the doc as HTML and prints it with Chrome, which has no
   network access while it does (`lib/server/pdf/render.ts`). Other frontends are sent here by the backend, with a ticket
   for that one doc.
 

@@ -10,7 +10,7 @@ async function signedIn(browser: Browser, who: Who) {
 }
 
 async function post<T>(page: Page, path: string, data: unknown): Promise<T> {
-  const response = await page.request.post(`/api/${path}`, { headers: sameOrigin(), data });
+  const response = await page.request.post(`/api/v1/${path}`, { headers: sameOrigin(), data });
   expect(response.ok(), await response.text()).toBe(true);
   return await response.json() as T;
 }

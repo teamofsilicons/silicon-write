@@ -1372,11 +1372,11 @@ mod tests {
             Json(json!({ "seq": d.seq, "markdown": d.md }))
         }
         axum::Router::new()
-            .route("/me", get(|| async { Json(json!({ "account": me() })) }))
-            .route("/docs", get(list_docs).post(create_doc))
-            .route("/folders", get(list_folders).post(create_folder))
-            .route("/docs/{id}", patch(patch_doc))
-            .route("/docs/{id}/markdown", get(get_md).put(put_md))
+            .route("/v1/me", get(|| async { Json(json!({ "account": me() })) }))
+            .route("/v1/docs", get(list_docs).post(create_doc))
+            .route("/v1/folders", get(list_folders).post(create_folder))
+            .route("/v1/docs/{id}", patch(patch_doc))
+            .route("/v1/docs/{id}/markdown", get(get_md).put(put_md))
             .with_state(db)
     }
 

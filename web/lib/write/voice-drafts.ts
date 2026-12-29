@@ -114,18 +114,18 @@ async function process(key: string, docId: string, onTranscript: (text: string) 
         let recording: VoiceRecording;
         if (blob.size <= 3 * 1024 * 1024) {
           const data = new FormData(); data.append("audio", blob, "voice-comment");
-          recording = await api.post<VoiceRecording>(`/docs/${seg(docId)}/recordings`, undefined, { raw: data });
+          recording = await api.post<VoiceRecording>(`/v1/docs/${seg(docId)}/recordings`, undefined, { raw: data });
         } else {
-          const upload = await api.post<{ id: string }>(`/docs/${seg(docId)}/recording-uploads`, {});
+          const upload = await api.post<{ id: string }>(`/v1/docs/${seg(docId)}/recording-uploads`, {});
           try {
             for (let offset = 0; offset < blob.size; offset += 3 * 1024 * 1024) {
-              await api.put(`/recording-uploads/${seg(upload.id)}`, undefined, {
+              await api.put(`/v1/recording-uploads/${seg(upload.id)}`, undefined, {
                 raw: blob.slice(offset, offset + 3 * 1024 * 1024), contentType: "application/octet-stream", query: { offset },
               });
             }
-            recording = await api.post<VoiceRecording>(`/recording-uploads/${seg(upload.id)}/finish`, {});
+            recording = await api.post<VoiceRecording>(`/v1/recording-uploads/${seg(upload.id)}/finish`, {});
           } finally {
-            void api.delete(`/recording-uploads/${seg(upload.id)}`).catch(() => undefined);
+            void api.delete(`/v1/recording-uploads/${seg(upload.id)}`).catch(() => undefined);
           }
         }
         draft = { recording, status: "transcribing" };
@@ -133,7 +133,7 @@ async function process(key: string, docId: string, onTranscript: (text: string) 
         await blobStore(key, null).catch(() => undefined);
       }
       write(key, { ...draft, status: "transcribing", error: undefined });
-      const result = await api.post<{ transcript: string }>(`/recordings/${seg(draft.recording!.id)}/transcribe`, {});
+      const result = await api.post<{ transcript: string }>(`/v1/recordings/${seg(draft.recording!.id)}/transcribe`, {});
       onTranscript(result.transcript);
       write(key, { recording: { ...draft.recording!, transcript: result.transcript }, status: "ready" });
     } catch (error) {

@@ -4,7 +4,7 @@
  * The live connection to a doc: a Yjs document kept in sync with the service over y-websocket.
  *
  * - The initial page prepares a ticket on the server. Workspace opens and reconnects ask this site for a ticket
- *   (`POST /api/docs/{id}/live`, signed in or, for a public doc, not); the
+ *   (`POST /api/v1/docs/{id}/live`, signed in or, for a public doc, not); the
  *   ticket names the doc, the account and its role, and is good for ten minutes. A fresh one is fetched before it runs
  *   out and before every reconnect, so reconnecting always carries a valid ticket.
  * - When the connection drops, this file reconnects, not y-websocket: after a short random pause that grows with every
@@ -57,7 +57,7 @@ const LASTED_MS = 10_000;
 const MISSING_CHANGE = "An earlier change is missing. Reconnect to sync your changes first.";
 
 async function fetchTicket(docId: string): Promise<LiveTicket> {
-  return api.post<LiveTicket>(`/docs/${seg(docId)}/live`);
+  return api.post<LiveTicket>(`/v1/docs/${seg(docId)}/live`);
 }
 
 export async function connectLive(docId: string, initialTicket?: LiveTicket | null): Promise<LiveDoc> {
@@ -66,7 +66,7 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
   const ticket = initialTicket && Date.parse(initialTicket.expires_at) > Date.now() + 30_000
     ? initialTicket : await fetchTicket(docId);
   const ydoc = new Y.Doc();
-  // The ticket's URL is {server}/live/{doc}; y-websocket adds "/{room}" itself.
+  // The ticket's URL is {server}/v1/live/{doc}; y-websocket adds "/{room}" itself.
   const serverUrl = ticket.url.slice(0, ticket.url.lastIndexOf("/"));
   const provider = new WebsocketProvider(serverUrl, docId, ydoc, {
     params: { ticket: ticket.ticket },

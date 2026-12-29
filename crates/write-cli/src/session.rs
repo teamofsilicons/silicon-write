@@ -469,7 +469,7 @@ impl TokenProvider for SessionProvider {
 /// `silicon-accounts-client` 0.6's `revoke_public_client` only accepts Silicon Accounts' own
 /// client ids, so the revoke request for the `write` public client is sent directly.
 pub async fn revoke(accounts_url: &str, token: &str) -> Result<(), CliError> {
-    let url = format!("{}/oauth/revoke", accounts_url.trim_end_matches('/'));
+    let url = format!("{}/v1/oauth/revoke", accounts_url.trim_end_matches('/'));
     let hint = if token.starts_with("sar_") {
         "refresh_token"
     } else {

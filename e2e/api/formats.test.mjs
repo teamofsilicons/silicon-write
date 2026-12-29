@@ -3,17 +3,17 @@
 //   node --test e2e/api/formats.test.mjs
 //
 // What it checks:
-//  - Opening files as new docs (POST /docs/import): .md .txt .docx .doc .odt .rtf .html .pdf, and
+//  - Opening files as new docs (POST /v1/docs/import): .md .txt .docx .doc .odt .rtf .html .pdf, and
 //    that what opens reads right: headings, lists, checklists, tables, bold/italic/strike/code, links,
 //    quotes, maths, code blocks, footnotes; pictures inside a file become uploaded images the doc
 //    points at; formatting Markdown can't write (text colour, highlight, underline) is never dropped.
-//  - Downloading (GET /docs/{id}/export) in md, txt, docx, odt, rtf, html and pdf: the bytes, the
+//  - Downloading (GET /v1/docs/{id}/export) in md, txt, docx, odt, rtf, html and pdf: the bytes, the
 //    text inside, colours and pictures, file names; older versions by `seq` (editors only).
-//  - Opening a file on top of a doc (POST /docs/{id}/import): the next version, the old text stays
+//  - Opening a file on top of a doc (POST /v1/docs/{id}/import): the next version, the old text stays
 //    in the history, comments stay, people editing live see it.
 //  - PDFs: shown as they are (kind pdf), the original served, turned into a doc with its text.
 //  - Refusals: unsupported or broken files, PDFs on top of docs, too-large uploads; image uploads
-//    (POST /docs/{id}/assets) take images only, judged by their bytes.
+//    (POST /v1/docs/{id}/assets) take images only, judged by their bytes.
 //
 // Fixtures are in ./fixtures/formats, made from rich.md, embedded-image.md, pictures.md and
 // styled.html with pandoc and LibreOffice by ./fixtures/formats/regenerate.sh (the tests only read
@@ -82,13 +82,13 @@ function form(bytes, filename, fields = {}, type = "application/octet-stream") {
 /** Opens a file as a new doc. `file` is a fixture name or { bytes, name }. */
 function openFile(api, file, fields) {
   const { bytes, name } = typeof file === "string" ? { bytes: fx(file), name: file } : file;
-  return api.raw("POST", "/docs/import", form(bytes, name, fields));
+  return api.raw("POST", "/v1/docs/import", form(bytes, name, fields));
 }
 
 /** Opens a file on top of an existing doc. */
 function openOnTop(api, id, file) {
   const { bytes, name } = typeof file === "string" ? { bytes: fx(file), name: file } : file;
-  return api.raw("POST", `/docs/${id}/import`, form(bytes, name));
+  return api.raw("POST", `/v1/docs/${id}/import`, form(bytes, name));
 }
 
 async function opened(api, file, fields) {
@@ -98,37 +98,37 @@ async function opened(api, file, fields) {
 }
 
 async function newDoc(api, markdown, title = `Doc ${unique()}`, extra = {}) {
-  const r = await api.post("/docs", { title, markdown, ...extra });
+  const r = await api.post("/v1/docs", { title, markdown, ...extra });
   assert.equal(r.status, 201, `creating a doc: ${show(r)}`);
   return r.body;
 }
 
 async function markdownOf(api, id, query = "") {
-  const r = await api.get(`/docs/${id}/markdown${query}`);
+  const r = await api.get(`/v1/docs/${id}/markdown${query}`);
   assert.equal(r.status, 200, `reading ${id}: ${show(r)}`);
   return r.body.markdown;
 }
 
 async function download(api, id, format, query = "") {
-  const r = await api.raw("GET", `/docs/${id}/export?format=${format}${query}`);
+  const r = await api.raw("GET", `/v1/docs/${id}/export?format=${format}${query}`);
   assert.equal(r.status, 200, `downloading ${id} as ${format}: ${show(r)}`);
   assert.ok(Buffer.isBuffer(r.body), `a ${format} download is a file, not JSON`);
   return r;
 }
 
 async function share(owner, id, to, role, what = "docs") {
-  const r = await owner.api.post(`/${what}/${id}/sharing`, { to: to.id, role });
+  const r = await owner.api.post(`/v1/${what}/${id}/sharing`, { to: to.id, role });
   assert.equal(r.status, 201, `sharing ${id} with ${to.id} as ${role}: ${show(r)}`);
   return r.body;
 }
 
 async function makePublic(owner, id, access = "view") {
-  const r = await owner.api.put(`/docs/${id}/public`, { access });
+  const r = await owner.api.put(`/v1/docs/${id}/public`, { access });
   assert.equal(r.status, 200, `making ${id} public: ${show(r)}`);
 }
 
 async function docsOf(api) {
-  const r = await api.get("/docs");
+  const r = await api.get("/v1/docs");
   assert.equal(r.status, 200, show(r));
   return r.body.docs;
 }
@@ -231,8 +231,8 @@ const fromWeb = (url, who) => fetch(url, who ? { headers: { authorization: `Bear
 /** Fetches an uploaded image, as `who`, both from the service and from the web origin the doc points at. */
 async function assertServedImage(who, image, expected = DOT) {
   assert.match(image.id ?? "", /^a_[A-Za-z0-9]+$/, `the doc points at an uploaded image on ${WEB}/assets/, not at ${image.url.slice(0, 120)}`);
-  const direct = await who.api.raw("GET", `/assets/${image.id}`);
-  assert.equal(direct.status, 200, `GET /assets/${image.id}: ${show(direct)}`);
+  const direct = await who.api.raw("GET", `/v1/assets/${image.id}`);
+  assert.equal(direct.status, 200, `GET /v1/assets/${image.id}: ${show(direct)}`);
   assert.equal(typeOf(direct), "image/png");
   if (expected) assert.ok(Buffer.from(direct.body).equals(expected), "the uploaded image is the picture from the file, byte for byte");
   const web = await fromWeb(image.url, who);
@@ -327,12 +327,12 @@ test("a Markdown file opens exactly as written, owned by whoever opened it", asy
   assert.equal(doc.folder_id, null);
   assert.equal(await markdownOf(me.api, doc.id), RICH_MD, "Markdown is the native format: it opens without any change");
 
-  const versions = await me.api.get(`/docs/${doc.id}/versions`);
+  const versions = await me.api.get(`/v1/docs/${doc.id}/versions`);
   assert.equal(versions.status, 200, show(versions));
   const latest = versions.body.versions[0];
   assert.equal(latest.origin, "import");
   assert.equal(latest.summary, `${me.id} opened a file into the doc`);
-  const activity = await me.api.get(`/docs/${doc.id}/activity`);
+  const activity = await me.api.get(`/v1/docs/${doc.id}/activity`);
   assert.ok(activity.body.events.some(e => e.kind === "doc.imported" && e.data?.filename === "rich.md"), `the doc's activity records the file: ${show(activity)}`);
 });
 
@@ -368,7 +368,7 @@ test("a plain text file opens as its text: paragraphs, line breaks, and nothing 
   const trickyDoc = await opened(me.api, { bytes: Buffer.from(tricky), name: "tricky.txt" });
   const txt = await download(me.api, trickyDoc.id, "txt");
   assert.equal(txt.body.toString("utf8").trim(), tricky.trim(), "the text reads back exactly as it was in the file");
-  const pm = await me.api.get(`/docs/${trickyDoc.id}/prosemirror`);
+  const pm = await me.api.get(`/v1/docs/${trickyDoc.id}/prosemirror`);
   assert.equal(pm.status, 200, show(pm));
   const nodes = JSON.stringify(pm.body.doc);
   assert.deepEqual(pm.body.doc.content.map(n => n.type), ["paragraph"], `one paragraph, no heading or list: ${nodes}`);
@@ -506,7 +506,7 @@ test("an explicit title replaces the file name", async () => {
 test("opening a file into a folder: own folders, shared folders, and folders you can't add to", async t => {
   const owner = await carbon("open-folder-owner");
   const friend = await carbon("open-folder-friend");
-  const folder = await owner.api.post("/folders", { name: `Plans ${unique()}` });
+  const folder = await owner.api.post("/v1/folders", { name: `Plans ${unique()}` });
   assert.equal(folder.status, 201, show(folder));
 
   await t.test("into the opener's own folder", async () => {
@@ -576,7 +576,7 @@ test("pictures in a Word table cell, and Word drawings browsers can't show, beco
   await t.test("a Word drawing (EMF) is shown as a PNG", async () => {
     const drawing = images.find(i => i.alt === "A drawing");
     assert.ok(drawing?.id, `the drawing is an uploaded image\n---\n${md}`);
-    const r = await me.api.raw("GET", `/assets/${drawing.id}`);
+    const r = await me.api.raw("GET", `/v1/assets/${drawing.id}`);
     assert.equal(r.status, 200);
     assert.equal(typeOf(r), "image/png", "browsers can't show EMF, so the doc gets a PNG");
     assert.ok(Buffer.from(r.body).subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), "PNG bytes");
@@ -700,7 +700,7 @@ test("downloading as Markdown gives the doc's Markdown (the default format)", as
   assert.deepEqual(dispositionOf(md), { value: `attachment; filename="Report Title.md"; filename*=UTF-8''Report%20Title.md`, kind: "attachment", ascii: "Report Title.md", utf8: "Report Title.md" });
   assert.equal(md.body.toString("utf8"), await markdownOf(me.api, doc.id));
   assert.equal(md.body.toString("utf8"), RICH_MD);
-  const plain = await me.api.raw("GET", `/docs/${doc.id}/export`);
+  const plain = await me.api.raw("GET", `/v1/docs/${doc.id}/export`);
   assert.equal(plain.status, 200);
   assert.equal(typeOf(plain), "text/markdown", "no format means Markdown");
   const alias = await download(me.api, doc.id, "markdown");
@@ -819,7 +819,7 @@ test("conversions running at the same time all succeed (downloads and opened fil
   const doc = await richDoc(me.api, "Parallel");
   const formats = ["odt", "rtf", "pdf", "odt", "pdf", "rtf"];
   const files = ["rich.doc", "rich.doc", "rich.rtf", "embedded-image.odt"];
-  const results = await Promise.all([...formats.map(f => me.api.raw("GET", `/docs/${doc.id}/export?format=${f}`)), ...files.map(n => openFile(me.api, n))]);
+  const results = await Promise.all([...formats.map(f => me.api.raw("GET", `/v1/docs/${doc.id}/export?format=${f}`)), ...files.map(n => openFile(me.api, n))]);
   const magic = { odt: "PK", rtf: "{\\rtf", pdf: "%PDF-" };
   formats.forEach((format, i) => {
     const r = results[i];
@@ -840,7 +840,7 @@ test("download formats are named case-insensitively, and an unknown one is refus
   assert.equal(typeOf(upper), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
   assert.equal(dispositionOf(upper).ascii, "Formats.docx");
   for (const format of ["xml", "pages", "exe"]) {
-    const r = await me.api.raw("GET", `/docs/${doc.id}/export?format=${format}`);
+    const r = await me.api.raw("GET", `/v1/docs/${doc.id}/export?format=${format}`);
     assert.equal(r.status, 422, `format=${format}: ${show(r)}`);
     assert.equal(errorOf(r)?.code, "invalid");
     assert.match(errorOf(r)?.hint ?? "", /md, txt, docx, doc, odt, rtf, html or pdf/);
@@ -906,9 +906,9 @@ test("Word, OpenDocument, rich text and web page downloads keep text colour, hig
 test("downloads carry the doc's own images, and only link to images from elsewhere", SLOW, async () => {
   const me = await carbon("dl-images");
   const doc = await newDoc(me.api, "# Picture\n", "Picture");
-  const up = await me.api.raw("POST", `/docs/${doc.id}/assets`, form(DOT, "dot.png", {}, "image/png"));
+  const up = await me.api.raw("POST", `/v1/docs/${doc.id}/assets`, form(DOT, "dot.png", {}, "image/png"));
   assert.equal(up.status, 201, show(up));
-  const put = await me.api.put(`/docs/${doc.id}/markdown`, { markdown: `# Picture\n\n![A red dot](${up.body.url})\n\n![Far away](https://example.com/far-away.png)\n` });
+  const put = await me.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: `# Picture\n\n![A red dot](${up.body.url})\n\n![Far away](https://example.com/far-away.png)\n` });
   assert.equal(put.status, 200, show(put));
 
   const docx = unzip((await download(me.api, doc.id, "docx")).body);
@@ -949,7 +949,7 @@ test("downloads are the doc as it reads now: pending suggestions aren't in them"
   const commenter = await carbon("dl-sugg-commenter");
   const doc = await newDoc(owner.api, "Alpha beta gamma.\n", "Suggested");
   await share(owner, doc.id, commenter, "commenter");
-  const s = await commenter.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "SUGGESTED" }], suggest: true });
+  const s = await commenter.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "beta", new: "SUGGESTED" }], suggest: true });
   assert.equal(s.status, 200, show(s));
   const critic = await markdownOf(owner.api, doc.id, "?suggestions=critic");
   assert.ok(critic.includes("{++SUGGESTED++}"), `the suggestion is pending: ${critic}`);
@@ -975,25 +975,25 @@ test("anyone who can open a doc can download it; others can't", async t => {
     await download(viewer.api, doc.id, "docx");
   });
   await t.test("a stranger: not found", async () => {
-    const r = await stranger.api.raw("GET", `/docs/${doc.id}/export?format=md`);
+    const r = await stranger.api.raw("GET", `/v1/docs/${doc.id}/export?format=md`);
     assert.equal(r.status, 404, show(r));
   });
   await t.test("without signing in, a private doc: sign in", async () => {
-    const r = await anonymous.raw("GET", `/docs/${doc.id}/export?format=md`);
+    const r = await anonymous.raw("GET", `/v1/docs/${doc.id}/export?format=md`);
     assert.equal(r.status, 401, show(r));
     assert.equal(errorOf(r)?.code, "unauthorized");
   });
   await t.test("without signing in, a public doc: yes", async () => {
     await makePublic(owner, doc.id, "view");
-    const md = await anonymous.raw("GET", `/docs/${doc.id}/export?format=md`);
+    const md = await anonymous.raw("GET", `/v1/docs/${doc.id}/export?format=md`);
     assert.equal(md.status, 200, show(md));
     assert.ok(md.body.toString("utf8").includes("words"));
-    const docx = await anonymous.raw("GET", `/docs/${doc.id}/export?format=docx`);
+    const docx = await anonymous.raw("GET", `/v1/docs/${doc.id}/export?format=docx`);
     assert.equal(docx.status, 200, show(docx));
   });
   await t.test("a private doc again: the link stops working", async () => {
     await makePublic(owner, doc.id, "none");
-    const r = await anonymous.raw("GET", `/docs/${doc.id}/export?format=md`);
+    const r = await anonymous.raw("GET", `/v1/docs/${doc.id}/export?format=md`);
     assert.equal(r.status, 401, show(r));
   });
 });
@@ -1004,8 +1004,8 @@ test("anyone who can open a doc can download it; others can't", async t => {
 
 async function twoVersions(owner) {
   const doc = await newDoc(owner.api, "# One\n\nfirst content\n", "Versioned");
-  const first = (await owner.api.get(`/docs/${doc.id}`)).body.seq;
-  const put = await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: "# Two\n\nsecond content\n" });
+  const first = (await owner.api.get(`/v1/docs/${doc.id}`)).body.seq;
+  const put = await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "# Two\n\nsecond content\n" });
   assert.equal(put.status, 200, show(put));
   return { doc, first, latest: put.body.seq };
 }
@@ -1046,10 +1046,10 @@ test("only editors can download an older version", async t => {
   });
   for (const [label, api] of [["a commenter", () => commenter.api], ["a viewer", () => viewer.api], ["anyone with the public link", () => anonymous]]) {
     await t.test(`${label} can't, but can download the doc as it is`, async () => {
-      const old = await api().raw("GET", `/docs/${doc.id}/export?format=docx&seq=${first}`);
+      const old = await api().raw("GET", `/v1/docs/${doc.id}/export?format=docx&seq=${first}`);
       assert.equal(old.status, 403, show(old));
       assert.equal(errorOf(old)?.code, "forbidden");
-      const now = await api().raw("GET", `/docs/${doc.id}/export?format=md`);
+      const now = await api().raw("GET", `/v1/docs/${doc.id}/export?format=md`);
       assert.equal(now.status, 200, show(now));
       assert.equal(now.body.toString("utf8"), "# Two\n\nsecond content\n");
     });
@@ -1059,10 +1059,10 @@ test("only editors can download an older version", async t => {
 test("a version that doesn't exist can't be downloaded", async () => {
   const owner = await carbon("seq-range");
   const { doc, latest } = await twoVersions(owner);
-  const control = await owner.api.get(`/docs/${doc.id}/versions/${latest + 50}/markdown`);
+  const control = await owner.api.get(`/v1/docs/${doc.id}/versions/${latest + 50}/markdown`);
   assert.equal(control.status, 404, `reading that version as Markdown is refused: ${show(control)}`);
   for (const seq of [latest + 50, -1]) {
-    const r = await owner.api.raw("GET", `/docs/${doc.id}/export?format=md&seq=${seq}`);
+    const r = await owner.api.raw("GET", `/v1/docs/${doc.id}/export?format=md&seq=${seq}`);
     assert.equal(r.status, 404, `seq=${seq} (the doc's versions go from 0 to ${latest}): ${show(r)}`);
     assert.equal(errorOf(r)?.code, "not_found");
   }
@@ -1075,7 +1075,7 @@ test("a version that doesn't exist can't be downloaded", async () => {
 test("opening a file on top of a doc makes its next version; the old text stays in the history", async () => {
   const me = await carbon("on-top");
   const doc = await newDoc(me.api, "# Original Heading\n\nalpha beta gamma\n", "On Top");
-  const before = (await me.api.get(`/docs/${doc.id}`)).body.seq;
+  const before = (await me.api.get(`/v1/docs/${doc.id}`)).body.seq;
 
   const r = await openOnTop(me.api, doc.id, "rich.docx");
   assert.equal(r.status, 200, show(r));
@@ -1083,24 +1083,24 @@ test("opening a file on top of a doc makes its next version; the old text stays 
   const now = await markdownOf(me.api, doc.id);
   assertHeadings(now, "opened on top");
   assert.ok(!now.includes("alpha beta gamma"), "the doc now reads as the file");
-  const meta = await me.api.get(`/docs/${doc.id}`);
+  const meta = await me.api.get(`/v1/docs/${doc.id}`);
   assert.equal(meta.body.id, doc.id, "the same doc");
   assert.equal(meta.body.title, "On Top", "its title stays");
   assert.equal(meta.body.seq, r.body.seq);
 
-  const old = await me.api.get(`/docs/${doc.id}/versions/${before}/markdown`);
+  const old = await me.api.get(`/v1/docs/${doc.id}/versions/${before}/markdown`);
   assert.equal(old.status, 200, show(old));
   assert.equal(old.body.markdown, "# Original Heading\n\nalpha beta gamma\n", "the old text is still in the history");
-  const versions = (await me.api.get(`/docs/${doc.id}/versions`)).body.versions;
+  const versions = (await me.api.get(`/v1/docs/${doc.id}/versions`)).body.versions;
   assert.equal(versions[0].seq, r.body.seq);
   assert.equal(versions[0].origin, "import");
   assert.equal(versions[0].summary, `${me.id} opened a file into the doc`);
 
   // Going back is itself a new version; the opened file stays in the history too.
-  const back = await me.api.post(`/docs/${doc.id}/restore-version`, { seq: before });
+  const back = await me.api.post(`/v1/docs/${doc.id}/restore-version`, { seq: before });
   assert.equal(back.status, 200, show(back));
   assert.equal(await markdownOf(me.api, doc.id), "# Original Heading\n\nalpha beta gamma\n");
-  const imported = await me.api.get(`/docs/${doc.id}/versions/${r.body.seq}/markdown`);
+  const imported = await me.api.get(`/v1/docs/${doc.id}/versions/${r.body.seq}/markdown`);
   assert.ok(imported.body.markdown.includes("# Report Title"), "the opened file's version can be brought back again");
 });
 
@@ -1111,14 +1111,14 @@ test("opening a file on top keeps comments: on text still there, and showing the
     const doc = await newDoc(me.api, markdown, "Commented");
     const ids = [];
     for (const quote of quotes) {
-      const r = await me.api.post(`/docs/${doc.id}/threads`, { anchor: { kind: "text", quote }, body: `About: ${quote}` });
+      const r = await me.api.post(`/v1/docs/${doc.id}/threads`, { anchor: { kind: "text", quote }, body: `About: ${quote}` });
       assert.equal(r.status, 201, show(r));
       ids.push(r.body.id);
     }
     const r = await openOnTop(me.api, doc.id, { bytes: Buffer.from(file), name: "notes.md" });
     assert.equal(r.status, 200, show(r));
     assert.equal(await markdownOf(me.api, doc.id), file);
-    const threads = new Map((await me.api.get(`/docs/${doc.id}/threads?status=all`)).body.threads.map(x => [x.id, x]));
+    const threads = new Map((await me.api.get(`/v1/docs/${doc.id}/threads?status=all`)).body.threads.map(x => [x.id, x]));
     return ids.map(id => threads.get(id));
   };
 
@@ -1160,7 +1160,7 @@ test("people editing live see a file opened on top of the doc", async () => {
   const editor = await carbon("on-top-live-editor");
   const doc = await newDoc(owner.api, "# Live\n\nbefore the file\n", "Live");
   await share(owner, doc.id, editor, "editor");
-  const ticket = await editor.api.post(`/docs/${doc.id}/live`);
+  const ticket = await editor.api.post(`/v1/docs/${doc.id}/live`);
   assert.equal(ticket.status, 200, show(ticket));
 
   const ydoc = new Y.Doc();
@@ -1206,7 +1206,7 @@ test("only editors can open a file on top of a doc", async t => {
   await share(owner, doc.id, editor, "editor");
   await share(owner, doc.id, commenter, "commenter");
   await share(owner, doc.id, viewer, "viewer");
-  const seqNow = async () => (await owner.api.get(`/docs/${doc.id}`)).body.seq;
+  const seqNow = async () => (await owner.api.get(`/v1/docs/${doc.id}`)).body.seq;
 
   for (const [label, who, status, code] of [
     ["a commenter", commenter, 403, "forbidden"],
@@ -1231,7 +1231,7 @@ test("only editors can open a file on top of a doc", async t => {
     const r = await openOnTop(editor.api, doc.id, "rich.md");
     assert.equal(r.status, 200, show(r));
     assert.equal(await markdownOf(owner.api, doc.id), RICH_MD);
-    const versions = (await owner.api.get(`/docs/${doc.id}/versions`)).body.versions;
+    const versions = (await owner.api.get(`/v1/docs/${doc.id}/versions`)).body.versions;
     assert.equal(versions[0].authors[0].id, editor.id, "the version is the editor's");
   });
 });
@@ -1240,11 +1240,11 @@ test("what can't be opened on top of a doc is refused, and the doc stays as it w
   const me = await carbon("on-top-refuse");
   const doc = await newDoc(me.api, "# Stays\n\nunchanged\n", "Stays");
   const check = async (file, status, code) => {
-    const before = (await me.api.get(`/docs/${doc.id}`)).body.seq;
+    const before = (await me.api.get(`/v1/docs/${doc.id}`)).body.seq;
     const r = await openOnTop(me.api, doc.id, file);
     assert.equal(r.status, status, show(r));
     assert.equal(errorOf(r)?.code, code);
-    assert.equal((await me.api.get(`/docs/${doc.id}`)).body.seq, before, "no new version");
+    assert.equal((await me.api.get(`/v1/docs/${doc.id}`)).body.seq, before, "no new version");
     assert.equal(await markdownOf(me.api, doc.id), "# Stays\n\nunchanged\n");
     return r;
   };
@@ -1259,7 +1259,7 @@ test("what can't be opened on top of a doc is refused, and the doc stays as it w
     const r = await openOnTop(me.api, pdf.id, "rich.md");
     assert.equal(r.status, 409, show(r));
     assert.equal(errorOf(r)?.code, "conflict");
-    assert.equal((await me.api.get(`/docs/${pdf.id}`)).body.kind, "pdf");
+    assert.equal((await me.api.get(`/v1/docs/${pdf.id}`)).body.kind, "pdf");
   });
 });
 
@@ -1272,8 +1272,8 @@ test("a PDF opens as it is, and its original file is served", async () => {
   const doc = await opened(me.api, "rich.pdf");
   assert.equal(doc.kind, "pdf", "a PDF is shown as it is");
   assert.equal(doc.title, "rich");
-  assert.equal((await me.api.get(`/docs/${doc.id}`)).body.kind, "pdf");
-  const original = await me.api.raw("GET", `/docs/${doc.id}/original`);
+  assert.equal((await me.api.get(`/v1/docs/${doc.id}`)).body.kind, "pdf");
+  const original = await me.api.raw("GET", `/v1/docs/${doc.id}/original`);
   assert.equal(original.status, 200, show(original));
   assert.equal(typeOf(original), "application/pdf");
   assert.ok(Buffer.from(original.body).equals(fx("rich.pdf")), "the original, byte for byte");
@@ -1288,7 +1288,7 @@ test("a PDF's original keeps a file name that isn't plain ASCII", async () => {
   const me = await carbon("pdf-name");
   const doc = await opened(me.api, { bytes: fx("rich.pdf"), name: "Überblick 2026.pdf" });
   assert.equal(doc.title, "Überblick 2026");
-  const original = await me.api.raw("GET", `/docs/${doc.id}/original`);
+  const original = await me.api.raw("GET", `/v1/docs/${doc.id}/original`);
   assert.equal(original.status, 200);
   const names = dispositionOf(original);
   assert.ok(names.ascii || names.utf8, `the response still names the file: content-disposition=${JSON.stringify(names.value)}`);
@@ -1322,10 +1322,10 @@ test("a PDF doc can be read as Markdown, like every doc", async () => {
 test("a PDF shown as it is can't be written to as Markdown until it is turned into a doc", async () => {
   const me = await carbon("pdf-write");
   const doc = await opened(me.api, "rich.pdf");
-  const put = await me.api.put(`/docs/${doc.id}/markdown`, { markdown: "# Hidden\n\ntext nobody sees\n" });
+  const put = await me.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: "# Hidden\n\ntext nobody sees\n" });
   assert.equal(put.status, 409, `writing a PDF doc's Markdown is refused like opening a file on top of it: ${show(put)}`);
   assert.equal(errorOf(put)?.code, "conflict");
-  const meta = await me.api.get(`/docs/${doc.id}`);
+  const meta = await me.api.get(`/v1/docs/${doc.id}`);
   assert.equal(meta.body.kind, "pdf");
   assert.equal(meta.body.seq, doc.seq, "no hidden version was written");
 });
@@ -1333,7 +1333,7 @@ test("a PDF shown as it is can't be written to as Markdown until it is turned in
 test("turning a PDF into a doc gives a doc with its text, and the original stays", async () => {
   const me = await carbon("pdf-convert");
   const doc = await opened(me.api, "rich.pdf");
-  const r = await me.api.post(`/docs/${doc.id}/convert`);
+  const r = await me.api.post(`/v1/docs/${doc.id}/convert`);
   assert.equal(r.status, 200, show(r));
   assert.equal(r.body.id, doc.id, "the same doc");
   assert.equal(r.body.kind, "doc", "it is a normal doc now");
@@ -1341,14 +1341,14 @@ test("turning a PDF into a doc gives a doc with its text, and the original stays
   for (const words of ["Report Title", "Section One", "First bullet", "Step one", "Berlin", "NBO", 'print("hello")', "The footnote text.", "Closing paragraph."]) {
     assert.ok(md.includes(words), `the doc has the PDF's ${JSON.stringify(words)}`);
   }
-  const original = await me.api.raw("GET", `/docs/${doc.id}/original`);
+  const original = await me.api.raw("GET", `/v1/docs/${doc.id}/original`);
   assert.equal(original.status, 200, show(original));
   assert.ok(Buffer.from(original.body).equals(fx("rich.pdf")), "the PDF stays as its original");
-  const edit = await me.api.post(`/docs/${doc.id}/edits`, { edits: [{ old: "Closing paragraph.", new: "Closing paragraph, edited." }] });
+  const edit = await me.api.post(`/v1/docs/${doc.id}/edits`, { edits: [{ old: "Closing paragraph.", new: "Closing paragraph, edited." }] });
   assert.equal(edit.status, 200, `it can be edited now: ${show(edit)}`);
-  const versions = (await me.api.get(`/docs/${doc.id}/versions`)).body.versions;
+  const versions = (await me.api.get(`/v1/docs/${doc.id}/versions`)).body.versions;
   assert.ok(versions.some(v => v.origin === "import"), "the conversion is in the history");
-  const again = await me.api.post(`/docs/${doc.id}/convert`);
+  const again = await me.api.post(`/v1/docs/${doc.id}/convert`);
   assert.equal(again.status, 409, show(again));
   assert.equal(errorOf(again)?.code, "conflict");
 });
@@ -1363,34 +1363,34 @@ test("who can see a PDF's original and turn it into a doc", async t => {
   await share(owner, doc.id, commenter, "commenter");
 
   await t.test("a commenter sees the original but can't convert it", async () => {
-    assert.equal((await commenter.api.raw("GET", `/docs/${doc.id}/original`)).status, 200);
-    const r = await commenter.api.post(`/docs/${doc.id}/convert`);
+    assert.equal((await commenter.api.raw("GET", `/v1/docs/${doc.id}/original`)).status, 200);
+    const r = await commenter.api.post(`/v1/docs/${doc.id}/convert`);
     assert.equal(r.status, 403, show(r));
     assert.equal(errorOf(r)?.code, "forbidden");
   });
   await t.test("a stranger: not found", async () => {
-    assert.equal((await stranger.api.raw("GET", `/docs/${doc.id}/original`)).status, 404);
-    assert.equal((await stranger.api.post(`/docs/${doc.id}/convert`)).status, 404);
+    assert.equal((await stranger.api.raw("GET", `/v1/docs/${doc.id}/original`)).status, 404);
+    assert.equal((await stranger.api.post(`/v1/docs/${doc.id}/convert`)).status, 404);
   });
   await t.test("without signing in: a private PDF asks to sign in, a public one is shown", async () => {
-    assert.equal((await anonymous.raw("GET", `/docs/${doc.id}/original`)).status, 401);
+    assert.equal((await anonymous.raw("GET", `/v1/docs/${doc.id}/original`)).status, 401);
     await makePublic(owner, doc.id, "view");
-    const r = await anonymous.raw("GET", `/docs/${doc.id}/original`);
+    const r = await anonymous.raw("GET", `/v1/docs/${doc.id}/original`);
     assert.equal(r.status, 200, show(r));
     assert.ok(Buffer.from(r.body).equals(fx("rich.pdf")));
-    assert.equal((await anonymous.post(`/docs/${doc.id}/convert`)).status, 401);
+    assert.equal((await anonymous.post(`/v1/docs/${doc.id}/convert`)).status, 401);
   });
   await t.test("an editor can convert it", async () => {
-    const r = await editor.api.post(`/docs/${doc.id}/convert`);
+    const r = await editor.api.post(`/v1/docs/${doc.id}/convert`);
     assert.equal(r.status, 200, show(r));
     assert.equal(r.body.kind, "doc");
   });
   await t.test("a normal doc has no original", async () => {
     const plain = await newDoc(owner.api, "# Plain\n");
-    const r = await owner.api.raw("GET", `/docs/${plain.id}/original`);
+    const r = await owner.api.raw("GET", `/v1/docs/${plain.id}/original`);
     assert.equal(r.status, 404, show(r));
     assert.equal(errorOf(r)?.code, "not_found");
-    const c = await owner.api.post(`/docs/${plain.id}/convert`);
+    const c = await owner.api.post(`/v1/docs/${plain.id}/convert`);
     assert.equal(c.status, 409, show(c));
   });
 });
@@ -1444,18 +1444,18 @@ test("an upload must be a multipart form with the file in `file`, answered in th
   await t.test("no file field", async () => {
     const body = new FormData();
     body.set("title", "No file");
-    const r = await me.api.raw("POST", "/docs/import", body);
+    const r = await me.api.raw("POST", "/v1/docs/import", body);
     assert.equal(r.status, 422, show(r));
     assert.equal(errorOf(r)?.code, "invalid");
     assert.match(errorOf(r).message, /field named `file`/);
   });
   await t.test("a JSON body instead of a form", async () => {
-    const r = await me.api.post("/docs/import", { file: "rich.md" });
+    const r = await me.api.post("/v1/docs/import", { file: "rich.md" });
     assert.ok(r.status >= 400 && r.status < 500, show(r));
     assert.ok(errorOf(r)?.code, `errors are JSON {"error": {...}} (docs/api.md): ${show(r)}`);
   });
   await t.test("opening a file needs signing in", async () => {
-    const r = await anonymous.post("/docs/import");
+    const r = await anonymous.post("/v1/docs/import");
     assert.equal(r.status, 401, show(r));
     assert.equal(errorOf(r)?.code, "unauthorized");
   });
@@ -1472,7 +1472,7 @@ test("files over 50 MB are refused as too large, however large", SLOW, async t =
     });
     await t.test(`${mb} MB image`, async () => {
       const side = Math.ceil(Math.sqrt((mb * 1024 * 1024) / 3));
-      const r = await me.api.raw("POST", `/docs/${doc.id}/assets`, form(noisePng(side, side), "huge.png", {}, "image/png"));
+      const r = await me.api.raw("POST", `/v1/docs/${doc.id}/assets`, form(noisePng(side, side), "huge.png", {}, "image/png"));
       assert.equal(r.status, 413, show(r));
       assert.equal(errorOf(r)?.code, "too_large");
     });
@@ -1497,11 +1497,11 @@ test("image uploads take PNG, JPEG, GIF, WebP and SVG, and serve them so they ca
     [Buffer.concat([Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n'), svg]), "declared.svg", "image/svg+xml"],
   ]) {
     await t.test(name, async () => {
-      const r = await me.api.raw("POST", `/docs/${doc.id}/assets`, form(bytes, name, {}, type));
+      const r = await me.api.raw("POST", `/v1/docs/${doc.id}/assets`, form(bytes, name, {}, type));
       assert.equal(r.status, 201, show(r));
       assert.match(r.body.id, /^a_[A-Za-z0-9]+$/);
       assert.equal(r.body.url, `${WEB}/assets/${r.body.id}`, "docs point at images on the web editor's origin");
-      const served = await me.api.raw("GET", `/assets/${r.body.id}`);
+      const served = await me.api.raw("GET", `/v1/assets/${r.body.id}`);
       assert.equal(served.status, 200);
       assert.equal(typeOf(served), type);
       assert.ok(Buffer.from(served.body).equals(bytes), "the same bytes");
@@ -1521,9 +1521,9 @@ test("the web origin docs point at serves uploaded images with the service's san
   const doc = await newDoc(me.api, "# Images\n");
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#dc2828"/></svg>');
   for (const [bytes, name, type] of [[DOT, "dot.png", "image/png"], [svg, "dot.svg", "image/svg+xml"]]) {
-    const r = await me.api.raw("POST", `/docs/${doc.id}/assets`, form(bytes, name, {}, type));
+    const r = await me.api.raw("POST", `/v1/docs/${doc.id}/assets`, form(bytes, name, {}, type));
     assert.equal(r.status, 201, show(r));
-    const service = (await me.api.raw("GET", `/assets/${r.body.id}`)).headers.get("content-security-policy");
+    const service = (await me.api.raw("GET", `/v1/assets/${r.body.id}`)).headers.get("content-security-policy");
     assert.equal(service, "default-src 'none'; style-src 'unsafe-inline'; sandbox");
     const web = await fromWeb(r.body.url, me);
     assert.equal(web.status, 200);
@@ -1543,7 +1543,7 @@ test("image uploads refuse files that aren't images", async t => {
     [Buffer.from("GIF but not really"), "fake.gif", "image/gif"],
   ]) {
     await t.test(name, async () => {
-      const r = await me.api.raw("POST", `/docs/${doc.id}/assets`, form(bytes, name, {}, type));
+      const r = await me.api.raw("POST", `/v1/docs/${doc.id}/assets`, form(bytes, name, {}, type));
       assert.equal(r.status, 415, `${name} should be refused: ${show(r)}`);
       assert.equal(errorOf(r)?.code, "unsupported_format");
       assert.equal(errorOf(r)?.hint, "Use PNG, JPEG, GIF, WebP or SVG.");
@@ -1555,9 +1555,9 @@ test("an uploaded image is what its bytes are, whatever the file is called", asy
   const me = await carbon("asset-bytes");
   const doc = await newDoc(me.api, "# Images\n");
   for (const name of ["photo.jpg", "pasted image", "image.bin"]) {
-    const r = await me.api.raw("POST", `/docs/${doc.id}/assets`, form(DOT, name, {}, "application/octet-stream"));
+    const r = await me.api.raw("POST", `/v1/docs/${doc.id}/assets`, form(DOT, name, {}, "application/octet-stream"));
     assert.equal(r.status, 201, `a PNG called ${JSON.stringify(name)}: ${show(r)}`);
-    assert.equal(typeOf(await me.api.raw("GET", `/assets/${r.body.id}`)), "image/png", `${name} is served as the PNG it is`);
+    assert.equal(typeOf(await me.api.raw("GET", `/v1/assets/${r.body.id}`)), "image/png", `${name} is served as the PNG it is`);
   }
 });
 
@@ -1569,7 +1569,7 @@ test("who can add images to a doc", async t => {
   const doc = await newDoc(owner.api, "# Images\n");
   await share(owner, doc.id, editor, "editor");
   await share(owner, doc.id, viewer, "viewer");
-  const upload = api => api.raw("POST", `/docs/${doc.id}/assets`, form(DOT, "dot.png", {}, "image/png"));
+  const upload = api => api.raw("POST", `/v1/docs/${doc.id}/assets`, form(DOT, "dot.png", {}, "image/png"));
   await t.test("the owner and an editor can", async () => {
     assert.equal((await upload(owner.api)).status, 201);
     assert.equal((await upload(editor.api)).status, 201);
@@ -1589,7 +1589,7 @@ test("who can add images to a doc", async t => {
 });
 
 test("an image that doesn't exist is not found, on the service and on the web origin", async () => {
-  const r = await anonymous.raw("GET", "/assets/a_doesnotexist0000000");
+  const r = await anonymous.raw("GET", "/v1/assets/a_doesnotexist0000000");
   assert.equal(r.status, 404, show(r));
   assert.equal(errorOf(r)?.code, "not_found");
   assert.equal((await fetch(`${WEB}/assets/a_doesnotexist0000000`)).status, 404);
@@ -1600,11 +1600,11 @@ test("an image is shown to whoever can open its doc, on the service and on the w
   const owner = await carbon("asset-access-owner");
   const stranger = await carbon("asset-access-stranger");
   const doc = await newDoc(owner.api, "# Picture\n");
-  const up = await owner.api.raw("POST", `/docs/${doc.id}/assets`, form(DOT, "dot.png", {}, "image/png"));
+  const up = await owner.api.raw("POST", `/v1/docs/${doc.id}/assets`, form(DOT, "dot.png", {}, "image/png"));
   assert.equal(up.status, 201, show(up));
-  const put = await owner.api.put(`/docs/${doc.id}/markdown`, { markdown: `# Picture\n\n![A red dot](${up.body.url})\n` });
+  const put = await owner.api.put(`/v1/docs/${doc.id}/markdown`, { markdown: `# Picture\n\n![A red dot](${up.body.url})\n` });
   assert.equal(put.status, 200, show(put));
-  const status = async who => [(await (who ? who.api : anonymous).raw("GET", `/assets/${up.body.id}`)).status, (await fromWeb(up.body.url, who)).status];
+  const status = async who => [(await (who ? who.api : anonymous).raw("GET", `/v1/assets/${up.body.id}`)).status, (await fromWeb(up.body.url, who)).status];
 
   await t.test("the owner sees it", async () => assert.deepEqual(await status(owner), [200, 200]));
   await t.test("someone the doc isn't shared with doesn't", async () => assert.deepEqual(await status(stranger), [404, 404]));
@@ -1626,31 +1626,31 @@ test("deleting a doc permanently deletes its images and its PDF original", async
   const [image] = uploadedImages(await markdownOf(me.api, doc.id));
   await assertServedImage(me, image, DOT);
   const pdf = await opened(me.api, "rich.pdf");
-  assert.equal((await me.api.raw("GET", `/docs/${pdf.id}/original`)).status, 200);
+  assert.equal((await me.api.raw("GET", `/v1/docs/${pdf.id}/original`)).status, 200);
 
   for (const id of [doc.id, pdf.id]) {
-    assert.equal((await me.api.del(`/docs/${id}`)).status, 204);
+    assert.equal((await me.api.del(`/v1/docs/${id}`)).status, 204);
   }
-  assert.equal((await me.api.raw("GET", `/assets/${image.id}`)).status, 200, "in the trash, a doc keeps its images");
+  assert.equal((await me.api.raw("GET", `/v1/assets/${image.id}`)).status, 200, "in the trash, a doc keeps its images");
   for (const id of [doc.id, pdf.id]) {
-    const purge = await me.api.del(`/docs/${id}/permanently?confirm=${id}`);
+    const purge = await me.api.del(`/v1/docs/${id}/permanently?confirm=${id}`);
     assert.equal(purge.status, 204, show(purge));
   }
-  assert.equal((await me.api.raw("GET", `/assets/${image.id}`)).status, 404, "the image is gone");
+  assert.equal((await me.api.raw("GET", `/v1/assets/${image.id}`)).status, 404, "the image is gone");
   assert.equal((await fromWeb(image.url, me)).status, 404, "on the web origin too");
-  assert.equal((await me.api.raw("GET", `/docs/${pdf.id}/original`)).status, 404, "the PDF is gone");
+  assert.equal((await me.api.raw("GET", `/v1/docs/${pdf.id}/original`)).status, 404, "the PDF is gone");
 });
 
 test("a copy keeps its pictures when the doc it was copied from is deleted permanently", async () => {
   const me = await carbon("asset-copy");
   const doc = await opened(me.api, "embedded-image.docx");
-  const copy = await me.api.post(`/docs/${doc.id}/copy`, { title: "Kept copy" });
+  const copy = await me.api.post(`/v1/docs/${doc.id}/copy`, { title: "Kept copy" });
   assert.equal(copy.status, 201, show(copy));
   const [image] = uploadedImages(await markdownOf(me.api, copy.body.id));
   assert.ok(image, "the copy has the picture");
 
-  assert.equal((await me.api.del(`/docs/${doc.id}`)).status, 204);
-  assert.equal((await me.api.del(`/docs/${doc.id}/permanently?confirm=${doc.id}`)).status, 204);
+  assert.equal((await me.api.del(`/v1/docs/${doc.id}`)).status, 204);
+  assert.equal((await me.api.del(`/v1/docs/${doc.id}/permanently?confirm=${doc.id}`)).status, 204);
   // Only the deleted doc is gone: the copy is another doc and must still show its picture.
   const [still] = uploadedImages(await markdownOf(me.api, copy.body.id));
   const served = await fromWeb(still.url, me);
@@ -1674,7 +1674,7 @@ test("a Silicon opens files, opens them on top, and downloads, like a Carbon", {
 
   const onTop = await openOnTop(si.api, doc.id, { bytes: Buffer.from("# Rewritten\n\nBy a Silicon.\n"), name: "rewrite.md" });
   assert.equal(onTop.status, 200, show(onTop));
-  const versions = (await si.api.get(`/docs/${doc.id}/versions`)).body.versions;
+  const versions = (await si.api.get(`/v1/docs/${doc.id}/versions`)).body.versions;
   assert.equal(versions[0].summary, `${si.id} opened a file into the doc`);
   assert.equal(versions[0].authors[0].kind, "silicon");
 
@@ -1682,5 +1682,5 @@ test("a Silicon opens files, opens them on top, and downloads, like a Carbon", {
   assert.ok(words.includes("Rewritten") && words.includes("By a Silicon."));
   const pdf = await opened(si.api, "rich.pdf");
   assert.equal(pdf.kind, "pdf");
-  assert.equal((await si.api.post(`/docs/${pdf.id}/convert`)).body.kind, "doc");
+  assert.equal((await si.api.post(`/v1/docs/${pdf.id}/convert`)).body.kind, "doc");
 });

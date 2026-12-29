@@ -29,11 +29,11 @@ test("Beautiful PDF downloads Write-styled light and dark pages, defaults to the
   const owner = await accountsSession(browser, "carbon");
   const page = await owner.newPage();
   await signIn(page, runAccounts().carbon.email, "/library");
-  const made = await page.request.post("/api/docs", { headers: sameOrigin(), data: { title: "A little room to think — Write" } });
+  const made = await page.request.post("/api/v1/docs", { headers: sameOrigin(), data: { title: "A little room to think — Write" } });
   expect(made.ok()).toBeTruthy();
   const { id } = await made.json() as { id: string };
   try {
-    const image = await page.request.post(`/api/docs/${id}/assets`, { headers: sameOrigin(), multipart: { file: {
+    const image = await page.request.post(`/api/v1/docs/${id}/assets`, { headers: sameOrigin(), multipart: { file: {
       name: "landscape.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="230" viewBox="0 0 1000 230"><rect width="1000" height="230" fill="#c5d6eb"/><circle cx="820" cy="60" r="32" fill="#f7edca"/><path d="M0 200 L250 45 L520 210 L750 85 L1000 210 V230 H0Z" fill="#748eac"/><path d="M0 210 L380 130 L700 230 H0Z" fill="#3f5675"/></svg>'),
     } } });
     expect(image.ok()).toBeTruthy();
@@ -50,7 +50,7 @@ test("Beautiful PDF downloads Write-styled light and dark pages, defaults to the
       ...Array.from({ length: 8 }, (_, index) => `## A thought for page ${index + 1}\n\nThe shape of the page is part of the writing. Clear type, quiet colors and generous gaps help each paragraph find its place. This passage continues the document to check how headings, paragraphs and page numbers travel across a page break.\n\nThe export should feel like the document you were reading. Words remain selectable, links remain useful, and every page follows the appearance you chose.`),
       "[^note]: Footnotes and their references travel with the document.",
     ].join("\n\n");
-    expect((await page.request.put(`/api/docs/${id}/markdown`, { headers: sameOrigin(), data: { markdown } })).ok()).toBeTruthy();
+    expect((await page.request.put(`/api/v1/docs/${id}/markdown`, { headers: sameOrigin(), data: { markdown } })).ok()).toBeTruthy();
     await page.emulateMedia({ colorScheme: "dark" });
     await page.evaluate(() => localStorage.setItem("write.theme", "system"));
     await page.goto(`/d/${id}`);
@@ -103,7 +103,7 @@ test("Beautiful PDF downloads Write-styled light and dark pages, defaults to the
     await expect(lightDefault.getByRole("button", { name: "Download PDF", exact: true })).toBeInViewport();
     await lightDefault.getByRole("button", { name: "Cancel", exact: true }).click();
   } finally {
-    await page.request.delete(`/api/docs/${id}`, { headers: sameOrigin() });
+    await page.request.delete(`/api/v1/docs/${id}`, { headers: sameOrigin() });
     await owner.close();
   }
 });
@@ -112,18 +112,18 @@ test("Beautiful PDF keeps private docs and email-gated downloads protected", asy
   const owner = await accountsSession(browser, "carbon");
   const page = await owner.newPage();
   await signIn(page, runAccounts().carbon.email, "/library");
-  const made = await page.request.post("/api/docs", { headers: sameOrigin(), data: { title: "Access-controlled PDF", markdown: "Only an authorized reader can export these words." } });
+  const made = await page.request.post("/api/v1/docs", { headers: sameOrigin(), data: { title: "Access-controlled PDF", markdown: "Only an authorized reader can export these words." } });
   const { id } = await made.json() as { id: string };
   const anon = await browser.newContext({ baseURL: process.env.E2E_BASE_URL });
-  const path = `/api/docs/${id}/beautiful-pdf?theme=dark`;
+  const path = `/api/v1/docs/${id}/beautiful-pdf?theme=dark`;
   try {
     expect((await anon.request.get(path)).ok()).toBe(false);
     expect((await owner.request.get(path.replace("dark", "unknown"))).status()).toBe(400);
-    expect((await owner.request.put(`/api/docs/${id}/public`, { headers: sameOrigin(), data: { access: "view", require_email: true } })).ok()).toBe(true);
+    expect((await owner.request.put(`/api/v1/docs/${id}/public`, { headers: sameOrigin(), data: { access: "view", require_email: true } })).ok()).toBe(true);
     const denied = await anon.request.get(path);
     expect(denied.status()).toBe(403);
     expect((await denied.json()).error.code).toBe("email_required");
-    expect((await anon.request.post(`/api/docs/${id}/visits`, { headers: sameOrigin(), data: { email: "pdf-reader@example.test" } })).ok()).toBe(true);
+    expect((await anon.request.post(`/api/v1/docs/${id}/visits`, { headers: sameOrigin(), data: { email: "pdf-reader@example.test" } })).ok()).toBe(true);
     const allowed = await anon.request.get(path);
     expect(allowed.status()).toBe(200);
     expect(allowed.headers()["content-type"]).toBe("application/pdf");
@@ -133,10 +133,10 @@ test("Beautiful PDF keeps private docs and email-gated downloads protected", asy
     expect((await pdfText(bytes)).text).toContain("Only an authorized reader");
     mkdirSync(output, { recursive: true });
     writeFileSync(`${output}/email-grant.pdf`, bytes);
-    expect((await owner.request.put(`/api/docs/${id}/public`, { headers: sameOrigin(), data: { access: "none" } })).ok()).toBe(true);
+    expect((await owner.request.put(`/api/v1/docs/${id}/public`, { headers: sameOrigin(), data: { access: "none" } })).ok()).toBe(true);
     expect((await anon.request.get(path)).ok()).toBe(false);
   } finally {
-    await page.request.delete(`/api/docs/${id}`, { headers: sameOrigin() });
+    await page.request.delete(`/api/v1/docs/${id}`, { headers: sameOrigin() });
     await anon.close(); await owner.close();
   }
 });
@@ -145,7 +145,7 @@ test("Beautiful PDF reports errors and lets a reader cancel or retry without cha
   const owner = await accountsSession(browser, "carbon");
   const page = await owner.newPage();
   await signIn(page, runAccounts().carbon.email, "/library");
-  const made = await page.request.post("/api/docs", { headers: sameOrigin(), data: { title: "Retry export", markdown: "The document stays intact." } });
+  const made = await page.request.post("/api/v1/docs", { headers: sameOrigin(), data: { title: "Retry export", markdown: "The document stays intact." } });
   const { id } = await made.json() as { id: string };
   try {
     await page.goto(`/d/${id}`);
@@ -177,7 +177,7 @@ test("Beautiful PDF reports errors and lets a reader cancel or retry without cha
     await expect(busy).not.toBeVisible();
     await expect(page.locator(".ProseMirror")).toHaveText("The document stays intact.");
   } finally {
-    await page.request.delete(`/api/docs/${id}`, { headers: sameOrigin() });
+    await page.request.delete(`/api/v1/docs/${id}`, { headers: sameOrigin() });
     await owner.close();
   }
 });

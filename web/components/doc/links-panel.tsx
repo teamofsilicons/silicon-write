@@ -14,7 +14,7 @@ export function LinksPanel({ doc, onClose }: { doc: Doc; onClose: () => void }) 
   const saved = useSavedPeople();
   const { data, isLoading } = useQuery({
     queryKey: ["backlinks", doc.id],
-    queryFn: () => api.get<{ docs: Doc[] }>(`/docs/${seg(doc.id)}/backlinks`),
+    queryFn: () => api.get<{ docs: Doc[] }>(`/v1/docs/${seg(doc.id)}/backlinks`),
     // Links typed in another doc reach the index asynchronously. Keep this open panel current.
     refetchOnMount: "always",
     refetchInterval: 2_000,

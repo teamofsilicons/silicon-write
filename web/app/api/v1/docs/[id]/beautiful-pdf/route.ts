@@ -30,13 +30,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
   let source: Response;
   if (ticket !== null) {
-    source = await fetch(`${serverEnv().appApiUrl}/docs/${id}/beautiful-pdf/source?ticket=${encodeURIComponent(ticket)}`,
+    source = await fetch(`${serverEnv().appApiUrl}/v1/docs/${id}/beautiful-pdf/source?ticket=${encodeURIComponent(ticket)}`,
       { signal: request.signal, cache: "no-store", redirect: "error" })
       .catch(() => json(502, errorBody("service_unreachable", "This site could not reach its service.", "Wait a moment and try again.")));
     source = new Response(source.body, { status: source.status, headers: { "content-type": source.headers.get("content-type") ?? "application/json", ...ANY_ORIGIN } });
   } else {
     const url = request.nextUrl.clone();
-    url.pathname = `/api/docs/${id}/export`;
+    url.pathname = `/api/v1/docs/${id}/export`;
     url.search = "?format=html";
     // Reuse the existing download authorization, refresh handling, and email-view grants.
     source = await forward(new NextRequest(url, { headers: request.headers, signal: request.signal }));

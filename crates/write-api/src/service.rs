@@ -2,9 +2,7 @@
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{MatchedPath, Request, State};
-use axum::middleware::Next;
-use axum::response::Response;
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
 
@@ -27,20 +25,6 @@ pub async fn interface_guide(State(state): State<AppState>) -> impl axum::respon
 
 pub async fn healthz() -> &'static str {
     "ok"
-}
-
-pub async fn health(State(state): State<AppState>) -> Json<Value> {
-    Json(state.health.snapshot())
-}
-
-pub async fn count_requests(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let raw_path = request.uri().path().to_owned();
-    let path = request.extensions().get::<MatchedPath>().map(|route| route.as_str().to_owned()).unwrap_or_else(|| "<unmatched>".to_owned());
-    let response = next.run(request).await;
-    if !matches!(raw_path.as_str(), "/health" | "/healthz" | "/readyz" | "/health/live" | "/health/ready") {
-        state.health.record(&path);
-    }
-    response
 }
 
 /// Whether this copy can take requests. It asks only our own database: a slow neighbour must not take

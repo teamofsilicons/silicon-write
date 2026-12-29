@@ -41,9 +41,9 @@ async fn silicon_rewrites_carbon_preserves_and_override_is_one_command() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new()
-        .route("/docs", post(capture))
-        .route("/docs/d_test/edits", post(capture))
-        .route("/threads/t_test/comments", post(capture))
+        .route("/v1/docs", post(capture))
+        .route("/v1/docs/d_test/edits", post(capture))
+        .route("/v1/threads/t_test/comments", post(capture))
         .with_state(bodies.clone());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     for kind in ["silicon", "carbon"] {

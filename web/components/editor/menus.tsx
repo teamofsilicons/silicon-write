@@ -239,7 +239,7 @@ let docTitles: { at: number; titles: string[] } | null = null;
 async function titles(): Promise<string[]> {
   if (docTitles && Date.now() - docTitles.at < 30_000) return docTitles.titles;
   try {
-    const result = await api.get<{ docs: { title: string }[] }>("/docs");
+    const result = await api.get<{ docs: { title: string }[] }>("/v1/docs");
     docTitles = { at: Date.now(), titles: [...new Set(result.docs.map(d => d.title))] };
   } catch {
     docTitles = { at: Date.now(), titles: [] };

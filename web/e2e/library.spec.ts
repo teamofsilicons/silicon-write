@@ -105,14 +105,14 @@ async function must<T = unknown>(page: Page, method: Method, path: string, data?
   return answer.body;
 }
 
-const newDoc = (page: Page, title: string, extra: { markdown?: string; folder_id?: string | null } = {}) => must<Doc>(page, "POST", "/docs", { title, ...extra }, 201);
-const newFolder = (page: Page, name: string, parent_id: string | null = null) => must<Folder>(page, "POST", "/folders", { name, parent_id }, 201);
-const shareDoc = (page: Page, id: string, to: string, role: string) => must<Member>(page, "POST", `/docs/${id}/sharing`, { to, role }, 201);
+const newDoc = (page: Page, title: string, extra: { markdown?: string; folder_id?: string | null } = {}) => must<Doc>(page, "POST", "/v1/docs", { title, ...extra }, 201);
+const newFolder = (page: Page, name: string, parent_id: string | null = null) => must<Folder>(page, "POST", "/v1/folders", { name, parent_id }, 201);
+const shareDoc = (page: Page, id: string, to: string, role: string) => must<Member>(page, "POST", `/v1/docs/${id}/sharing`, { to, role }, 201);
 
 /** Waits until the service has indexed a doc's text (search and first-line titles read it). */
 async function indexed(page: Page, text: string, id: string): Promise<void> {
   await expect
-    .poll(async () => ((await call<{ results: { doc: Doc }[] }>(page, "GET", `/search?q=${encodeURIComponent(text)}`)).body.results ?? []).some(r => r.doc.id === id), { timeout: 20_000, message: `the service indexes “${text}”` })
+    .poll(async () => ((await call<{ results: { doc: Doc }[] }>(page, "GET", `/v1/search?q=${encodeURIComponent(text)}`)).body.results ?? []).some(r => r.doc.id === id), { timeout: 20_000, message: `the service indexes “${text}”` })
     .toBe(true);
 }
 
@@ -312,7 +312,7 @@ test("New doc opens the editor, and My docs then lists the doc by its first line
   await expect(editor).toHaveAttribute("contenteditable", "true");
   await expect(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
   await expect(docSyncState(page)).toHaveAccessibleName("Connected and synced", { timeout: 20_000 });
-  const doc = await must<Doc>(page, "GET", `/docs/${id}`);
+  const doc = await must<Doc>(page, "GET", `/v1/docs/${id}`);
   expect(doc.role).toBe("owner");
   expect(doc.owner.id).toBe(carbon.id);
   expect(doc.folder_id).toBeNull();
@@ -323,8 +323,8 @@ test("New doc opens the editor, and My docs then lists the doc by its first line
   await page.keyboard.type(first);
   await page.keyboard.press("Enter");
   await page.keyboard.type("Agenda and owners.");
-  await expect.poll(async () => (await call<{ markdown: string }>(page, "GET", `/docs/${id}/markdown`)).body.markdown, { timeout: 15_000 }).toContain("Agenda and owners.");
-  await expect.poll(async () => (await call<Doc>(page, "GET", `/docs/${id}`)).body.title, { timeout: 15_000 }).toBe(first);
+  await expect.poll(async () => (await call<{ markdown: string }>(page, "GET", `/v1/docs/${id}/markdown`)).body.markdown, { timeout: 15_000 }).toContain("Agenda and owners.");
+  await expect.poll(async () => (await call<Doc>(page, "GET", `/v1/docs/${id}`)).body.title, { timeout: 15_000 }).toBe(first);
 
   await page.getByRole("link", { name: "Back to My docs" }).click();
   await page.waitForURL(/\/library$/);
@@ -385,7 +385,7 @@ test("New folder, open it, a folder inside it, and the breadcrumbs lead back up"
   await expect(crumbs.getByRole("link")).toHaveText(["My docs", parent]);
   await expect(crumbs.getByRole("link", { name: parent })).toHaveAttribute("href", `/library/${parentId}`);
   await expect(crumbs.locator("[aria-current=page]")).toHaveText(child);
-  const folder = await must<Folder>(page, "GET", `/folders/${childId}`);
+  const folder = await must<Folder>(page, "GET", `/v1/folders/${childId}`);
   expect(folder.parent_id).toBe(parentId);
   expect(folder.path).toEqual([{ id: parentId, name: parent }]);
   expect(folder.role).toBe("owner");
@@ -395,7 +395,7 @@ test("New folder, open it, a folder inside it, and the breadcrumbs lead back up"
   await page.getByRole("button", { name: "New doc" }).first().click();
   await page.waitForURL(/\/d\/d_/);
   const docId = lastSegment(page);
-  const doc = await must<Doc>(page, "GET", `/docs/${docId}`);
+  const doc = await must<Doc>(page, "GET", `/v1/docs/${docId}`);
   expect(doc.folder_id).toBe(childId);
   expect(doc.path.map(part => part.name)).toEqual([parent, child]);
   await page.getByRole("link", { name: "Back to My docs" }).click();
@@ -441,7 +441,7 @@ test("rename and move a doc and a folder from their row's menu (the move dialog)
   await expect(rename).toBeHidden();
   await expect(link(page, "My docs", brief)).toBeVisible();
   await expect(link(page, "My docs", memo.title)).toHaveCount(0);
-  expect((await must<Doc>(page, "GET", `/docs/${memo.id}`)).title).toBe(brief);
+  expect((await must<Doc>(page, "GET", `/v1/docs/${memo.id}`)).title).toBe(brief);
 
   // Move it into a folder.
   await (await rowMenu(page, brief)).getByRole("menuitem", { exact: true, name: "Move" }).click();
@@ -456,7 +456,7 @@ test("rename and move a doc and a folder from their row's menu (the move dialog)
   await move.getByRole("button", { name: "Move here" }).click();
   await expect(move).toBeHidden();
   await expect(link(page, "My docs", brief)).toHaveCount(0);
-  expect((await must<Doc>(page, "GET", `/docs/${memo.id}`)).folder_id).toBe(archive.id);
+  expect((await must<Doc>(page, "GET", `/v1/docs/${memo.id}`)).folder_id).toBe(archive.id);
   await link(page, "My docs", archive.name).click();
   await page.waitForURL(new RegExp(`/library/${archive.id}$`));
   await expect(link(page, archive.name, brief)).toBeVisible();
@@ -470,7 +470,7 @@ test("rename and move a doc and a folder from their row's menu (the move dialog)
   await move.getByRole("button", { name: "Move here" }).click();
   await expect(move).toBeHidden();
   await expect(link(page, archive.name, brief)).toHaveCount(0);
-  expect((await must<Doc>(page, "GET", `/docs/${memo.id}`)).folder_id).toBeNull();
+  expect((await must<Doc>(page, "GET", `/v1/docs/${memo.id}`)).folder_id).toBeNull();
 
   // A folder moves with everything in it, but never into itself or a folder inside it.
   await page.goto("/library");
@@ -484,7 +484,7 @@ test("rename and move a doc and a folder from their row's menu (the move dialog)
   await move.getByRole("button", { name: "Move here" }).click();
   await expect(move).toBeHidden();
   await expect(link(page, "My docs", drafts.name)).toHaveCount(0);
-  expect((await must<Folder>(page, "GET", `/folders/${drafts.id}`)).parent_id).toBe(archive.id);
+  expect((await must<Folder>(page, "GET", `/v1/folders/${drafts.id}`)).parent_id).toBe(archive.id);
   await page.goto(`/library/${inner.id}`);
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link")).toHaveText(["My docs", archive.name, drafts.name]);
 
@@ -498,7 +498,7 @@ test("rename and move a doc and a folder from their row's menu (the move dialog)
   await renameFolder.getByRole("button", { name: "Rename" }).click();
   await expect(renameFolder).toBeHidden();
   await expect(link(page, archive.name, sketches)).toHaveAttribute("href", `/library/${drafts.id}`);
-  expect((await must<Folder>(page, "GET", `/folders/${drafts.id}`)).name).toBe(sketches);
+  expect((await must<Folder>(page, "GET", `/v1/folders/${drafts.id}`)).name).toBe(sketches);
   expect(carbon.errors).toEqual([]);
   await carbon.context.close();
 });
@@ -514,17 +514,17 @@ test("Make a copy from a row's menu makes a new doc with the same text, next to 
   await (await rowMenu(page, top.title)).getByRole("menuitem", { exact: true, name: "Make a copy" }).click();
   await expect(page.getByText("Copied", { exact: true })).toBeVisible();
   await expect(link(page, "My docs", `Copy of ${top.title}`)).toBeVisible();
-  const copies = (await must<{ docs: Doc[] }>(page, "GET", "/docs")).docs.filter(d => d.title === `Copy of ${top.title}`);
+  const copies = (await must<{ docs: Doc[] }>(page, "GET", "/v1/docs")).docs.filter(d => d.title === `Copy of ${top.title}`);
   expect(copies).toHaveLength(1);
   expect(copies[0]!.id).not.toBe(top.id);
   expect(copies[0]!.role).toBe("owner");
-  expect((await must<{ markdown: string }>(page, "GET", `/docs/${copies[0]!.id}/markdown`)).markdown).toContain("Two eggs, one pan.");
+  expect((await must<{ markdown: string }>(page, "GET", `/v1/docs/${copies[0]!.id}/markdown`)).markdown).toContain("Two eggs, one pan.");
 
   // A copy made inside a folder shows up in that folder, where it was made.
   await page.goto(`/library/${folder.id}`);
   await (await rowMenu(page, filed.title)).getByRole("menuitem", { exact: true, name: "Make a copy" }).click();
   await expect(page.getByText("Copied", { exact: true })).toBeVisible();
-  const filedCopy = (await must<{ docs: Doc[] }>(page, "GET", "/docs")).docs.find(d => d.title === `Copy of ${filed.title}`);
+  const filedCopy = (await must<{ docs: Doc[] }>(page, "GET", "/v1/docs")).docs.find(d => d.title === `Copy of ${filed.title}`);
   expect(filedCopy, "the copy exists").toBeTruthy();
   expect.soft(filedCopy?.folder_id, "the copy of a doc in a folder is made in the same folder").toBe(folder.id);
   await expect.soft(link(page, folder.name, `Copy of ${filed.title}`), "the copy shows in the folder it was made in").toBeVisible();
@@ -552,7 +552,7 @@ test("move to the trash, restore, and Hold to delete forever in Trash", async ({
   await (await rowMenu(page, kept.title)).getByRole("menuitem", { exact: true, name: "Move to the trash" }).click();
   await expect(page.getByText(`Moved “${kept.title}” to the trash`)).toBeVisible();
   await expect(link(page, "My docs", kept.title)).toHaveCount(0);
-  expect((await call(friend.page, "GET", `/docs/${kept.id}`)).status).toBe(404);
+  expect((await call(friend.page, "GET", `/v1/docs/${kept.id}`)).status).toBe(404);
   await friend.page.goto("/shared");
   await expect(friend.page.getByRole("heading", { level: 1, name: "Shared with me" })).toBeVisible();
   await expect(link(friend.page, "Shared with me", kept.title)).toHaveCount(0);
@@ -568,7 +568,7 @@ test("move to the trash, restore, and Hold to delete forever in Trash", async ({
   await trashed.getByRole("button", { name: "Restore" }).click();
   await expect(page.getByText(`Restored “${kept.title}”`)).toBeVisible();
   await expect(trashed).toHaveCount(0);
-  expect((await must<Doc>(page, "GET", `/docs/${kept.id}`)).deleted_at).toBeNull();
+  expect((await must<Doc>(page, "GET", `/v1/docs/${kept.id}`)).deleted_at).toBeNull();
   await page.goto("/library");
   await expect(link(page, "My docs", kept.title)).toBeVisible();
   await friend.page.reload();
@@ -577,7 +577,7 @@ test("move to the trash, restore, and Hold to delete forever in Trash", async ({
   // A folder goes to the trash with everything in it, and comes back with it.
   await (await rowMenu(page, box.name)).getByRole("menuitem", { exact: true, name: "Move to the trash" }).click();
   await expect(page.getByText(`Moved “${box.name}” to the trash`)).toBeVisible();
-  expect((await call<Doc>(page, "GET", `/docs/${inside.id}`)).body.deleted_at).toBeTruthy();
+  expect((await call<Doc>(page, "GET", `/v1/docs/${inside.id}`)).body.deleted_at).toBeTruthy();
   await page.goto("/trash");
   await expect(row(page, "Trash", box.name)).toBeVisible();
   await expect(row(page, "Trash", inside.title)).toHaveCount(0);
@@ -587,42 +587,42 @@ test("move to the trash, restore, and Hold to delete forever in Trash", async ({
   await expect(link(page, box.name, inside.title)).toBeVisible();
 
   // Deleting for good asks to confirm by holding: a click does nothing.
-  await must(page, "DELETE", `/docs/${scrap.id}`, undefined, 204);
+  await must(page, "DELETE", `/v1/docs/${scrap.id}`, undefined, 204);
   await page.goto("/trash");
   const doomed = row(page, "Trash", scrap.title);
   const hold = doomed.getByRole("button", { name: "Hold to delete forever" });
   await hold.click();
   await page.waitForTimeout(1_600);
   await expect(doomed).toBeVisible();
-  expect((await call(page, "GET", `/docs/${scrap.id}`)).status).toBe(200);
+  expect((await call(page, "GET", `/v1/docs/${scrap.id}`)).status).toBe(200);
   await holdDown(page, hold, 2_000);
   await expect(page.getByText("Deleted for good")).toBeVisible();
   await expect(doomed).toHaveCount(0);
-  expect((await call(page, "GET", `/docs/${scrap.id}`)).status).toBe(404);
-  expect((await call(page, "POST", `/docs/${scrap.id}/restore`)).status).toBe(404);
+  expect((await call(page, "GET", `/v1/docs/${scrap.id}`)).status).toBe(404);
+  expect((await call(page, "POST", `/v1/docs/${scrap.id}/restore`)).status).toBe(404);
 
   // A folder deleted for good takes what's in it.
-  await must(page, "DELETE", `/folders/${box.id}`, undefined, 204);
+  await must(page, "DELETE", `/v1/folders/${box.id}`, undefined, 204);
   await page.reload();
   await holdDown(page, row(page, "Trash", box.name).getByRole("button", { name: "Hold to delete forever" }), 2_000);
   await expect(row(page, "Trash", box.name)).toHaveCount(0);
-  expect((await call(page, "GET", `/folders/${box.id}`)).status).toBe(404);
-  expect((await call(page, "GET", `/docs/${inside.id}`)).status).toBe(404);
+  expect((await call(page, "GET", `/v1/folders/${box.id}`)).status).toBe(404);
+  expect((await call(page, "GET", `/v1/docs/${inside.id}`)).status).toBe(404);
 
   // With the keyboard: Enter held on the focused button (a tap of Enter does nothing).
   const keyed = await newDoc(page, named("Keyboard scrap"), { markdown: "Held with Enter." });
-  await must(page, "DELETE", `/docs/${keyed.id}`, undefined, 204);
+  await must(page, "DELETE", `/v1/docs/${keyed.id}`, undefined, 204);
   await page.reload();
   const keyHold = row(page, "Trash", keyed.title).getByRole("button", { name: "Hold to delete forever" });
   await keyHold.focus();
   await page.keyboard.press("Enter");
   await page.waitForTimeout(1_600);
-  expect((await call(page, "GET", `/docs/${keyed.id}`)).status).toBe(200);
+  expect((await call(page, "GET", `/v1/docs/${keyed.id}`)).status).toBe(200);
   await page.keyboard.down("Enter");
   await page.waitForTimeout(2_000);
   await page.keyboard.up("Enter");
   await expect(row(page, "Trash", keyed.title)).toHaveCount(0);
-  expect((await call(page, "GET", `/docs/${keyed.id}`)).status).toBe(404);
+  expect((await call(page, "GET", `/v1/docs/${keyed.id}`)).status).toBe(404);
   expect(carbon.errors).toEqual([]);
   await carbon.context.close();
   await friend.context.close();
@@ -637,9 +637,9 @@ test("a folder in the trash takes nothing new: a tab left open on it can't make 
   await expect(page.getByText("This folder is empty")).toBeVisible();
 
   // Another tab puts the folder in the trash; this one still shows it, with New doc.
-  await must(page, "DELETE", `/folders/${folder.id}`, undefined, 204);
-  const attempt = await answerTo(page, "POST", "/docs", () => page.getByRole("button", { name: "New doc" }).first().click());
-  const inside = () => must<Library>(page, "GET", `/library?view=mine&folder=${folder.id}`).then(l => l.docs);
+  await must(page, "DELETE", `/v1/folders/${folder.id}`, undefined, 204);
+  const attempt = await answerTo(page, "POST", "/v1/docs", () => page.getByRole("button", { name: "New doc" }).first().click());
+  const inside = () => must<Library>(page, "GET", `/v1/library?view=mine&folder=${folder.id}`).then(l => l.docs);
   expect.soft(attempt.status, `New doc inside a folder in the trash is refused (the service answered ${attempt.status} ${JSON.stringify(attempt.body).slice(0, 160)})`).toBeGreaterThanOrEqual(400);
   expect.soft((await inside()).map(d => d.id), "no doc is made inside a folder in the trash").toEqual([]);
 
@@ -654,14 +654,14 @@ test("a folder in the trash takes nothing new: a tab left open on it can't make 
   // deleted for good, from the trash, the doc goes with it although nobody ever put it in the trash.
   const stray = (await inside())[0];
   if (stray) {
-    await must(page, "PUT", `/docs/${stray.id}/markdown`, { markdown: "Notes typed into the stale tab." });
-    const ids = async (view: string) => (await must<Library>(page, "GET", `/library?view=${view}`)).docs.map(d => d.id);
+    await must(page, "PUT", `/v1/docs/${stray.id}/markdown`, { markdown: "Notes typed into the stale tab." });
+    const ids = async (view: string) => (await must<Library>(page, "GET", `/v1/library?view=${view}`)).docs.map(d => d.id);
     expect.soft(await ids("mine"), "a doc made in a folder in the trash isn't in My docs").not.toContain(stray.id);
     expect.soft(await ids("trash"), "nor in the trash").not.toContain(stray.id);
     await page.goto("/trash");
     await holdDown(page, row(page, "Trash", folder.name).getByRole("button", { name: "Hold to delete forever" }), 2_000);
     await expect(row(page, "Trash", folder.name)).toHaveCount(0);
-    const after = await call(page, "GET", `/docs/${stray.id}`);
+    const after = await call(page, "GET", `/v1/docs/${stray.id}`);
     expect.soft(after.status, `the doc ${stray.id}, never put in the trash, survives its folder being deleted for good (it is ${after.status})`).toBe(200);
   }
   expect(carbon.errors).toEqual([]);
@@ -694,11 +694,11 @@ test("opening files makes a new doc from a .md file, in the folder it was opened
   await expect(editor.locator("strong")).toHaveText("Friday");
   await expect(editor.locator("em")).toHaveText("care");
   await expect(editor.locator("li")).toHaveText(["Write the notes", "Tell the Silicons"]);
-  const md = (await must<{ markdown: string }>(page, "GET", `/docs/${id}/markdown`)).markdown;
+  const md = (await must<{ markdown: string }>(page, "GET", `/v1/docs/${id}/markdown`)).markdown;
   expect(md).toContain(`# ${heading}`);
   expect(md).toContain("**Friday**");
   expect(md).toMatch(/^[-*] Write the notes$/m);
-  const doc = await must<Doc>(page, "GET", `/docs/${id}`);
+  const doc = await must<Doc>(page, "GET", `/v1/docs/${id}`);
   expect(doc.role).toBe("owner");
   expect(doc.folder_id).toBeNull();
   await page.getByRole("link", { name: "Back to My docs" }).click();
@@ -714,14 +714,14 @@ test("opening files makes a new doc from a .md file, in the folder it was opened
   await (await inFolder).setFiles({ name: `${textStem}.txt`, mimeType: "text/plain", buffer: Buffer.from("A plain text line.\n") });
   await page.getByRole("dialog", { name: "Your files are ready" }).getByRole("button", { name: "Open doc", exact: true }).click();
   await page.waitForURL(/\/d\/d_[A-Za-z0-9]+$/, { timeout: 30_000 });
-  const filed = await must<Doc>(page, "GET", `/docs/${lastSegment(page)}`);
+  const filed = await must<Doc>(page, "GET", `/v1/docs/${lastSegment(page)}`);
   expect(filed.title).toBe(textStem);
   expect(filed.folder_id).toBe(folder.id);
   await expect(page.locator(".ProseMirror")).toContainText("A plain text line.");
 
   // A file Silicon Write can't open: it says so, and nothing is made.
   await page.goto("/library");
-  const before = (await must<{ docs: Doc[] }>(page, "GET", "/docs")).docs.length;
+  const before = (await must<{ docs: Doc[] }>(page, "GET", "/v1/docs")).docs.length;
   const bad = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Open files" }).click();
   await (await bad).setFiles({ name: "drawing.xyz", mimeType: "application/octet-stream", buffer: Buffer.from([0, 1, 2, 3, 4]) });
@@ -731,7 +731,7 @@ test("opening files makes a new doc from a .md file, in the folder it was opened
   await expect(skipped.getByText("drawing.xyz", { exact: true })).toBeVisible();
   await expect(skipped.getByText("This file format is not supported.")).toBeVisible();
   await expect(page).toHaveURL(/\/library$/);
-  expect((await must<{ docs: Doc[] }>(page, "GET", "/docs")).docs.length).toBe(before);
+  expect((await must<{ docs: Doc[] }>(page, "GET", "/v1/docs")).docs.length).toBe(before);
   expect(carbon.errors).toEqual([]);
   await carbon.context.close();
 });
@@ -760,27 +760,27 @@ test("the share dialog: share with the friend by c:id, they open it from Shared 
 
   // Nobody by that id: the service says so, and nothing is added.
   await who.fill(`c:nobody_${RUN}`);
-  expect((await pressLookingUp(page, share, `/docs/${doc.id}/sharing`)).status).toBe(404);
+  expect((await pressLookingUp(page, share, `/v1/docs/${doc.id}/sharing`)).status).toBe(404);
   await expect(page.getByText("Couldn't share").last()).toBeVisible();
   await expect(page.getByText(`c:nobody_${RUN}`).last()).toBeVisible();
   await expect(people.getByRole("listitem")).toHaveCount(1);
   // The owner already has it.
   await who.fill(carbon.id);
-  expect((await pressLookingUp(page, share, `/docs/${doc.id}/sharing`)).status).toBe(422);
+  expect((await pressLookingUp(page, share, `/v1/docs/${doc.id}/sharing`)).status).toBe(422);
   await expect(page.getByText("owns this doc already")).toBeVisible();
   await expect(people.getByRole("listitem")).toHaveCount(1);
 
   // The friend, as a viewer.
   await who.fill(friend.id);
   await choose(page, dialog.getByRole("combobox", { name: "Role", exact: true }), "Viewer");
-  expect((await pressLookingUp(page, share, `/docs/${doc.id}/sharing`)).status).toBe(201);
+  expect((await pressLookingUp(page, share, `/v1/docs/${doc.id}/sharing`)).status).toBe(201);
   await expect(page.getByText(`Shared with ${friend.id}`)).toBeVisible();
   await expect(who).toHaveValue("");
   const friendRow = people.getByRole("listitem").filter({ hasText: friend.id });
   await expect(friendRow).toBeVisible();
   const friendRole = dialog.getByRole("combobox", { name: `Role of ${friend.id}` });
   await expect(friendRole).toContainText("Viewer");
-  let sharing = await must<Sharing>(page, "GET", `/docs/${doc.id}/sharing`);
+  let sharing = await must<Sharing>(page, "GET", `/v1/docs/${doc.id}/sharing`);
   expect(sharing.members.map(m => [m.account?.id, m.role, m.via, m.pending])).toEqual([[friend.id, "viewer", "doc", false]]);
   await shot(page, "desktop-share-dialog", false);
 
@@ -797,12 +797,12 @@ test("the share dialog: share with the friend by c:id, they open it from Shared 
   await expect(editor).toHaveAttribute("contenteditable", "false");
   await expect(friend.page.getByRole("toolbar", { name: "Formatting" })).toHaveCount(0);
   await expect(friend.page.getByRole("link", { name: "Back to My docs" })).toHaveAttribute("href", "/library");
-  expect((await must<Doc>(friend.page, "GET", `/docs/${doc.id}`)).role).toBe("viewer");
+  expect((await must<Doc>(friend.page, "GET", `/v1/docs/${doc.id}`)).role).toBe("viewer");
 
   // Made an editor, they can edit.
   await choose(page, friendRole, "Editor");
   await expect(friendRole).toContainText("Editor");
-  await expect.poll(async () => (await must<Doc>(friend.page, "GET", `/docs/${doc.id}`)).role).toBe("editor");
+  await expect.poll(async () => (await must<Doc>(friend.page, "GET", `/v1/docs/${doc.id}`)).role).toBe("editor");
   await friend.page.reload();
   await expect(editor).toHaveAttribute("contenteditable", "true");
   await openFormatting(friend.page);
@@ -811,16 +811,16 @@ test("the share dialog: share with the friend by c:id, they open it from Shared 
   // Then a commenter.
   await choose(page, friendRole, "Suggester");
   await expect(friendRole).toContainText("Suggester");
-  sharing = await must<Sharing>(page, "GET", `/docs/${doc.id}/sharing`);
+  sharing = await must<Sharing>(page, "GET", `/v1/docs/${doc.id}/sharing`);
   expect(sharing.members.map(m => m.role)).toEqual(["commenter"]);
-  expect((await must<Doc>(friend.page, "GET", `/docs/${doc.id}`)).role).toBe("commenter");
+  expect((await must<Doc>(friend.page, "GET", `/v1/docs/${doc.id}`)).role).toBe("commenter");
 
   // Removed: the doc closes for them (it was open) and leaves their lists.
   await dialog.getByRole("button", { name: `Remove ${friend.id}` }).click();
   await expect(friendRow).toHaveCount(0);
-  expect((await must<Sharing>(page, "GET", `/docs/${doc.id}/sharing`)).members).toEqual([]);
+  expect((await must<Sharing>(page, "GET", `/v1/docs/${doc.id}/sharing`)).members).toEqual([]);
   await expect(friend.page.getByRole("heading", { name: "You no longer have access" })).toBeVisible({ timeout: 15_000 });
-  expect((await call(friend.page, "GET", `/docs/${doc.id}`)).status).toBe(404);
+  expect((await call(friend.page, "GET", `/v1/docs/${doc.id}`)).status).toBe(404);
   await friend.page.goto("/shared");
   await expect(friend.page.getByRole("heading", { level: 1, name: "Shared with me" })).toBeVisible();
   await expect(link(friend.page, "Shared with me", doc.title)).toHaveCount(0);
@@ -851,20 +851,20 @@ test("someone with view access sees who has it, can't share or change roles, and
   await expect(people.getByRole("listitem").filter({ hasText: friend.id })).toContainText("Viewer");
   await expect(dialog.getByText("Only people with access")).toBeVisible();
   // The service refuses what the dialog doesn't offer.
-  const member = (await must<Sharing>(friend.page, "GET", `/docs/${doc.id}/sharing`)).members[0]!;
-  expect((await call(friend.page, "PATCH", `/docs/${doc.id}/sharing/${member.id}`, { role: "editor" })).status).toBe(403);
-  expect((await call(friend.page, "POST", `/docs/${doc.id}/sharing`, { to: carbon.id, role: "editor" })).status).toBe(403);
-  expect((await call(friend.page, "PUT", `/docs/${doc.id}/public`, { access: "view" })).status).toBe(403);
+  const member = (await must<Sharing>(friend.page, "GET", `/v1/docs/${doc.id}/sharing`)).members[0]!;
+  expect((await call(friend.page, "PATCH", `/v1/docs/${doc.id}/sharing/${member.id}`, { role: "editor" })).status).toBe(403);
+  expect((await call(friend.page, "POST", `/v1/docs/${doc.id}/sharing`, { to: carbon.id, role: "editor" })).status).toBe(403);
+  expect((await call(friend.page, "PUT", `/v1/docs/${doc.id}/public`, { access: "view" })).status).toBe(403);
   await shot(friend.page, "desktop-share-dialog-viewer", false);
 
   // Leaving: the doc is no longer shared with them.
   await dialog.getByRole("button", { name: "Leave" }).click();
-  await expect.poll(async () => (await call(friend.page, "GET", `/docs/${doc.id}`)).status).toBe(404);
+  await expect.poll(async () => (await call(friend.page, "GET", `/v1/docs/${doc.id}`)).status).toBe(404);
   await friend.page.keyboard.press("Escape");
   await friend.page.reload();
   await expect(friend.page.getByRole("heading", { level: 1, name: "Shared with me" })).toBeVisible();
   await expect(link(friend.page, "Shared with me", doc.title)).toHaveCount(0);
-  expect((await must<Sharing>(carbon.page, "GET", `/docs/${doc.id}/sharing`)).members).toEqual([]);
+  expect((await must<Sharing>(carbon.page, "GET", `/v1/docs/${doc.id}/sharing`)).members).toEqual([]);
   expect(carbon.errors).toEqual([]);
   await carbon.context.close();
   await friend.context.close();
@@ -885,12 +885,12 @@ test("inviting an email that isn't on Silicon Accounts yet keeps a pending invit
   const invited = dialog.getByRole("list", { name: "People with access" }).getByRole("listitem").filter({ hasText: email });
   await expect(invited).toContainText("Invited, not signed in yet");
   await expect(dialog.getByRole("combobox", { name: `Role of ${email}` })).toContainText("Suggester");
-  const member = (await must<Sharing>(page, "GET", `/docs/${doc.id}/sharing`)).members.find(m => m.email === email);
+  const member = (await must<Sharing>(page, "GET", `/v1/docs/${doc.id}/sharing`)).members.find(m => m.email === email);
   expect(member?.pending).toBe(true);
   expect(member?.role).toBe("commenter");
 
   // The invite to join went out (the service's development outbox).
-  const outbox = await (await page.request.get(`${API}/dev/outbox`)).json() as { emails: { to: string; subject: string; body: string }[] };
+  const outbox = await (await page.request.get(`${API}/v1/dev/outbox`)).json() as { emails: { to: string; subject: string; body: string }[] };
   const mail = outbox.emails.find(e => e.to === email);
   expect(mail, `an email to ${email}`).toBeTruthy();
   expect(mail!.subject).toContain(doc.title);
@@ -899,7 +899,7 @@ test("inviting an email that isn't on Silicon Accounts yet keeps a pending invit
   // And it can be taken back.
   await dialog.getByRole("button", { name: `Remove ${email}` }).click();
   await expect(invited).toHaveCount(0);
-  expect((await must<Sharing>(page, "GET", `/docs/${doc.id}/sharing`)).members).toEqual([]);
+  expect((await must<Sharing>(page, "GET", `/v1/docs/${doc.id}/sharing`)).members).toEqual([]);
   expect(carbon.errors).toEqual([]);
   await carbon.context.close();
 });
@@ -937,7 +937,7 @@ test("an editor's share dialog: they invite people, but can't change or remove a
   await dialog.getByRole("button", { name: "Share", exact: true }).click();
   await expect(page.getByText(`Invited ${newcomer}`)).toBeVisible();
   await expect(people.getByRole("listitem").filter({ hasText: newcomer })).toContainText("Suggester");
-  const newcomerMember = (await must<Sharing>(carbon.page, "GET", `/docs/${doc.id}/sharing`)).members.find(m => m.email === newcomer);
+  const newcomerMember = (await must<Sharing>(carbon.page, "GET", `/v1/docs/${doc.id}/sharing`)).members.find(m => m.email === newcomer);
   expect(newcomerMember?.role).toBe("commenter");
   expect(newcomerMember?.invited_by?.id).toBe(friend.id);
 
@@ -945,8 +945,8 @@ test("an editor's share dialog: they invite people, but can't change or remove a
   // (docs/api.md, "only the owner can change or remove other people").
   await dialog.getByRole("combobox", { name: "Who to share with" }).fill(pending);
   await choose(page, dialog.getByRole("combobox", { name: "Role", exact: true }), "Viewer");
-  const again = await answerTo(page, "POST", `/docs/${doc.id}/sharing`, () => dialog.getByRole("button", { name: "Share", exact: true }).click());
-  const role = (await must<Sharing>(carbon.page, "GET", `/docs/${doc.id}/sharing`)).members.find(m => m.email === pending)?.role;
+  const again = await answerTo(page, "POST", `/v1/docs/${doc.id}/sharing`, () => dialog.getByRole("button", { name: "Share", exact: true }).click());
+  const role = (await must<Sharing>(carbon.page, "GET", `/v1/docs/${doc.id}/sharing`)).members.find(m => m.email === pending)?.role;
   expect.soft(role, `an editor inviting ${pending} again as viewer leaves the role its owner gave it (the service answered ${again.status} ${JSON.stringify(again.body).slice(0, 200)})`).toBe("editor");
   await expect.soft(invited, "the dialog still shows the owner's role for the invite").toContainText("Editor");
   expect(friend.errors).toEqual([]);
@@ -977,35 +977,35 @@ test("the share and transfer boxes say what is wrong with what was typed, and no
   // A handle without its c: is neither an id nor an email: a typo, not Silicon Accounts being down.
   const handle = friendId.replace(/^c:/, "");
   await who.fill(handle);
-  const bare = await pressLookingUp(page, share, `/docs/${doc.id}/sharing`);
+  const bare = await pressLookingUp(page, share, `/v1/docs/${doc.id}/sharing`);
   expect.soft(bare.status, `a handle without c: is invalid input (the service answered ${bare.status} ${JSON.stringify(bare.body).slice(0, 220)})`).toBe(422);
   expect.soft(await blamed(handle, "Couldn't share"), "the toast doesn't blame Silicon Accounts for a typo").toEqual([]);
   // The way mentions are written (@c:id): shared with them, or told how to write it, never "didn't answer".
   await who.fill(`@${friendId}`);
-  const mention = await pressLookingUp(page, share, `/docs/${doc.id}/sharing`);
+  const mention = await pressLookingUp(page, share, `/v1/docs/${doc.id}/sharing`);
   expect.soft(mention.status, `“@${friendId}” is shared with ${friendId} or refused as invalid input (the service answered ${mention.status} ${JSON.stringify(mention.body).slice(0, 220)})`).not.toBe(503);
-  if (mention.status === 201) await must(page, "DELETE", `/docs/${doc.id}/sharing/${(mention.body as Member).id}`, undefined, 204);
-  expect((await must<Sharing>(page, "GET", `/docs/${doc.id}/sharing`)).members).toEqual([]);
+  if (mention.status === 201) await must(page, "DELETE", `/v1/docs/${doc.id}/sharing/${(mention.body as Member).id}`, undefined, 204);
+  expect((await must<Sharing>(page, "GET", `/v1/docs/${doc.id}/sharing`)).members).toEqual([]);
 
   // Transfers: to someone who doesn't exist, and to an email (only a c:id or si:id can take a doc over).
   await dialog.getByText("Transfer ownership", { exact: true }).click();
   const to = dialog.getByRole("combobox", { name: "Transfer to" });
   const transfer = dialog.getByRole("button", { name: "Transfer" });
   await to.fill(`c:nobody_${RUN}`);
-  const unknown = await pressLookingUp(page, transfer, `/docs/${doc.id}/transfer`);
+  const unknown = await pressLookingUp(page, transfer, `/v1/docs/${doc.id}/transfer`);
   expect(unknown.status).toBe(404);
   await expect(page.getByText("Couldn't start the transfer").first()).toBeVisible();
   await expect(page.getByText(`The account c:nobody_${RUN} doesn't exist`).first()).toBeVisible();
   const email = `write-transfer-${RUN}${(++made).toString(36)}@example.test`;
   await to.fill(email);
-  const byEmail = await pressLookingUp(page, transfer, `/docs/${doc.id}/transfer`);
+  const byEmail = await pressLookingUp(page, transfer, `/v1/docs/${doc.id}/transfer`);
   expect.soft(byEmail.status, `a transfer to an email is refused as invalid input (the service answered ${byEmail.status} ${JSON.stringify(byEmail.body).slice(0, 220)})`).toBe(422);
   const emailToasts = await blamed(email, "Couldn't start the transfer");
   await shot(page, "desktop-share-dialog-input-errors", false);
   expect.soft(emailToasts, "the toast doesn't blame Silicon Accounts for an email in the c:id box").toEqual([]);
-  const outgoing = (await must<{ outgoing: Transfer[] }>(page, "GET", "/transfers")).outgoing.filter(t => t.item.id === doc.id);
+  const outgoing = (await must<{ outgoing: Transfer[] }>(page, "GET", "/v1/transfers")).outgoing.filter(t => t.item.id === doc.id);
   expect(outgoing).toEqual([]);
-  expect((await must<Doc>(page, "GET", `/docs/${doc.id}`)).owner.id).toBe(carbon.id);
+  expect((await must<Doc>(page, "GET", `/v1/docs/${doc.id}`)).owner.id).toBe(carbon.id);
   expect(carbon.errors).toEqual([]);
   await carbon.context.close();
 });
@@ -1024,7 +1024,7 @@ test("a shared folder: the friend opens it from Shared with me, and a doc they m
   // No public link for folders.
   await expect(dialog.getByRole("region", { name: "Public link" })).toHaveCount(0);
   await dialog.getByRole("combobox", { name: "Who to share with" }).fill(friend.id);
-  expect((await pressLookingUp(carbon.page, dialog.getByRole("button", { name: "Share", exact: true }), `/folders/${team.id}/sharing`)).status).toBe(201);
+  expect((await pressLookingUp(carbon.page, dialog.getByRole("button", { name: "Share", exact: true }), `/v1/folders/${team.id}/sharing`)).status).toBe(201);
   await expect(carbon.page.getByText(`Shared with ${friend.id}`)).toBeVisible();
   await expect(dialog.getByRole("combobox", { name: `Role of ${friend.id}` })).toContainText("Editor");
   await carbon.page.keyboard.press("Escape");
@@ -1054,7 +1054,7 @@ test("a shared folder: the friend opens it from Shared with me, and a doc they m
   await friend.page.waitForURL(/\/d\/d_/);
   const madeId = lastSegment(friend.page);
   await expect(friend.page.locator(".ProseMirror")).toHaveAttribute("contenteditable", "true");
-  const theirDoc = await must<Doc>(friend.page, "GET", `/docs/${madeId}`);
+  const theirDoc = await must<Doc>(friend.page, "GET", `/v1/docs/${madeId}`);
   expect(theirDoc.owner.id).toBe(carbon.id);
   expect(theirDoc.created_by.id).toBe(friend.id);
   expect(theirDoc.folder_id).toBe(team.id);
@@ -1071,7 +1071,7 @@ test("a shared folder: the friend opens it from Shared with me, and a doc they m
   await carbon.page.keyboard.press("Escape");
 
   // The ting that told the friend links to the folder, and the link opens it.
-  const outbox = await (await carbon.page.request.get(`${API}/dev/outbox`)).json() as { tings: { type: string; data: { id?: string; url?: string } }[] };
+  const outbox = await (await carbon.page.request.get(`${API}/v1/dev/outbox`)).json() as { tings: { type: string; data: { id?: string; url?: string } }[] };
   const ting = outbox.tings.find(t => t.type === "write.docShared" && t.data.id === team.id);
   expect(ting, "a write.docShared ting for the folder").toBeTruthy();
   const path = new URL(ting!.data.url!).pathname;
@@ -1082,8 +1082,8 @@ test("a shared folder: the friend opens it from Shared with me, and a doc they m
 
   // The invitation email for the folder (an address not on Silicon Accounts yet) links to the folder's page too.
   const invitee = `write-folder-invitee-${RUN}${(++made).toString(36)}@example.test`;
-  await must(carbon.page, "POST", `/folders/${team.id}/sharing`, { to: invitee, role: "viewer" }, 201);
-  const mails = (await (await carbon.page.request.get(`${API}/dev/outbox`)).json()) as { emails: { to: string; subject: string; body: string }[] };
+  await must(carbon.page, "POST", `/v1/folders/${team.id}/sharing`, { to: invitee, role: "viewer" }, 201);
+  const mails = (await (await carbon.page.request.get(`${API}/v1/dev/outbox`)).json()) as { emails: { to: string; subject: string; body: string }[] };
   const mail = mails.emails.find(e => e.to === invitee);
   expect(mail, `an invitation email to ${invitee}`).toBeTruthy();
   const mailLink = /https?:\/\/\S+/.exec(mail!.body)?.[0] ?? "";
@@ -1101,7 +1101,7 @@ test("a folder shared as viewer: the friend opens everything in it, can't add, r
   const shared = await newFolder(carbon.page, named("Reading room"), parent.id);
   const inner = await newFolder(carbon.page, named("Shelf"), shared.id);
   const doc = await newDoc(carbon.page, named("Catalogue"), { folder_id: shared.id, markdown: "Every book we have." });
-  await must(carbon.page, "POST", `/folders/${shared.id}/sharing`, { to: friend.id, role: "viewer" }, 201);
+  await must(carbon.page, "POST", `/v1/folders/${shared.id}/sharing`, { to: friend.id, role: "viewer" }, 201);
 
   const page = friend.page;
   await page.goto("/shared");
@@ -1126,10 +1126,10 @@ test("a folder shared as viewer: the friend opens everything in it, can't add, r
   await expect((await rowMenu(page, inner.name)).getByRole("menuitem")).toHaveText(["Share"]);
   await page.keyboard.press("Escape");
   // The service refuses what the page doesn't offer.
-  expect((await call(page, "PATCH", `/docs/${doc.id}`, { title: "Renamed by a viewer" })).status).toBe(403);
-  expect((await call(page, "PATCH", `/folders/${inner.id}`, { name: "Renamed by a viewer" })).status).toBe(403);
-  expect((await call(page, "POST", "/docs", { title: "Sneaked in", folder_id: shared.id })).status).toBe(403);
-  expect((await call(page, "DELETE", `/docs/${doc.id}`)).status).toBe(403);
+  expect((await call(page, "PATCH", `/v1/docs/${doc.id}`, { title: "Renamed by a viewer" })).status).toBe(403);
+  expect((await call(page, "PATCH", `/v1/folders/${inner.id}`, { name: "Renamed by a viewer" })).status).toBe(403);
+  expect((await call(page, "POST", "/v1/docs", { title: "Sneaked in", folder_id: shared.id })).status).toBe(403);
+  expect((await call(page, "DELETE", `/v1/docs/${doc.id}`)).status).toBe(403);
 
   // A doc inside opens read only, with the way back to Home.
   await link(page, shared.name, doc.title).click();
@@ -1148,8 +1148,8 @@ test("a folder shared as viewer: the friend opens everything in it, can't add, r
   const dialog = page.getByRole("dialog", { name: "Share", exact: true });
   await expect(dialog.getByText("Only the owner and editors can share this.")).toBeVisible();
   await dialog.getByRole("button", { name: "Leave" }).click();
-  await expect.poll(async () => (await call(page, "GET", `/folders/${shared.id}`)).status).toBe(404);
-  expect((await call(page, "GET", `/docs/${doc.id}`)).status).toBe(404);
+  await expect.poll(async () => (await call(page, "GET", `/v1/folders/${shared.id}`)).status).toBe(404);
+  expect((await call(page, "GET", `/v1/docs/${doc.id}`)).status).toBe(404);
   await page.goto("/shared");
   await expect(page.getByRole("heading", { level: 1, name: "Shared with me" })).toBeVisible();
   await expect(link(page, "Shared with me", shared.name)).toHaveCount(0);
@@ -1160,7 +1160,7 @@ test("a folder shared as viewer: the friend opens everything in it, can't add, r
   await shot(page, "desktop-folder-after-leaving");
   await expect.soft(page.getByRole("heading", { level: 1, name: "My docs" }), "a folder that can't be opened isn't shown under the heading My docs").toHaveCount(0);
   await expect.soft(page.getByRole("button", { name: "New doc" }), "a folder that can't be opened offers no New doc (it can only fail)").toHaveCount(0);
-  expect((await must<Sharing>(carbon.page, "GET", `/folders/${shared.id}/sharing`)).members).toEqual([]);
+  expect((await must<Sharing>(carbon.page, "GET", `/v1/folders/${shared.id}/sharing`)).members).toEqual([]);
   await carbon.context.close();
   await friend.context.close();
 });
@@ -1173,7 +1173,7 @@ test("a folder editor moves a doc around inside the shared folder with the move 
   const drafts = await newFolder(carbon.page, named("Drafts"), studio.id);
   const elsewhere = await newFolder(carbon.page, named("Not shared"));
   const sketch = await newDoc(carbon.page, named("Sketch"), { folder_id: studio.id, markdown: "First lines." });
-  await must(carbon.page, "POST", `/folders/${studio.id}/sharing`, { to: friend.id, role: "editor" }, 201);
+  await must(carbon.page, "POST", `/v1/folders/${studio.id}/sharing`, { to: friend.id, role: "editor" }, 201);
   const own = await newFolder(friend.page, named("Friend's own"));
 
   const page = friend.page;
@@ -1192,7 +1192,7 @@ test("a folder editor moves a doc around inside the shared folder with the move 
   await expect.soft(topLevel, "the move dialog doesn't offer Top level to someone who isn't the doc's owner").toHaveCount(0);
   if (await topLevel.count()) {
     await topLevel.click();
-    const refused = await answerTo(page, "PATCH", `/docs/${sketch.id}`, () => move.getByRole("button", { name: "Move here" }).click());
+    const refused = await answerTo(page, "PATCH", `/v1/docs/${sketch.id}`, () => move.getByRole("button", { name: "Move here" }).click());
     expect(refused.status, "the service refuses the top level to a folder editor").toBe(403);
     await expect(page.getByText("It couldn't be moved")).toBeVisible();
     await expect(move).toBeVisible();
@@ -1201,12 +1201,12 @@ test("a folder editor moves a doc around inside the shared folder with the move 
   await move.getByRole("button", { name: "Move here" }).click();
   await expect(move).toBeHidden();
   await expect(link(page, studio.name, sketch.title)).toHaveCount(0);
-  expect((await must<Doc>(page, "GET", `/docs/${sketch.id}`)).folder_id).toBe(drafts.id);
+  expect((await must<Doc>(page, "GET", `/v1/docs/${sketch.id}`)).folder_id).toBe(drafts.id);
   await link(page, studio.name, drafts.name).click();
   await page.waitForURL(new RegExp(`/library/${drafts.id}$`));
   await expect(link(page, drafts.name, sketch.title)).toBeVisible();
   // The owner sees it moved, and still owns it.
-  const moved = await must<Doc>(carbon.page, "GET", `/docs/${sketch.id}`);
+  const moved = await must<Doc>(carbon.page, "GET", `/v1/docs/${sketch.id}`);
   expect(moved.folder_id).toBe(drafts.id);
   expect(moved.owner.id).toBe(carbon.id);
   await carbon.context.close();
@@ -1232,7 +1232,7 @@ test("names reach other Carbons exactly as typed: markup in a doc or folder name
   const dialog = await shareFromRow(carbon.page, docName);
   await dialog.getByText("Transfer ownership", { exact: true }).click();
   await dialog.getByRole("combobox", { name: "Transfer to" }).fill(friend.id);
-  expect((await pressLookingUp(carbon.page, dialog.getByRole("button", { name: "Transfer" }), `/docs/${doc.id}/transfer`)).status).toBe(200);
+  expect((await pressLookingUp(carbon.page, dialog.getByRole("button", { name: "Transfer" }), `/v1/docs/${doc.id}/transfer`)).status).toBe(200);
   await expect(carbon.page.getByText(`Asked ${friend.id} to take it over`)).toBeVisible();
   await carbon.page.keyboard.press("Escape");
 
@@ -1277,22 +1277,22 @@ test("a transfer offered to the friend shows on their My docs with Accept and De
   await expect(dialog.getByRole("button", { name: "Transfer" })).toBeDisabled();
   // Not to yourself.
   await to.fill(carbon.id);
-  expect((await pressLookingUp(page, dialog.getByRole("button", { name: "Transfer" }), `/docs/${handover.id}/transfer`)).status).toBe(422);
+  expect((await pressLookingUp(page, dialog.getByRole("button", { name: "Transfer" }), `/v1/docs/${handover.id}/transfer`)).status).toBe(422);
   await expect(page.getByText("You already own this.")).toBeVisible();
   await to.fill(friend.id);
-  expect((await pressLookingUp(page, dialog.getByRole("button", { name: "Transfer" }), `/docs/${handover.id}/transfer`)).status).toBe(200);
+  expect((await pressLookingUp(page, dialog.getByRole("button", { name: "Transfer" }), `/v1/docs/${handover.id}/transfer`)).status).toBe(200);
   await expect(page.getByText(`Asked ${friend.id} to take it over`)).toBeVisible();
   await expect(page.getByText("It moves once they accept.")).toBeVisible();
   await expect(to).toHaveValue("");
   // Nothing moves before they accept.
-  expect((await must<Doc>(page, "GET", `/docs/${handover.id}`)).owner.id).toBe(carbon.id);
+  expect((await must<Doc>(page, "GET", `/v1/docs/${handover.id}`)).owner.id).toBe(carbon.id);
   await page.keyboard.press("Escape");
   // And the other doc, from My docs.
   await page.goto("/library");
   dialog = await shareFromRow(page, keep.title);
   await dialog.getByText("Transfer ownership", { exact: true }).click();
   await dialog.getByRole("combobox", { name: "Transfer to" }).fill(friend.id);
-  expect((await pressLookingUp(page, dialog.getByRole("button", { name: "Transfer" }), `/docs/${keep.id}/transfer`)).status).toBe(200);
+  expect((await pressLookingUp(page, dialog.getByRole("button", { name: "Transfer" }), `/v1/docs/${keep.id}/transfer`)).status).toBe(200);
   await expect(page.getByText(`Asked ${friend.id} to take it over`)).toBeVisible();
   await page.keyboard.press("Escape");
 
@@ -1312,11 +1312,11 @@ test("a transfer offered to the friend shows on their My docs with Accept and De
   await expect(friend.page.getByText(`“${handover.title}” is yours now`)).toBeVisible();
   await expect(offer).toHaveCount(0);
   await expect(link(friend.page, "My docs", handover.title)).toHaveAttribute("href", `/d/${handover.id}`);
-  const theirs = await must<Doc>(friend.page, "GET", `/docs/${handover.id}`);
+  const theirs = await must<Doc>(friend.page, "GET", `/v1/docs/${handover.id}`);
   expect(theirs.owner.id).toBe(friend.id);
   expect(theirs.role).toBe("owner");
   expect(theirs.folder_id).toBeNull();
-  expect((await must<Doc>(page, "GET", `/docs/${handover.id}`)).role).toBe("editor");
+  expect((await must<Doc>(page, "GET", `/v1/docs/${handover.id}`)).role).toBe("editor");
   await page.goto(`/library/${outbox.id}`);
   await expect(page.getByRole("heading", { level: 1, name: outbox.name })).toBeVisible();
   await expect(link(page, outbox.name, handover.title)).toHaveCount(0);
@@ -1329,8 +1329,8 @@ test("a transfer offered to the friend shows on their My docs with Accept and De
   await expect(other).toHaveCount(0);
   await expect(offers).toHaveCount(0);
   await expect(link(friend.page, "My docs", keep.title)).toHaveCount(0);
-  expect((await must<Doc>(page, "GET", `/docs/${keep.id}`)).owner.id).toBe(carbon.id);
-  const transfers = await must<{ incoming: Transfer[] }>(friend.page, "GET", "/transfers");
+  expect((await must<Doc>(page, "GET", `/v1/docs/${keep.id}`)).owner.id).toBe(carbon.id);
+  const transfers = await must<{ incoming: Transfer[] }>(friend.page, "GET", "/v1/transfers");
   expect(transfers.incoming.find(t => t.item.id === handover.id)?.status).toBe("accepted");
   expect(transfers.incoming.find(t => t.item.id === keep.id)?.status).toBe("declined");
   expect(carbon.errors).toEqual([]);
@@ -1352,7 +1352,7 @@ test("a folder transferred to the friend moves to them with everything in it", a
   const dialog = carbon.page.getByRole("dialog", { name: "Share", exact: true });
   await dialog.getByText("Transfer ownership", { exact: true }).click();
   await dialog.getByRole("combobox", { name: "Transfer to" }).fill(friend.id);
-  expect((await pressLookingUp(carbon.page, dialog.getByRole("button", { name: "Transfer" }), `/folders/${folder.id}/transfer`)).status).toBe(200);
+  expect((await pressLookingUp(carbon.page, dialog.getByRole("button", { name: "Transfer" }), `/v1/folders/${folder.id}/transfer`)).status).toBe(200);
   await expect(carbon.page.getByText(`Asked ${friend.id} to take it over`)).toBeVisible();
 
   await friend.page.goto("/library");
@@ -1365,8 +1365,8 @@ test("a folder transferred to the friend moves to them with everything in it", a
   await expect(friend.page.getByRole("heading", { level: 1, name: folder.name })).toBeVisible();
   await expect(friend.page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link")).toHaveText(["My docs"]);
   await expect(link(friend.page, folder.name, chapter.title)).toBeVisible();
-  expect((await must<Doc>(friend.page, "GET", `/docs/${chapter.id}`)).owner.id).toBe(friend.id);
-  expect((await must<Folder>(carbon.page, "GET", `/folders/${folder.id}`)).role).toBe("editor");
+  expect((await must<Doc>(friend.page, "GET", `/v1/docs/${chapter.id}`)).owner.id).toBe(friend.id);
+  expect((await must<Folder>(carbon.page, "GET", `/v1/folders/${folder.id}`)).role).toBe("editor");
   await carbon.page.goto("/library");
   await expect(carbon.page.getByRole("heading", { level: 1, name: "My docs" })).toBeVisible();
   await expect(link(carbon.page, "My docs", folder.name)).toHaveCount(0);
@@ -1386,7 +1386,7 @@ test("an offer for a doc its owner then puts in the trash is withdrawn, and the 
   const dialog = await shareFromRow(page, doc.title);
   await dialog.getByText("Transfer ownership", { exact: true }).click();
   await dialog.getByRole("combobox", { name: "Transfer to" }).fill(friend.id);
-  expect((await pressLookingUp(page, dialog.getByRole("button", { name: "Transfer" }), `/docs/${doc.id}/transfer`)).status).toBe(200);
+  expect((await pressLookingUp(page, dialog.getByRole("button", { name: "Transfer" }), `/v1/docs/${doc.id}/transfer`)).status).toBe(200);
   await expect(page.getByText(`Asked ${friend.id} to take it over`)).toBeVisible();
   // The share dialog shows nothing about the offer once made, and has no way to take it back.
   await page.keyboard.press("Escape");
@@ -1395,10 +1395,10 @@ test("an offer for a doc its owner then puts in the trash is withdrawn, and the 
   await (await rowMenu(page, doc.title)).getByRole("menuitem", { exact: true, name: "Move to the trash" }).click();
   await expect(page.getByText(`Moved “${doc.title}” to the trash`)).toBeVisible();
   // "A doc in the trash is only its owner's": nobody else can open it now…
-  expect((await call(friend.page, "GET", `/docs/${doc.id}`)).status).toBe(404);
+  expect((await call(friend.page, "GET", `/v1/docs/${doc.id}`)).status).toBe(404);
 
   // …yet the friend's My docs still offers it.
-  const loaded = friend.page.waitForResponse(r => new URL(r.url()).pathname === "/api/transfers" && r.status() === 200);
+  const loaded = friend.page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/transfers" && r.status() === 200);
   await friend.page.goto("/library");
   await loaded;
   await expect(friend.page.getByRole("heading", { level: 1, name: "My docs" })).toBeVisible();
@@ -1406,16 +1406,16 @@ test("an offer for a doc its owner then puts in the trash is withdrawn, and the 
   await shot(friend.page, "desktop-offer-of-a-doc-in-the-trash");
   await expect.soft(offer, "an offer for a doc in the trash is no longer offered").toHaveCount(0);
   if (await offer.count()) {
-    const accepted = await answerTo(friend.page, "POST", `/transfers/${(await must<{ incoming: Transfer[] }>(friend.page, "GET", "/transfers")).incoming.find(t => t.item.id === doc.id)!.id}/accept`, () => offer.getByRole("button", { name: "Accept" }).click());
+    const accepted = await answerTo(friend.page, "POST", `/v1/transfers/${(await must<{ incoming: Transfer[] }>(friend.page, "GET", "/v1/transfers")).incoming.find(t => t.item.id === doc.id)!.id}/accept`, () => offer.getByRole("button", { name: "Accept" }).click());
     expect.soft(accepted.status, `accepting an offer for a doc in the trash is refused (the service answered ${accepted.status})`).toBeGreaterThanOrEqual(400);
   }
   // Whatever the friend did, the doc is still the owner's, in the owner's trash, to restore at any time.
-  const now = await call<Doc>(page, "GET", `/docs/${doc.id}`);
+  const now = await call<Doc>(page, "GET", `/v1/docs/${doc.id}`);
   expect.soft(now.body?.owner?.id, "the doc the owner put in the trash still belongs to them").toBe(carbon.id);
   await page.goto("/trash");
   await expect(page.getByRole("heading", { level: 1, name: "Trash" })).toBeVisible();
   await expect.soft(row(page, "Trash", doc.title), "the doc is still in its owner's trash").toBeVisible();
-  const theirTrash = (await must<Library>(friend.page, "GET", "/library?view=trash")).docs.map(d => d.id);
+  const theirTrash = (await must<Library>(friend.page, "GET", "/v1/library?view=trash")).docs.map(d => d.id);
   expect.soft(theirTrash, "the doc didn't end up in the friend's trash").not.toContain(doc.id);
   await carbon.context.close();
   await friend.context.close();
@@ -1434,7 +1434,7 @@ test("Recent lists every doc you can open, most recently changed first", async (
   const fromFriend = await newDoc(friend.page, named("From the friend"), { markdown: "Shared with you." });
   await shareDoc(friend.page, fromFriend.id, carbon.id, "viewer");
   const gone = await newDoc(carbon.page, named("Gone"), { markdown: "Trashed." });
-  await must(carbon.page, "DELETE", `/docs/${gone.id}`, undefined, 204);
+  await must(carbon.page, "DELETE", `/v1/docs/${gone.id}`, undefined, 204);
   const page = carbon.page;
 
   await page.getByRole("navigation", { name: "Write", exact: true }).getByRole("link", { name: "Recent" }).click();
@@ -1449,7 +1449,7 @@ test("Recent lists every doc you can open, most recently changed first", async (
   await expect(row(page, "Recent", fromFriend.title)).toContainText(friend.id);
 
   // Changing the older doc brings it to the top.
-  await must(page, "POST", `/docs/${older.id}/edits`, { edits: [{ old: "First draft.", new: "First draft, changed." }] });
+  await must(page, "POST", `/v1/docs/${older.id}/edits`, { edits: [{ old: "First draft.", new: "First draft, changed." }] });
   await page.reload();
   await expect.poll(async () => (await titles())[0]).toBe(older.title);
   shown = await titles();
@@ -1457,8 +1457,8 @@ test("Recent lists every doc you can open, most recently changed first", async (
   await shot(page, "desktop-recent");
 
   // The page says it lists every doc you can open. With more than 30 of them, it either does, or doesn't say so.
-  for (let have = (await must<{ docs: Doc[] }>(page, "GET", "/docs")).docs.length; have <= 31; have++) await newDoc(page, named("Filler"));
-  const total = (await must<{ docs: Doc[] }>(page, "GET", "/docs")).docs.length;
+  for (let have = (await must<{ docs: Doc[] }>(page, "GET", "/v1/docs")).docs.length; have <= 31; have++) await newDoc(page, named("Filler"));
+  const total = (await must<{ docs: Doc[] }>(page, "GET", "/v1/docs")).docs.length;
   await page.reload();
   await expect(list(page, "Recent").getByRole("link").first()).toBeVisible();
   const listed = (await titles()).length;
@@ -1526,11 +1526,11 @@ test("Search leaves out docs in the trash, and finds docs inside a folder shared
   const binnedTerm = word("quokka");
   const binned = await newDoc(carbon.page, named("Binned"), { markdown: `The ${binnedTerm} was here.` });
   await indexed(carbon.page, binnedTerm, binned.id);
-  await must(carbon.page, "DELETE", `/docs/${binned.id}`, undefined, 204);
+  await must(carbon.page, "DELETE", `/v1/docs/${binned.id}`, undefined, 204);
   await carbon.page.goto(`/search?q=${binnedTerm}`);
   await expect(list(carbon.page, "Results")).toContainText(`Nothing matches “${binnedTerm}”.`);
   // Restored, it's found again.
-  await must(carbon.page, "POST", `/docs/${binned.id}/restore`);
+  await must(carbon.page, "POST", `/v1/docs/${binned.id}/restore`);
   await carbon.page.reload();
   await expect(list(carbon.page, "Results").getByRole("link", { name: binned.title })).toHaveAttribute("href", `/d/${binned.id}`);
 
@@ -1542,7 +1542,7 @@ test("Search leaves out docs in the trash, and finds docs inside a folder shared
   await indexed(carbon.page, folderTerm, deep.id);
   await friend.page.goto(`/search?q=${folderTerm}`);
   await expect(list(friend.page, "Results")).toContainText(`Nothing matches “${folderTerm}”.`);
-  await must(carbon.page, "POST", `/folders/${folder.id}/sharing`, { to: friend.id, role: "viewer" }, 201);
+  await must(carbon.page, "POST", `/v1/folders/${folder.id}/sharing`, { to: friend.id, role: "viewer" }, 201);
   await friend.page.reload();
   const hit = list(friend.page, "Results").getByRole("listitem").filter({ hasText: deep.title });
   await expect(hit.getByRole("link", { name: deep.title })).toHaveAttribute("href", `/d/${deep.id}`);
@@ -1610,7 +1610,7 @@ test("a public doc opens signed out, read only, and once private again the same 
   await choose(page, linkAccess, "Anyone with the link can view");
   await expect(linkAccess).toContainText("Anyone with the link can view");
   await expect(dialog.getByText("the doc is just reachable by its link")).toBeVisible();
-  expect((await must<Doc>(page, "GET", `/docs/${doc.id}`)).public_access).toBe("view");
+  expect((await must<Doc>(page, "GET", `/v1/docs/${doc.id}`)).public_access).toBe("view");
   await dialog.getByRole("button", { name: "Copy link" }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "Copy link: Copied" })).toBeAttached();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -1633,9 +1633,9 @@ test("a public doc opens signed out, read only, and once private again the same 
   await editor.click();
   await reader.page.keyboard.type("Written by nobody");
   await expect(editor).not.toContainText("Written by nobody");
-  expect((await must<{ markdown: string }>(page, "GET", `/docs/${doc.id}/markdown`)).markdown).not.toContain("Written by nobody");
+  expect((await must<{ markdown: string }>(page, "GET", `/v1/docs/${doc.id}/markdown`)).markdown).not.toContain("Written by nobody");
   // Signed out, nothing else about the doc is reachable.
-  expect((await call(reader.page, "GET", `/docs/${doc.id}/sharing`)).status).toBe(401);
+  expect((await call(reader.page, "GET", `/v1/docs/${doc.id}/sharing`)).status).toBe(401);
   await shot(reader.page, "desktop-public-doc-signed-out");
 
   // Commenting through the link needs signing in: signed out it stays read only.
@@ -1647,16 +1647,16 @@ test("a public doc opens signed out, read only, and once private again the same 
 
   // Nothing is listed anywhere: the friend, signed in, doesn't come across it.
   await indexed(page, term, doc.id);
-  expect((await must<{ results: unknown[] }>(friend.page, "GET", `/search?q=${term}`)).results).toEqual([]);
-  expect((await must<{ docs: Doc[] }>(friend.page, "GET", "/library?view=recent")).docs.map(d => d.id)).not.toContain(doc.id);
-  expect((await must<{ docs: Doc[] }>(friend.page, "GET", "/library?view=shared")).docs.map(d => d.id)).not.toContain(doc.id);
+  expect((await must<{ results: unknown[] }>(friend.page, "GET", `/v1/search?q=${term}`)).results).toEqual([]);
+  expect((await must<{ docs: Doc[] }>(friend.page, "GET", "/v1/library?view=recent")).docs.map(d => d.id)).not.toContain(doc.id);
+  expect((await must<{ docs: Doc[] }>(friend.page, "GET", "/v1/library?view=shared")).docs.map(d => d.id)).not.toContain(doc.id);
 
   // Private again: the open page closes, and the same link sends to sign in.
   await choose(page, linkAccess, "Only people with access");
   await expect(linkAccess).toContainText("Only people with access");
-  expect((await must<Doc>(page, "GET", `/docs/${doc.id}`)).public_access).toBe("none");
+  expect((await must<Doc>(page, "GET", `/v1/docs/${doc.id}`)).public_access).toBe("none");
   await expect(reader.page.getByRole("heading", { name: "You no longer have access" })).toBeVisible({ timeout: 15_000 });
-  expect((await call(reader.page, "GET", `/docs/${doc.id}`)).status).toBe(401);
+  expect((await call(reader.page, "GET", `/v1/docs/${doc.id}`)).status).toBe(401);
   const later = await reader.context.newPage();
   await later.goto(copied);
   await later.waitForURL(url => url.href.startsWith(`${ACCOUNTS}/authorize`), { timeout: 30_000 });
@@ -1673,7 +1673,7 @@ test("a public doc's Sign in button signs the reader in and brings them back to 
   const doc = await newDoc(carbon.page, named("Notice"), { markdown: "# Notice\n\nComments welcome on this notice.\n" });
   const invitee = `write-private-invitee-${RUN}${(++made).toString(36)}@example.test`;
   await shareDoc(carbon.page, doc.id, invitee, "viewer");
-  await must(carbon.page, "PUT", `/docs/${doc.id}/public`, { access: "comment" });
+  await must(carbon.page, "PUT", `/v1/docs/${doc.id}/public`, { access: "comment" });
 
   // The friend's browser is signed in to Silicon Accounts, not to Silicon Write: the doc reads, read only.
   const context = await accountsSession(browser, "friend", { viewport: DESKTOP, reducedMotion: "reduce" });
@@ -1693,12 +1693,12 @@ test("a public doc's Sign in button signs the reader in and brings them back to 
   await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(0);
   // "Anyone with the link can comment": signed in, they can.
   await expect(page.getByRole("button", { name: "Comments", exact: true })).toBeVisible();
-  expect((await must<Doc>(page, "GET", `/docs/${doc.id}`)).role).toBe("commenter");
+  expect((await must<Doc>(page, "GET", `/v1/docs/${doc.id}`)).role).toBe("commenter");
   await expect(page.getByRole("button", { name: "Mode: Suggesting" })).toBeVisible();
   await expect(page.locator(".ProseMirror")).toHaveAttribute("contenteditable", "true");
   await shot(page, "desktop-public-doc-after-sign-in");
   // The link let them in; nothing lists the doc for them.
-  expect((await must<Library>(page, "GET", "/library?view=shared")).docs.map(d => d.id)).not.toContain(doc.id);
+  expect((await must<Library>(page, "GET", "/v1/library?view=shared")).docs.map(d => d.id)).not.toContain(doc.id);
 
   // Someone who only has the public link can copy it, but cannot inspect membership.
   await page.getByRole("button", { name: "Share" }).click();
@@ -1708,7 +1708,7 @@ test("a public doc's Sign in button signs the reader in and brings them back to 
   await expect(dialog.getByRole("list", { name: "People with access" })).toHaveCount(0);
   await shot(page, "desktop-public-doc-share-dialog-link-only", false);
   await expect.soft(dialog.getByText(invitee), `a reader who only has the public link doesn't see the invited address ${invitee}`).toHaveCount(0);
-  const seen = await call<Sharing>(page, "GET", `/docs/${doc.id}/sharing`);
+  const seen = await call<Sharing>(page, "GET", `/v1/docs/${doc.id}/sharing`);
   expect(seen.status).toBe(403);
   expect.soft(JSON.stringify(seen.body), `the service doesn't hand invited email addresses to a reader who only has the public link (it answered ${seen.status})`).not.toContain(invitee);
   expect(errors).toEqual([]);
@@ -1726,7 +1726,7 @@ test("dark appearance works in the library, share dialog, editor and anonymous p
   const { page } = carbon;
   expect(await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches), "the browser prefers dark").toBe(true);
   const doc = await newDoc(page, named("Night reading"), { markdown: "# Night reading\n\nComfortable night reading.\n" });
-  await must(page, "PUT", `/docs/${doc.id}/public`, { access: "view" });
+  await must(page, "PUT", `/v1/docs/${doc.id}/public`, { access: "view" });
   const dark = async (where: string, target: Locator) => {
     await expect(target).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme")), `${where}: the page follows dark preference`).toBe("dark");
@@ -1778,11 +1778,11 @@ for (const [label, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as cons
     const doc = await newDoc(page, longTitle, { markdown: `# The plan\n\nEveryone with the doc can read the plan ${RUN}.\n` });
     await newDoc(page, named("Interview with the first customer, transcribed and annotated"), { folder_id: folder.id, markdown: "Notes." });
     const trashed = await newDoc(page, named("An old draft we no longer need but keep in the trash for now"));
-    await must(page, "DELETE", `/docs/${trashed.id}`, undefined, 204);
+    await must(page, "DELETE", `/v1/docs/${trashed.id}`, undefined, 204);
     await shareDoc(page, doc.id, friend.id, "commenter");
-    await must(page, "PUT", `/docs/${doc.id}/public`, { access: "view" });
+    await must(page, "PUT", `/v1/docs/${doc.id}/public`, { access: "view" });
     const gift = await newDoc(friend.page, named("A doc the friend wants to hand over to the Carbon, with a long name"));
-    await must(friend.page, "POST", `/docs/${gift.id}/transfer`, { to: carbon.id });
+    await must(friend.page, "POST", `/v1/docs/${gift.id}/transfer`, { to: carbon.id });
     const fromFriend = await newDoc(friend.page, named("Shared by the friend, also with quite a long name to wrap"));
     await shareDoc(friend.page, fromFriend.id, carbon.id, "editor");
     await indexed(page, `plan ${RUN}`, doc.id);

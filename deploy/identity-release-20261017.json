@@ -33,7 +33,7 @@
       "status": "active",
       "updated_at": "2026-10-17T09:55:57.332Z",
       "updates": null,
-      "url": "https://api.write.teamofsilicons.com/webhooks/accounts"
+      "url": "https://api.write.teamofsilicons.com/v1/webhooks/accounts"
     },
     "email_scope_patch": {
       "from_config_version": 2,
