@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
-import { connectLive, type LiveTicket } from "../lib/write/live";
+import { connectLive } from "../lib/write/live";
 import { createMemoryDraftStore } from "../lib/write/offline-drafts";
 
 /** A connection that never comes about, as without internet. */
@@ -45,8 +45,8 @@ async function openWhile(status: number, code: string) {
     url: "ws://write.test/v1/live/d_1",
     expires_at: new Date(Date.now() + 120_000).toISOString(),
     role: "editor",
-    account: { uuid: "a", id: "c:a", kind: "carbon", display_name: "A" },
-  } as LiveTicket, { drafts });
+    account: { uuid: "a", id: "c:a", kind: "carbon", display_name: "A", pfp_url: "" },
+  }, { drafts });
   try {
     await answered;
     return { left: (await drafts.list("a", "d_1")).length, offered: live.recoveredDraft?.text ?? null };
