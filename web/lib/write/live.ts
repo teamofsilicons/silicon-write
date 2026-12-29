@@ -244,6 +244,9 @@ export async function connectLive(docId: string, initialTicket?: LiveTicket | nu
     reconnectTimer = setTimeout(() => void reconnect(), reconnectPause(failures++));
   });
 
+  // The first state of a page has number 0, and Yjs ignores that from someone it doesn't know yet. Nobody would see this
+  // person before the page renews its state by itself, after 15 seconds.
+  provider.awareness.setLocalState(provider.awareness.getLocalState());
   provider.connect();
   return live;
 }
