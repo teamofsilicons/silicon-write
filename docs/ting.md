@@ -19,10 +19,20 @@ Recipient registration still uses the account's delegated `subscriptions.registe
 sender preferences. No `session_id` is set: the recipient's inbox, silent schedule and all eligible receiver
 sessions apply. No `delivery: required` is requested and no preference is overridden.
 
-A retry preserves type, recipient, actor, payload and idempotency key. Only `409 no_subscription` waits for
-registration. An idempotency conflict fails visibly instead of waiting forever for enrollment. An accepted blocked
+A retry preserves type, recipient, actor, payload and idempotency key. Only Ting's `403 recipient_not_registered`
+waits for registration: the recipient has never used Write, or Ting no longer knows their registration. The item
+becomes `waiting`, and their next request to Write registers them and sends everything that waited. Before it goes
+out, Write checks that the doc is still theirs to open, or still shared with them. An idempotency conflict fails visibly instead of waiting forever for enrollment. An accepted blocked
 notification is recorded as `blocked`, rather than retried or represented as delivery. `sent` means Ting accepted
 it; it is not evidence that someone read it.
+
+A share tells its recipient once per share and role (`shared:{share}:{account}:{role}`): inviting somebody again
+with the same role is no news, sharing again after taking it back is. Sharing with a team or an organization sends
+no ting, and an email address that no account has yet gets an email instead.
+
+Until January 2027 Write waited for `409 no_subscription`, an answer Ting never gave. Notifications to people who
+had not used Write became `failed` after six tries. For everybody who has still not used Write they go out with
+their first request, as if they had waited.
 
 Migration `0009_ting_sessions.sql` converts only old requests known not to have been accepted: never attempted
 pending items and items waiting on `no_subscription`. Sent history is untouched. Uncertain attempted legacy items

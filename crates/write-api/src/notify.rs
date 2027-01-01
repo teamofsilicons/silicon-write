@@ -149,8 +149,9 @@ pub async fn suggestion_created(state: &AppState, doc_id: &str, suggestion: &wri
     Ok(())
 }
 
+/// `share_id` is the share itself. Sharing again after taking it back makes a new one, and tells them again.
 #[allow(clippy::too_many_arguments)]
-pub async fn shared(state: &AppState, kind: &str, item_id: &str, title: &str, url: &str, to: &str, by: &Account, role: &str) -> ApiResult<()> {
+pub async fn shared(state: &AppState, share_id: &str, kind: &str, item_id: &str, title: &str, url: &str, to: &str, by: &Account, role: &str) -> ApiResult<()> {
     if to == by.uuid {
         return Ok(());
     }
@@ -158,7 +159,7 @@ pub async fn shared(state: &AppState, kind: &str, item_id: &str, title: &str, ur
         state,
         "write.docShared",
         to,
-        &format!("shared:{item_id}:{to}:{role}"),
+        &format!("shared:{share_id}:{to}:{role}"),
         json!({ "kind": kind, "id": item_id, "title": title, "url": url, "role": role, "by": person(by) }),
     )
     .await?;

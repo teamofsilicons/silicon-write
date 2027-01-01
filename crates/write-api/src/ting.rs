@@ -19,6 +19,9 @@ use crate::state::AppState;
 
 pub mod sessions;
 
+/// Ting's answer (403) when the recipient hasn't registered with it for Silicon Write.
+const NOT_REGISTERED: &str = "recipient_not_registered";
+
 #[derive(Default)]
 pub struct Ting {
     send_proof: Mutex<Option<(String, OffsetDateTime)>>,
@@ -136,9 +139,10 @@ async fn enroll_once(state: &AppState, caller: &Caller, ting: &str) {
             // waiting was a thing).
             let _ = sqlx::query(
                 "update ting_outbox set status = 'pending', next_at = now(), attempts = 0
-                 where for_uuid = $1 and (status = 'waiting' or (status = 'failed' and last_error like '%no_subscription%' and last_error not like 'Legacy Ting request%'))",
+                 where for_uuid = $1 and (status = 'waiting' or (status = 'failed' and strpos(last_error, $2) > 0 and last_error not like 'Legacy Ting request%'))",
             )
             .bind(&caller.uuid)
+            .bind(NOT_REGISTERED)
             .execute(&state.db)
             .await;
         }
@@ -276,6 +280,14 @@ async fn send(state: &AppState, ting: &str, proof: &str, item: Pending) -> anyho
             return Ok(());
         }
     }
+    if item.kind == "write.docShared"
+        && let Some(id) = item.data["id"].as_str()
+        && !still_shared(state, id, &item.for_uuid).await?
+    {
+        sqlx::query("update ting_outbox set status = 'failed', last_error = 'This is no longer shared with the recipient.' where id = $1")
+            .bind(item.id).execute(&state.db).await?;
+        return Ok(());
+    }
     let response = state
         .http
         .post(format!("{}/v1/tings", ting.trim_end_matches('/')))
@@ -308,25 +320,29 @@ async fn send(state: &AppState, ting: &str, proof: &str, item: Pending) -> anyho
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             });
+            // Someone who hasn't used Silicon Write yet: the notification waits for them, and goes out once they
+            // do (see `enroll`). If we thought they were registered, Ting knows better, so their next request
+            // registers them again. Both in one statement: a notification never waits for a registration that
+            // nobody will make.
+            if code.as_deref() == Some(NOT_REGISTERED) {
+                sqlx::query(
+                    "with again as (update accounts set ting_enrolled_at = null where uuid = $4 and ting_enrolled_at is not null)
+                     update ting_outbox set status = 'waiting', attempts = $2, last_error = $3 where id = $1 and status = 'pending'",
+                )
+                .bind(item.id)
+                .bind(attempts)
+                .bind(format!("{status}: {}", body.chars().take(500).collect::<String>()))
+                .bind(&item.for_uuid)
+                .execute(&state.db)
+                .await?;
+                return Ok(());
+            }
             if status == reqwest::StatusCode::UNAUTHORIZED
                 || status == reqwest::StatusCode::FORBIDDEN
             {
                 *state.ting.send_proof.lock().await = None;
             }
-            // Someone who hasn't allowed Silicon Write at Ting yet (they haven't used it): the
-            // notification waits for them, and goes out once they do (see `enroll`).
-            if status == reqwest::StatusCode::CONFLICT
-                && code.as_deref() == Some("no_subscription")
-            {
-                sqlx::query("update ting_outbox set status = 'waiting', attempts = $2, last_error = $3 where id = $1 and status = 'pending'")
-                    .bind(item.id)
-                    .bind(attempts)
-                    .bind(format!("{status}: {}", body.chars().take(500).collect::<String>()))
-                    .execute(&state.db)
-                    .await?;
-                return Ok(());
-            }
-            // A recipient who never registered can't be notified; keep the record and stop after a while.
+            // Trying again doesn't help with what Ting refuses; keep the record and stop after a while.
             let give_up = code.as_deref() == Some("idempotency_conflict")
                 || (status.is_client_error()
                     && status != reqwest::StatusCode::TOO_MANY_REQUESTS
@@ -352,6 +368,19 @@ async fn send(state: &AppState, ting: &str, proof: &str, item: Pending) -> anyho
         }
     }
     Ok(())
+}
+
+/// Whether this doc or folder is still shared with this account. A share can wait for weeks until its recipient
+/// first uses Silicon Write.
+async fn still_shared(state: &AppState, id: &str, uuid: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "select exists(select 1 from shares s left join docs d on d.id = s.doc_id left join folders f on f.id = s.folder_id
+         where s.account_uuid = $2 and (s.doc_id = $1 or s.folder_id = $1) and d.deleted_at is null and f.deleted_at is null)",
+    )
+    .bind(id)
+    .bind(uuid)
+    .fetch_one(&state.db)
+    .await
 }
 
 fn backoff(attempts: i32) -> f64 {
