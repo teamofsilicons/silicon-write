@@ -5,6 +5,7 @@
 //   POST /_account {id, kind?, email?, org?}   makes an account and gives its uuid and an access token; with `org`
 //                                              it administers that organization
 //   GET  /_seen                          everything that was sent, counted
+//   POST /_forget {uuid}                Ting no longer knows this account
 //   POST /_slow {ting?, email?}          how long Ting and Postmark take to answer, in milliseconds
 // Ting's live connection (/v1/ws) can do only what an open page of Write needs: it gets the tings for its session.
 import { createServer } from "node:http";
@@ -81,6 +82,7 @@ const server = createServer(async (req, res) => {
     return reply(res, 201, { uuid: account.uuid, id, token: accessToken(account) });
   }
   if (on("POST", "/_slow")) return Object.assign(slow, json()), reply(res, 200, slow);
+  if (on("POST", "/_forget")) return reply(res, 200, { forgotten: subscriptions.delete(json().uuid) });
   if (on("GET", "/_seen")) return reply(res, 200, { tings, emails, subscriptions: Object.fromEntries(subscriptions) });
 
   // --- Accounts
@@ -136,8 +138,9 @@ const server = createServer(async (req, res) => {
       send({ op: "tings", session_id: ting.session_id, tings: [ting] });
       return reply(res, 202, { id: "ting_live", status: "accepted" });
     }
-    if (!subscriptions.has(ting.for)) return refuse(res, 409, "no_subscription");
-    tings.push({ key: ting.key, type: ting.type, for: ting.for });
+    // The real Ting's own answer, word for word: Write waits for the person only when it sees this one.
+    if (!subscriptions.has(ting.for)) return refuse(res, 403, "recipient_not_registered");
+    tings.push({ key: ting.key, type: ting.type, for: ting.for, about: ting.data?.id, role: ting.data?.role });
     await pause(slow.ting);
     return reply(res, 202, { id: `ting_${tings.length}`, status: "accepted" });
   }

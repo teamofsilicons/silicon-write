@@ -115,6 +115,67 @@ const steps = {
     remember({ owner, friend, doc: doc.id, asset: asset.id });
   },
 
+  /** Who a doc or folder is shared with gets a ting, also somebody who has never used Write: as soon as they do. */
+  async tings() {
+    const person = id => standIn("POST", "/_account", { id, kind: id.startsWith("si:") ? "silicon" : "carbon" });
+    const [owner, friend, newcomer] = [await person("c:sharer"), await person("si:friend"), await person("si:newcomer")];
+    const token = owner.token;
+    const make = async (kind, body) => (await must(201, "copy-1", "POST", `/v1/${kind}`, { token, body })).body.id;
+    const share = async (kind, id, to, role) => (await must(201, "copy-2", "POST", `/v1/${kind}/${id}/sharing`, { token, body: { to, role } })).body.id;
+    const unshare = (kind, id, member) => must(204, "copy-1", "DELETE", `/v1/${kind}/${id}/sharing/${member}`, { token });
+    const got = async (who, about) => (await standIn("GET", "/_seen")).tings.filter(t => t.for === who.uuid && t.type === "write.docShared" && t.about === about).map(t => t.role);
+    const gets = (what, who, about, roles) => until(what, async () => {
+      const now = await got(who, about);
+      return JSON.stringify(now) === JSON.stringify(roles) || now;
+    });
+    const waits = (who, count) => until("the tings waiting", async () => {
+      const states = (await must(200, "copy-1", "GET", "/v1/dev/outbox")).body.tings.filter(t => t.for === who.uuid).map(t => t.status);
+      return (states.length === count && states.every(s => s === "waiting")) || states;
+    }, 15);
+
+    await must(200, "copy-1", "GET", "/v1/me", { token: friend.token });
+    await until("registering with Ting", async () => (await standIn("GET", "/_seen")).subscriptions[friend.uuid] === 1);
+    const doc = await make("docs", { title: "For a friend" });
+    const first = await share("docs", doc, "si:friend", "viewer");
+    await gets("the ting about a doc", friend, doc, ["viewer"]);
+    await must(200, "copy-1", "POST", `/v1/docs/${doc}/sharing`, { token, body: { to: "si:friend", role: "viewer" } });
+    const folder = await make("folders", { name: "For a friend" });
+    await share("folders", folder, "si:friend", "editor");
+    await gets("the ting about a folder", friend, folder, ["editor"]);
+    assert.deepEqual(await got(friend, doc), ["viewer"]);
+    ok("a doc and a folder that are shared tell their Silicon, once");
+
+    await unshare("docs", doc, first);
+    await share("docs", doc, "si:friend", "viewer");
+    await gets("the ting about a doc that is shared again", friend, doc, ["viewer", "viewer"]);
+    ok("sharing again after taking it back tells them again");
+
+    const [takenBack, kept, keptFolder] = [await make("docs", { title: "Taken back" }), await make("docs", { title: "Kept" }), await make("folders", { name: "Kept" })];
+    const member = await share("docs", takenBack, "si:newcomer", "editor");
+    await share("docs", kept, "si:newcomer", "commenter");
+    await share("folders", keptFolder, "si:newcomer", "viewer");
+    await waits(newcomer, 3);
+    await unshare("docs", takenBack, member);
+    await must(200, "copy-2", "GET", "/v1/me", { token: newcomer.token });
+    await gets("the ting that waited for a newcomer", newcomer, kept, ["commenter"]);
+    await gets("the ting about a folder that waited", newcomer, keptFolder, ["viewer"]);
+    ok("what was shared with somebody new to Write reaches them as soon as they use it");
+    await until("the doc that was taken back", async () => {
+      const row = (await must(200, "copy-1", "GET", "/v1/dev/outbox")).body.tings.find(t => t.for === newcomer.uuid && t.data.id === takenBack);
+      return row.status === "failed" || row.status;
+    });
+    assert.deepEqual(await got(newcomer, takenBack), []);
+    ok("they don't hear about a doc that was taken back in the meantime");
+
+    await standIn("POST", "/_forget", { uuid: friend.uuid });
+    const later = await make("docs", { title: "Later" });
+    await share("docs", later, "si:friend", "viewer");
+    await until("the ting waiting", async () => (await must(200, "copy-1", "GET", "/v1/dev/outbox")).body.tings.find(t => t.data.id === later).status === "waiting", 15);
+    await must(200, "copy-1", "GET", "/v1/me", { token: friend.token });
+    await gets("the ting after registering again", friend, later, ["viewer"]);
+    ok("somebody Ting no longer knows is registered again, and gets what waited");
+  },
+
   async formats() {
     const { owner } = remembered();
     const token = owner.token;

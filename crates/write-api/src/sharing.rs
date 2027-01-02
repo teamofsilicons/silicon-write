@@ -303,7 +303,7 @@ async fn share_with_account(state: &AppState, caller: &Caller, item: &Item, targ
     if let Some(existing) = existing {
         let (row, change) = reinvite(state, item, target, existing, role).await?;
         if matches!(change, Change::Role(_)) {
-            crate::notify::shared(state, target.kind(), id, &item.title, &item.url, &account.uuid, inviter, role.as_str()).await?;
+            crate::notify::shared(state, &row.id, target.kind(), id, &item.title, &item.url, &account.uuid, inviter, role.as_str()).await?;
         }
         return Ok((row, change));
     }
@@ -325,7 +325,7 @@ async fn share_with_account(state: &AppState, caller: &Caller, item: &Item, targ
         // Invited at the same moment by another request.
         return reinvite(state, item, target, row, role).await;
     }
-    crate::notify::shared(state, target.kind(), id, &item.title, &item.url, &account.uuid, inviter, role.as_str()).await?;
+    crate::notify::shared(state, &row.id, target.kind(), id, &item.title, &item.url, &account.uuid, inviter, role.as_str()).await?;
     Ok((row, Change::Added))
 }
 
