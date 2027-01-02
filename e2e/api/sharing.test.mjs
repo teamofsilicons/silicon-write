@@ -1944,6 +1944,15 @@ describe("the write.docShared ting", () => {
     await share(owner.api, "docs", doc.id, friend.id, "commenter");
     await sleep(3_000);
     assert.equal((await tingsFor(friend.uuid)).filter(t => t.type === "write.docShared" && t.data?.id === doc.id).length, 1);
+    // Sharing it again after taking it back does.
+    const { members } = (await owner.api.get(`/v1/docs/${doc.id}/sharing`)).body;
+    const member = members.find(m => m.account?.uuid === friend.uuid);
+    expectStatus(await owner.api.del(`/v1/docs/${doc.id}/sharing/${member.id}`), 204, "taking the doc back");
+    await share(owner.api, "docs", doc.id, friend.id, "commenter");
+    await eventually(async () => (await tingsFor(friend.uuid)).filter(t => t.type === "write.docShared" && t.data?.id === doc.id).length === 2, {
+      timeout: 20_000,
+      what: "the ting for sharing it again",
+    });
   });
 
   test("sharing a folder with a Silicon tells it through Ting, and an editor's invitation names the editor", { timeout: TEST_TIMEOUT }, async () => {
@@ -1971,14 +1980,13 @@ describe("the write.docShared ting", () => {
     const newcomer = await silicon("newcomer"); // signed in to Silicon Accounts, but has never called Silicon Write
     const doc = await newDoc(owner.api, { title: `For a newcomer ${unique()}` });
     await share(owner.api, "docs", doc.id, newcomer.id, "editor");
-    const key = `shared:${doc.id}:${newcomer.uuid}:editor`;
-    // Ting refuses recipients that haven't allowed Silicon Write yet; let the service try until it stops (its retries
-    // back off 2 s, 4 s, ... 64 s, about two minutes in all). The development outbox only shows its newest entries,
-    // so when other suites push this one out of view, wait out the retries instead.
+    const isIt = t => t.type === "write.docShared" && t.for === newcomer.uuid && t.data?.id === doc.id;
+    // Ting refuses recipients that haven't allowed Silicon Write yet, and the ting waits for them. The development
+    // outbox only shows its newest entries, so when other suites push this one out of view, go on after a while.
     const started = Date.now();
     let entry = null;
-    while (Date.now() - started < 170_000) {
-      const seen = (await outbox()).tings.find(t => t.key === key);
+    while (Date.now() - started < 30_000) {
+      const seen = (await outbox()).tings.find(isIt);
       if (seen) entry = seen;
       if (seen && seen.status !== "pending") break;
       await sleep(2_000);
@@ -1989,7 +1997,7 @@ describe("the write.docShared ting", () => {
       const ting = (await tingsFor(newcomer.uuid)).find(t => t.type === "write.docShared" && t.data?.id === doc.id);
       return { done: Boolean(ting), ting };
     }, { timeout: 30_000 });
-    const now = (await outbox()).tings.find(t => t.key === key);
+    const now = (await outbox()).tings.find(isIt);
     assert.ok(
       arrived.ting,
       `the invitation reaches the Silicon once it uses Silicon Write (outbox: ${entry ? `${entry.status} ${entry.error}` : "not in view"} → now ${now ? `${now.status} ${now.error}` : "not in view"})`,

@@ -27,6 +27,7 @@ echo "   image size: backend $(docker image inspect -f '{{.Size}}' "$SERVER_IMAG
 
 echo "== 1. What one copy saves, the other can read at once"
 ask checks.mjs share
+ask checks.mjs tings
 
 echo "== Files from people, opened and downloaded through the converter"
 ask checks.mjs formats

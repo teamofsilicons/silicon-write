@@ -79,6 +79,7 @@ echo "   ok  it refuses to start with a plain http address for Accounts"
 
 echo "== What people save"
 ask checks.mjs share
+ask checks.mjs tings
 ask checks.mjs formats
 docker exec "$(name node)" node /pods/checks.mjs retry &   # the converter dies while it is at work
 sleep 1; docker kill "$(name converter)" >/dev/null; docker start "$(name converter)" >/dev/null

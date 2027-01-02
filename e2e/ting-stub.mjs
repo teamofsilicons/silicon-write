@@ -117,7 +117,7 @@ const server = createServer(async (req, res) => {
       if (existing) return existing.fingerprint === fingerprint ? send(res, 200, { id: existing.id, status: "accepted" }) : refuse(res, url.pathname, 409, "idempotency_conflict", "changed request under the same key");
       const session = body.session_id ? sessions.get(body.session_id) : null;
       if (body.session_id && (!session || !session.apps.includes(app))) return refuse(res, url.pathname, 409, "session_gone", "this session no longer accepts this app");
-      if (!body.session_id && !sub) return refuse(res, url.pathname, 409, "no_subscription", "the recipient hasn't allowed this app");
+      if (!body.session_id && !sub) return refuse(res, url.pathname, 403, "recipient_not_registered", "The app does not have permission to notify this recipient.");
       const ting = { id: `ting_${randomBytes(6).toString("hex")}`, app, type: body.type, for_uuid: sub?.uuid ?? null, from: body.from ?? null, session_id: body.session_id ?? null, key: body.key, data: body.data, created_at: new Date().toISOString(), fingerprint };
       tings.push(ting);
       if (session) session.ws.send(JSON.stringify({ op: "tings", session_id: body.session_id, tings: [ting] }));
